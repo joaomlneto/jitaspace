@@ -4214,3 +4214,25 @@ model NpcCharacterSkill {
   @@id([characterId, typeId])
   @@index([typeId])
 }
+
+/// A short, AI-written description of what one EVE client build changed: the
+/// text of the "Patch Notes" card on the web app's home page. Written by the
+/// web app's `/api/patch-notes/generate` (run hourly by the `generate-patch-notes`
+/// job), once per build, from the change list the build's history page shows.
+///
+/// The build lives in the separate build-history database
+/// (@jitaspace/db-builds), so `buildNumber` references nothing here.
+model BuildSummary {
+  buildNumber   Int      @id
+  /// One plain-text sentence.
+  summary       String
+  /// The model that wrote it, as the API reported it (a refusal fallback can
+  /// make this differ from the model requested).
+  model         String
+  /// Which revision of the prompt produced it. The generator rewrites rows from
+  /// an older revision than its own.
+  promptVersion Int
+  inputTokens   Int
+  outputTokens  Int
+  createdAt     DateTime @default(now())
+}
