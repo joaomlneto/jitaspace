@@ -8,8 +8,8 @@
   "license": "MIT",
   "scripts": {
     "clean": "rm -rf .turbo node_modules .trigger",
-    "deploy": "pnpm with-env trigger.dev deploy",
-    "dev": "pnpm with-env trigger.dev dev",
+    "deploy": "pnpm with-env trigger deploy",
+    "dev": "pnpm with-env trigger dev",
     "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "lint:fix": "pnpm lint --fix",
     "type-check": "tsc --noEmit",

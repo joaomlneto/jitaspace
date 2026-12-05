@@ -62,4 +62,4 @@ jobs:
           TRIGGER_API_URL: ${{ vars.TRIGGER_SELF_HOSTED_API_URL }}
           TRIGGER_PROJECT_REF: ${{ vars.TRIGGER_SELF_HOSTED_PROJECT_REF }}
           TRIGGER_ACCESS_TOKEN: ${{ secrets.TRIGGER_SELF_HOSTED_ACCESS_TOKEN }}
-        run: pnpm exec trigger.dev deploy --env prod
+        run: pnpm exec trigger deploy --env prod
