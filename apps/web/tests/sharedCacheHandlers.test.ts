@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it } from "@jest/globals";
 
 /**
  * The cache handler files Next loads by path (`apps/web/cache/*.mjs`). Each
- * must hand the package the cache's own Redis URL: a handler given none falls
- * back to `REDIS_URL`, which holds application data.
+ * must hand the package the cache's own Redis URL, and none may load without
+ * it: a handler given no URL falls back to `REDIS_URL`, which holds
+ * application data.
  */
 jest.mock("@mrjasonroy/cache-components-cache-handler", () => ({
   __esModule: true,
@@ -62,12 +63,10 @@ describe("shared cache handler files", () => {
     });
   });
 
-  it("shares one options object, so the handlers share one connection", () => {
-    process.env.NEXT_CACHE_REDIS_URL = CACHE_URL;
+  it("refuses to load without the cache's own Redis, even with REDIS_URL set", () => {
+    delete process.env.NEXT_CACHE_REDIS_URL;
+    process.env.REDIS_URL = "redis://app-data.internal:6379";
 
-    const handlers = loadHandlers();
-
-    expect(handlers.local.default.options).toBe(handlers.page.default.options);
-    expect(handlers.remote.default.options).toBe(handlers.page.default.options);
+    expect(loadHandlers).toThrow("NEXT_CACHE_REDIS_URL is not set");
   });
 });
