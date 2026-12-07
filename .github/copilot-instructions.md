@@ -2,7 +2,7 @@
 
 ## What This Repo Is
 
-Turborepo monorepo for an EVE Online companion web application. Two apps (`apps/web`, `apps/cli`) and 20+ shared packages under `packages/`. The main product is `apps/web`, a Next.js 16 app deployed to Vercel. Background jobs run on Trigger.dev (the `background-jobs-triggerdev` adapter); there is no `apps/worker`.
+Turborepo monorepo for an EVE Online companion web application. Two apps (`apps/web`, `apps/cli`) and 20+ shared packages under `packages/`. The main product is `apps/web`, a Next.js 16 app. Background jobs run on Trigger.dev (the `background-jobs-triggerdev` adapter); there is no `apps/worker`.
 
 **Tech stack:** Node.js >=24.15.0 · TypeScript 5.9 · Next.js 16 · React 19 · Mantine 9 · TanStack Query 5 · Prisma 7 + PostgreSQL · EVE Online SSO (OAuth2 + PKCE) · Trigger.dev · Turborepo 2 · pnpm 11.3.0
 
@@ -43,7 +43,7 @@ Turbo's `build` task declares these as dependencies, but always run them explici
 - `packages/db/` (Prisma client) — edit `packages/db/prisma/schema.prisma`, then run `pnpm db:generate`
 - `packages/esi-client/src/generated/**` and other `packages/*-client/src/generated/**` — edit the `swagger.json` or `kubb.config.ts`, then run `pnpm kubb:generate`
 
-**Applying the schema to the database is a separate, manual step.** `pnpm db:generate` only writes the Prisma client; it does not touch the database. Deploys (`apps/web/vercel.json`) run `db:generate` and **not** `db:push` — `db push` reconciles the database down to the schema on the deployed commit, so running it from a build makes any PR branched before a schema-adding PR propose dropping the newer tables. That broke 18 production deploys in 2026-08. To apply a schema change:
+**Applying the schema to the database is a separate, manual step.** `pnpm db:generate` only writes the Prisma client; it does not touch the database. The web app's build commands (`apps/web/vercel.json`, `apps/web/Dockerfile`) run `db:generate` and **not** `db:push` — `db push` reconciles the database down to the schema on the deployed commit, so running it from a build makes any PR branched before a schema-adding PR propose dropping the newer tables. That broke 18 production deploys in 2026-08. To apply a schema change:
 
 ```bash
 pnpm db:diff          # read-only — review the pending change
