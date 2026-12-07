@@ -1,6 +1,9 @@
 generator client {
-  provider = "prisma-client"
-  output   = "generated"
+  provider        = "prisma-client"
+  output          = "generated"
+  // partialIndexes: `@@index(..., where: raw(...))`, used by the killmail
+  // tables to leave NULL ids out of their indexes.
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -1379,57 +1382,70 @@ model LoyaltyStoreOfferRequiredItem {
   @@index([corporationId])
 }
 
+// Killmails: ~97M of them since 2007, with ~4.6 attackers and ~15 items each
+// (1.45 billion item rows), so these four tables are laid out for size:
+//
+// - Postgres stores columns in declaration order and aligns each one to its
+//   type's width, so fields are declared widest first (8-byte, then 4-byte,
+//   then 2-byte and booleans, then text) to avoid padding between them.
+// - Killmails never change once EVE writes them. Attackers, victims and items
+//   are written once with their killmail, so they carry no
+//   createdAt/updatedAt/isDeleted of their own: the Killmail row has them.
+// - Indexes on nullable ids leave the NULLs out (`where: raw(...)`): a lookup
+//   by id never needs them.
+//
+// Measured on 102k killmails from eight EVE Ref days (2009-2026), this cuts
+// the full history from ~322 GB to ~229 GB (indexes: ~114 GB to ~97 GB).
+
 model Killmail {
   /**
    * The unique ID of the killmail, which is also the killmail's kill ID.
    */
-  killmailId    BigInt      @id
-  /**
-   * The hash of the killmail data
-   */
-  hash          String
+  killmailId     BigInt   @id
   /**
    * Time at the which the victim was killed and the killmail was generated.
    */
-  killmailTime  DateTime
-  solarSystemId Int
-  solarSystem   SolarSystem @relation("KillmailSolarSystem", fields: [solarSystemId], references: [solarSystemId])
-
-  /**
-   * The ID of the moon where the kill took place, if applicable.
-   */
-  moonId Int?
-  /**
-   * The moon where the kill took place, if applicable.
-   */
-  moon   Moon? @relation("KillmailMoon", fields: [moonId], references: [moonId])
-
-  /**
-   * Whether the metadata for this killmail has been fetched,
-   * or if it is still pending.
-   */
-  metadataLoaded Boolean  @default(false)
+  killmailTime   DateTime
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt()
+  solarSystemId  Int
+  /**
+   * The ID of the moon where the kill took place, if applicable.
+   */
+  moonId         Int?
+  warId          Int?
+  /**
+   * Whether the metadata for this killmail has been fetched,
+   * or if it is still pending.
+   */
+  metadataLoaded Boolean  @default(false)
   isDeleted      Boolean  @default(false)
+  /**
+   * The hash of the killmail data
+   */
+  hash           String
 
-  warId Int?
-  war   War? @relation("WarKillmails", fields: [warId], references: [warId])
+  solarSystem SolarSystem @relation("KillmailSolarSystem", fields: [solarSystemId], references: [solarSystemId])
+  /**
+   * The moon where the kill took place, if applicable.
+   */
+  moon        Moon?       @relation("KillmailMoon", fields: [moonId], references: [moonId])
+  war         War?        @relation("WarKillmails", fields: [warId], references: [warId])
 
   victim    KillmailVictim?    @relation("KillmailVictim")
   attackers KillmailAttacker[] @relation("KillmailAttackers")
 
   @@index([solarSystemId])
-  @@index([moonId])
-  @@index([warId])
+  @@index([moonId], where: raw("\"moonId\" IS NOT NULL"))
+  @@index([warId], where: raw("\"warId\" IS NOT NULL"))
 }
 
 model KillmailAttacker {
   killmailId     BigInt
-  attackerIndex  Int
+  securityStatus Float
   characterId    Int?
   corporationId  Int?
   allianceId     Int?
@@ -1437,14 +1453,12 @@ model KillmailAttacker {
   shipTypeId     Int?
   weaponTypeId   Int?
   damageDone     Int
-  finalBlow      Boolean
-  securityStatus Float
   /**
-   * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
+   * The attacker's position in the killmail's list. The largest fights put a
+   * few thousand attackers on one killmail, well inside a smallint.
    */
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt()
-  isDeleted      Boolean  @default(false)
+  attackerIndex  Int     @db.SmallInt
+  finalBlow      Boolean
 
   killmail    Killmail     @relation("KillmailAttackers", fields: [killmailId], references: [killmailId])
   shipType    Type?        @relation("KillmailAttackerShipType", fields: [shipTypeId], references: [typeId])
@@ -1455,29 +1469,23 @@ model KillmailAttacker {
   faction     Faction?     @relation("KillmailAttackerFaction", fields: [factionId], references: [factionId])
 
   @@id([killmailId, attackerIndex])
-  @@index([characterId])
-  @@index([corporationId])
-  @@index([allianceId])
-  @@index([factionId])
+  @@index([characterId], where: raw("\"characterId\" IS NOT NULL"))
+  @@index([corporationId], where: raw("\"corporationId\" IS NOT NULL"))
+  @@index([allianceId], where: raw("\"allianceId\" IS NOT NULL"))
+  @@index([factionId], where: raw("\"factionId\" IS NOT NULL"))
 }
 
 model KillmailVictim {
   killmailId          BigInt                @id
+  positionX           Float?
+  positionY           Float?
+  positionZ           Float?
   characterId         Int?
   corporationId       Int?
   allianceId          Int?
   factionId           Int?
   shipTypeId          Int
   damageTaken         Int
-  positionX           Float?
-  positionY           Float?
-  positionZ           Float?
-  /**
-   * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
-   */
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt()
-  isDeleted           Boolean               @default(false)
   killmail            Killmail              @relation("KillmailVictim", fields: [killmailId], references: [killmailId])
   KillmailVictimItems KillmailVictimItems[] @relation("KillmailVictimItems")
   shipType            Type                  @relation("KillmailVictimShipType", fields: [shipTypeId], references: [typeId])
@@ -1486,9 +1494,9 @@ model KillmailVictim {
   character           Character?            @relation("KillmailVictimCharacter", fields: [characterId], references: [characterId])
   faction             Faction?              @relation("KillmailVictimFaction", fields: [factionId], references: [factionId])
 
-  @@index([characterId])
-  @@index([corporationId])
-  @@index([allianceId])
+  @@index([characterId], where: raw("\"characterId\" IS NOT NULL"))
+  @@index([corporationId], where: raw("\"corporationId\" IS NOT NULL"))
+  @@index([allianceId], where: raw("\"allianceId\" IS NOT NULL"))
 }
 
 model KillmailVictimItems {
@@ -1496,18 +1504,6 @@ model KillmailVictimItems {
    * The killmail ID of the killmail this item was involved in.
    */
   killmailId        BigInt
-  /**
-   * The index of this item in the list of items involved in the killmail.
-   */
-  itemIndex         Int
-  /**
-   * The parent/container item index of this item, or null if this item is not contained within another item.
-   */
-  parentItemIndex   Int?
-  /**
-   * Flag for the location of the item
-   */
-  flag              Int
   /**
    * The type ID of the item.
    */
@@ -1521,28 +1517,41 @@ model KillmailVictimItems {
    */
   quantityDropped   Int?
   /**
+   * The index of this item in the list of items involved in the killmail.
+   * An Int, not a smallint: a hold full of containers has no hard limit, and
+   * with the two smallints below the row is 56 bytes either way.
+   */
+  itemIndex         Int
+  /**
+   * The parent/container item index of this item, or null if this item is not contained within another item.
+   */
+  parentItemIndex   Int?
+  /**
+   * Flag for the location of the item (inventory flags stop below 200).
+   */
+  flag              Int    @db.SmallInt
+  /**
    * Whether the item was a blueprint copy: 0 = ordinary item, 2 = blueprint copy.
    * Despite the name this is not an item ID, and it is not the assets API's
    * `is_singleton` boolean either — fitted, assembled modules also report 0.
-   * ESI documents no values for it, but across a full day of killmails
-   * (228,676 items) it takes only 0 and 2, and every 2 is a blueprint.
+   * ESI documents it as an int64 with no values listed, but across 1.5M items
+   * from eight days between 2009 and 2026 it takes only 0 and 2, and every 2
+   * is a blueprint.
    */
-  singleton         BigInt
-  /**
-   * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
-   */
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt()
-  isDeleted         Boolean  @default(false)
+  singleton         Int    @db.SmallInt
 
   killmailVictim KillmailVictim        @relation("KillmailVictimItems", fields: [killmailId], references: [killmailId])
+  /**
+   * The container this item was in. No index backs this relation: killmails
+   * are never updated or deleted, so nothing looks up children by parent in
+   * SQL, and the index would cost ~19 GB across the full history.
+   */
   parentItem     KillmailVictimItems?  @relation("KillmailVictimItemParent", fields: [killmailId, parentItemIndex], references: [killmailId, itemIndex])
   childItems     KillmailVictimItems[] @relation("KillmailVictimItemParent")
   type           Type                  @relation("KillmailVictimItemType", fields: [typeId], references: [typeId])
 
   @@id([killmailId, itemIndex])
   @@index([typeId])
-  @@index([killmailId, parentItemIndex])
 }
 
 model AgentType {
