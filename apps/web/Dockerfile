@@ -34,18 +34,32 @@ RUN apt-get update \
  && corepack enable
 WORKDIR /repo
 
+# Only the files `pnpm install` reads, so the install layer below is reused
+# until a manifest or the lockfile changes.
+FROM base AS manifests
+COPY . /src
+RUN mkdir /out \
+ && cd /src \
+ && find . -name package.json -exec cp --parents {} /out/ \; \
+ && cp pnpm-lock.yaml pnpm-workspace.yaml /out/
+
 FROM base AS build
 # CI=1 makes next.config.mjs skip type-checking during the build, as on Vercel;
 # types are gated by `pnpm type-check` in CI.
-ENV CI=1
+# The image never runs Cypress, so its binary is not downloaded.
+ENV CI=1 \
+    CYPRESS_INSTALL_BINARY=0
 # Generating the Prisma client's type declarations needs more heap than Node's
 # default allows (it fails with ERR_WORKER_OUT_OF_MEMORY). Raise or lower it
 # with --build-arg to suit the build machine's memory.
 ARG NODE_MAX_OLD_SPACE_MB=6144
 ENV NODE_OPTIONS=--max-old-space-size=${NODE_MAX_OLD_SPACE_MB}
-COPY . .
+COPY --from=manifests /out .
+# Install scripts need the source, so they run in `pnpm rebuild` below.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile
+    pnpm install --frozen-lockfile --ignore-scripts
+COPY . .
+RUN pnpm rebuild
 RUN pnpm db:generate
 
 ARG DATABASE_URL
@@ -60,7 +74,9 @@ ARG NEXT_PUBLIC_DISCORD_INVITE_LINK
 ARG SKIP_ENV_VALIDATION
 RUN --mount=type=secret,id=env,target=/repo/.env,required=false \
     --mount=type=secret,id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN,required=false \
-    pnpm exec turbo run build --filter=@jitaspace/web
+    --mount=type=cache,id=jitaspace-turbo,target=/turbo-cache,sharing=locked \
+    --mount=type=cache,id=jitaspace-web-next,target=/repo/apps/web/.next/cache,sharing=locked \
+    pnpm exec turbo run build --filter=@jitaspace/web --cache-dir=/turbo-cache
 
 # Not a `standalone` build: the image carries the whole workspace and its
 # node_modules, which is large but runs exactly what Vercel runs. Slimming it
