@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 
 import type { SdeLastModifiedResponse, VercelStatusResponse } from "./types";
 import { PageSkeleton } from "~/components/PageSkeleton";
@@ -34,6 +35,16 @@ async function getSdeLastModified() {
 }
 
 async function StatusPageContent() {
+  // Always a request-time render. Without this the page is static or dynamic
+  // depending on whether Redis answered during the prerender: a build that
+  // cannot reach Redis (the Docker image build) gets `null` back from
+  // `getSdeIngestState` at once and bakes the page as fully static, while
+  // every later revalidation reaches Redis and leaves a dynamic hole. Next
+  // decides at build time how to answer in-app navigations, so it went on
+  // serving the static payload, by then only the skeleton, and the browser
+  // threw "Connection closed" on every navigation to this page.
+  await connection();
+
   const vercelStatusData = await getVercelStatus().catch(() => null);
   const sdeLastModifiedData = await getSdeLastModified().catch(() => null);
   const sdeIngestState = await getSdeIngestState().catch(() => null);
