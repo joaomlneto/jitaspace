@@ -55,15 +55,15 @@ pnpm db:diff        # read-only — review the pending change first
 pnpm db:push        # apply it
 ```
 
-**Both commands hit whatever `DATABASE_URL` points at, and the root `.env` points at the production database** (PostgreSQL on the project's own server; see **Production database** below). Check the datasource line each one prints before you let a push proceed, and run them against the direct port 5432, not PgBouncer's 6432. `db:diff` is `prisma migrate diff --from-config-datasource --to-schema` — read-only, never writes; add `pnpm --filter @jitaspace/db db:diff:sql` for SQL rather than the summary. There is no `prisma/migrations` directory (`packages/db/prisma.config.ts` declares a path for one, but it has never existed), so `db push` is the only mechanism — and Prisma's own docs recommend against it in production. Treat every push as a manual, reviewed operation.
+**Both commands hit whatever `DATABASE_URL` points at.** Check the datasource line each one prints before you let a push proceed. If the database sits behind a connection pooler, point them at the database itself, not the pooler. `db:diff` is `prisma migrate diff --from-config-datasource --to-schema` — read-only, never writes; add `pnpm --filter @jitaspace/db db:diff:sql` for SQL rather than the summary. There is no `prisma/migrations` directory (`packages/db/prisma.config.ts` declares a path for one, but it has never existed), so `db push` is the only mechanism — and Prisma's own docs recommend against it in production. Treat every push as a manual, reviewed operation.
 
-**Port 5432 is not open to the internet, so push through an SSH tunnel.** Open one with `ssh -N -L 5432:127.0.0.1:5432 <user>@<server>`, then run the two commands with the tunnelled URL set for that command only; `dotenv -e` never overrides a variable already in the environment, so the root `.env` stays as it is:
+**To run them against another database, set `DATABASE_URL` for that command only.** `dotenv -e` never overrides a variable already in the environment, so the root `.env` stays as it is:
 
 ```bash
-DATABASE_URL='postgresql://jitaspace:<password>@127.0.0.1:5432/jitaspace?sslmode=disable' pnpm db:diff
+DATABASE_URL='postgresql://<role>:<password>@<host>:<port>/<database>' pnpm db:diff
 ```
 
-**Push as the role that owns the tables.** Every table in `public` belongs to `jitaspace`, the same role the apps connect as, because the 2026-12 copy was restored with `--no-owner --role=jitaspace`. A push as any other role stops at `ERROR: must be owner of table …`.
+**Push as the role that owns the tables.** Other roles can read and write rows but not change the schema, so a push from one of them stops at `ERROR: must be owner of table …`.
 
 **Why the deploy no longer pushes.** It used to, and it broke 18 production deploys between 2026-08-05 and 2026-08-09. `db push` reconciles the database to _whatever `schema.prisma` sits on the commit being deployed_, so a PR branched **before** a schema-adding PR proposes **dropping** the newer tables. PR #691 — a type-check fix that never touched the schema — proposed dropping 33 populated tables (38,823 rows). Prisma refused and the build went red; the red build was the safety net. The failure mode to recognise if you ever see it again:
 
@@ -79,15 +79,13 @@ DATABASE_URL='postgresql://jitaspace:<password>@127.0.0.1:5432/jitaspace?sslmode
 
 Reads behind `connection()` (e.g. `app/history/page.tsx:24`) or behind `await params` inside a `<Suspense>` boundary are request-time and unaffected either way.
 
-## Production database
+## Database
 
-The main database is **PostgreSQL 18 on the project's own dedicated server** (`ovh-gra-01`: 6 cores, 64 GB RAM, mirrored NVMe), the same machine that runs the web app, the icon server and the self-hosted Trigger.dev. It moved there from PlanetScale on 2026-12-07, and to PlanetScale from CockroachDB Cloud in 2026-10. The server's setup (tuning, PgBouncer, backups, the copy procedure) is kept in the private `jitaspace/infra` repository. The build-history database (`EVE_BUILDS_DATABASE_URL`, `@jitaspace/db-builds`) is a separate one and is still CockroachDB.
+The main database is PostgreSQL, reached through `DATABASE_URL`. Where it is hosted is not this repository's business, and nothing here should assume a provider, a port or a pooler. The build-history database (`EVE_BUILDS_DATABASE_URL`, `@jitaspace/db-builds`) is a separate one.
 
-- **Two ports, two jobs.** The deployed apps (web, icon server, Trigger.dev) run in containers and connect through **PgBouncer on port 6432** at the Docker bridge address, in transaction mode and with `sslmode=disable`: the traffic never leaves the machine. Schema tooling (`db:push`, `db:diff`) and bulk copies use the **direct port 5432**, over an SSH tunnel from anywhere else. Leave `sslrootcert=system` out of every URL: `pg-connection-string` treats `system` as a file path and every query fails. That broke the icon server during the move.
-- **Connections are no longer scarce, but they are still finite.** PostgreSQL allows 100 connections. PgBouncer admits 500 clients and shares 40 server connections per role and database between them (plus 10 in reserve). The pool of each `createPrismaClient` instance is configurable; size it against those 40, across every web replica and every running job.
-- **Transaction pooling has limits.** Through PgBouncer you cannot rely on session state: no session-level `SET`, advisory locks, `LISTEN`/`NOTIFY` or temporary tables across statements. Nothing uses them today.
-- **Everything shares one machine.** The database (34 GB at the move) fits in memory. Heavy ingest jobs, page rendering and the database now compete for the same cores and disks, so a job that saturates the server slows the site directly.
-- **Backups and the replica.** pgBackRest takes a full backup on Sundays and a differential on other days at 03:30 UTC, to object storage off the server, and a streaming replica runs on a second machine at another provider. The Sentry cron monitor `ovh-gra-01-backup` goes red if a night's backup does not finish or a disk drops out of the mirror.
+- **Leave `sslrootcert=system` out of the URL.** `pg-connection-string` treats `system` as a file path and every query fails.
+- **Write code that works behind a transaction-mode pooler.** The deployed apps may connect through one (PgBouncer, for example), so do not rely on session state: no session-level `SET`, advisory locks, `LISTEN`/`NOTIFY` or temporary tables across statements. Nothing uses them today.
+- **Connections are finite.** Each `createPrismaClient` instance holds its own pool, and its size is configurable. The total across every copy of the web app and every running job has to fit what the database, or the pooler in front of it, allows.
 - **Bulk writes: one statement, not many concurrent ones.** PostgreSQL takes a `FOR KEY SHARE` lock on the referenced row, so concurrent single-row updates on mutually-referencing rows (stargate pairs) deadlock with `40P01`. Write such links in a single `UPDATE … FROM (VALUES …)`, as `ingestSdeStargates` and `scrapeEsiStargates` do.
 
 ## Never catch a database error inside a `"use cache"` scope
