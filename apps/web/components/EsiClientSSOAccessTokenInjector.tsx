@@ -3,6 +3,7 @@
 import type { PropsWithChildren } from "react";
 import { useEffect, useRef } from "react";
 
+import type { CharacterSsoSession } from "@jitaspace/hooks";
 import { useAuthStore } from "@jitaspace/hooks";
 
 import { refreshCharacterToken } from "./EsiClientSSOAccessTokenInjector.actions";
@@ -13,20 +14,40 @@ type AddCharacter = (params: {
 }) => Promise<void>;
 type MarkSessionExpired = (characterId: number) => void;
 
-// Extracted to module scope so the effect below stays within the max-nesting
-// limit and the refresh/store/error flow reads top-to-bottom. Marks the
-// character in-flight for the lifetime of the attempt (cleared in `finally`) so
-// the self-rescheduling tick never double-fires a still-pending refresh — a
-// duplicate would present the already-rotated refresh token and waste a request.
+// Consecutive failed refreshes of one refresh token. Reset by a success, a new
+// refresh token (sign-in) or a page load.
+interface RefreshFailures {
+  refreshToken: string;
+  count: number;
+  retryAt: number;
+}
+
+// Refresh-cadence tuning (all milliseconds).
+const REFRESH_LEAD_MS = 30_000; // aim to refresh this long before expiry
+const REFRESH_WINDOW_MS = 40_000; // lead + allowance for clock drift
+const MIN_DELAY_MS = 1_000; // never schedule the next check sooner than this
+const RETRY_BASE_DELAY_MS = 30_000; // first retry; doubles on every failure
+const MAX_CONSECUTIVE_FAILURES = 8; // then stop until reload or sign-in
+const IDLE_DELAY_MS = 5 * 60_000; // nothing refreshable: just re-check later
+const STALE_DATA_SWEEP_MS = 5 * 60_000; // how often to look for stale ESI data
+
+const retryDelay = (failures: number) =>
+  RETRY_BASE_DELAY_MS * 2 ** (failures - 1);
+
+// Marks the character in-flight for the lifetime of the attempt so the tick
+// never presents an already-rotated refresh token twice.
 async function refreshCharacterAndStore(
   character: { characterId: number; refreshToken: string },
   addCharacter: AddCharacter,
   markSessionExpired: MarkSessionExpired,
   inFlight: Set<number>,
+  failures: Map<number, RefreshFailures>,
 ) {
-  inFlight.add(character.characterId);
+  const { characterId, refreshToken } = character;
+  inFlight.add(characterId);
+  let failed = false;
   try {
-    const outcome = await refreshCharacterToken(character.refreshToken);
+    const outcome = await refreshCharacterToken(refreshToken);
     switch (outcome.status) {
       case "refreshed":
         await addCharacter({
@@ -35,33 +56,36 @@ async function refreshCharacterAndStore(
         });
         break;
       case "requires-reauth":
-        // EVE will not renew this refresh token (too old / revoked). Keep the
-        // character but flag its session as expired so the UI can mark it and
-        // prompt re-authentication, instead of silently re-attempting the
-        // doomed refresh on every load.
-        markSessionExpired(character.characterId);
+        // EVE will not renew this token: flag the session, keep the character.
+        markSessionExpired(characterId);
         break;
       case "error":
-        // Transient failure (network blip / EVE SSO 5xx). Leave the session
-        // untouched — the refresh effect re-arms a bounded retry so the token
-        // is refreshed on a later tick instead of staying expired until reload.
+        failed = true;
         console.error(outcome.message);
         break;
     }
   } catch (error) {
+    // Includes a client from an older deployment calling an action the server
+    // no longer has, which fails the same way on every retry.
+    failed = true;
     console.error(error);
   } finally {
-    inFlight.delete(character.characterId);
+    inFlight.delete(characterId);
   }
-}
 
-// Refresh-cadence tuning (all milliseconds).
-const REFRESH_LEAD_MS = 30_000; // aim to refresh this long before expiry
-const REFRESH_WINDOW_MS = 40_000; // lead + allowance for clock drift
-const MIN_DELAY_MS = 1_000; // never schedule the next check sooner than this
-const RETRY_DELAY_MS = 30_000; // bounded backoff after any refresh attempt
-const IDLE_DELAY_MS = 5 * 60_000; // nothing refreshable: just re-check later
-const STALE_DATA_SWEEP_MS = 5 * 60_000; // how often to look for stale ESI data
+  if (!failed) {
+    failures.delete(characterId);
+    return;
+  }
+  const previous = failures.get(characterId);
+  const count =
+    previous?.refreshToken === refreshToken ? previous.count + 1 : 1;
+  failures.set(characterId, {
+    refreshToken,
+    count,
+    retryAt: Date.now() + retryDelay(count),
+  });
+}
 
 export const EsiClientSSOAccessTokenInjector = ({
   children,
@@ -69,13 +93,9 @@ export const EsiClientSSOAccessTokenInjector = ({
   const { addCharacter, markCharacterSessionExpired, characters } =
     useAuthStore();
 
-  // Character IDs with a refresh currently in flight. A refresh's store write
-  // is gated on an ESI affiliation fetch, so its round-trip can outlive the
-  // retry backoff below; excluding in-flight characters from the "due" set
-  // keeps the self-rescheduling tick from double-firing a refresh (a duplicate
-  // would present the already-rotated refresh token and waste a request). Held
-  // in a ref so it survives this effect's re-runs.
+  // Held in refs so they survive this component's effect re-runs.
   const inFlightRefreshes = useRef<Set<number>>(new Set());
+  const refreshFailures = useRef<Map<number, RefreshFailures>>(new Map());
 
   // Rehydrates the persisted session, then keeps each character's affiliation
   // and corporation roles fresh. Both are re-read by addCharacter on every
@@ -106,72 +126,70 @@ export const EsiClientSSOAccessTokenInjector = ({
     };
   }, []);
 
-  // Refreshes tokens that expired or are close to expiring. The check
-  // re-schedules itself on every tick so a transient "error" outcome — which
-  // mutates no state, so this effect would not otherwise re-run — is still
-  // retried, instead of the token silently staying expired until a page reload.
+  // Refreshes tokens that expired or are close to expiring. The tick
+  // re-schedules itself, because a failed refresh changes no store state and
+  // would not otherwise re-run this effect.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let cancelled = false;
+    const inFlight = inFlightRefreshes.current;
+    const failures = refreshFailures.current;
 
-    // Sessions flagged `sessionExpired` are excluded everywhere: EVE will not
-    // renew them, so retrying is pointless AND their permanently-negative
-    // time-to-expiry would otherwise drag the whole cadence down to the 1s
-    // floor forever (one doomed refresh per second per dead character).
-    const refreshableCharacters = () =>
-      Object.values(characters).filter(
-        (character) => !character.sessionExpired,
-      );
+    const expiresAt = (character: CharacterSsoSession) =>
+      new Date(character.accessTokenExpirationDate).getTime();
 
-    // Delay until the soonest refreshable token needs attention. Returns a
-    // large idle value (never `Infinity` from `Math.min(...[])`) when nothing
-    // is refreshable, so the timer keeps a sane cadence.
-    const delayUntilNextRefresh = () => {
+    // Earliest time a retry is allowed, or `undefined` if never: the session is
+    // dead, or this refresh token has failed too many times in a row.
+    const retryAllowedAt = (character: CharacterSsoSession) => {
+      if (character.sessionExpired) return undefined;
+      const failed = failures.get(character.characterId);
+      if (failed?.refreshToken !== character.refreshToken) return 0;
+      return failed.count >= MAX_CONSECUTIVE_FAILURES
+        ? undefined
+        : failed.retryAt;
+    };
+
+    const scheduleNextTick = () => {
       const now = Date.now();
-      const leadTimes = refreshableCharacters().map(
-        (character) =>
-          new Date(character.accessTokenExpirationDate).getTime() -
-          now -
-          REFRESH_LEAD_MS,
-      );
-      if (leadTimes.length === 0) return IDLE_DELAY_MS;
-      return Math.max(Math.min(...leadTimes), MIN_DELAY_MS);
+      const attempts = Object.values(characters).flatMap((character) => {
+        const retryAt = retryAllowedAt(character);
+        if (retryAt === undefined) return [];
+        // Re-check once an in-flight refresh has had time to settle.
+        if (inFlight.has(character.characterId))
+          return [now + RETRY_BASE_DELAY_MS];
+        return [Math.max(expiresAt(character) - REFRESH_LEAD_MS, retryAt)];
+      });
+      const delay =
+        attempts.length === 0
+          ? IDLE_DELAY_MS
+          : Math.max(Math.min(...attempts) - now, MIN_DELAY_MS);
+      timer = setTimeout(runTick, delay);
     };
 
     const runTick = () => {
       if (cancelled) return;
       const now = Date.now();
-      const inFlight = inFlightRefreshes.current;
-      const due = refreshableCharacters().filter(
-        (character) =>
-          !inFlight.has(character.characterId) &&
-          new Date(character.accessTokenExpirationDate).getTime() - now <
-            REFRESH_WINDOW_MS,
-      );
-      due.forEach(
-        (character) =>
-          void refreshCharacterAndStore(
-            character,
-            addCharacter,
-            markCharacterSessionExpired,
-            inFlight,
-          ),
-      );
-      // Re-arm. A successful refresh calls addCharacter, which changes the
-      // store and re-runs this effect (cancelling this timer) at the normal
-      // cadence. Floor the delay at RETRY_DELAY_MS whenever a refresh is in
-      // flight (the ones just fired, or a slow earlier one still pending): it
-      // keeps a persistently failing refresh from retrying every second and
-      // avoids spinning while an in-flight refresh — excluded from `due` — is
-      // still settling.
-      const delay =
-        inFlight.size > 0
-          ? Math.max(delayUntilNextRefresh(), RETRY_DELAY_MS)
-          : delayUntilNextRefresh();
-      timer = setTimeout(runTick, delay);
+      for (const character of Object.values(characters)) {
+        const retryAt = retryAllowedAt(character);
+        if (
+          retryAt === undefined ||
+          retryAt > now ||
+          inFlight.has(character.characterId) ||
+          expiresAt(character) - now >= REFRESH_WINDOW_MS
+        )
+          continue;
+        void refreshCharacterAndStore(
+          character,
+          addCharacter,
+          markCharacterSessionExpired,
+          inFlight,
+          failures,
+        );
+      }
+      scheduleNextTick();
     };
 
-    timer = setTimeout(runTick, delayUntilNextRefresh());
+    scheduleNextTick();
     return () => {
       cancelled = true;
       clearTimeout(timer);
