@@ -61,6 +61,23 @@ The **pre-build command** is load-bearing: modern-mode `prismaExtension` does
 offline (no `DATABASE_URL` needed). The kubb-generated `*-client` packages already
 self-generate via their own `postinstall`, so they're present after install.
 
+### Deploying to a self-hosted instance
+
+A self-hosted Trigger.dev has no GitHub integration and no build service, so
+`.github/workflows/deploy-trigger-self-hosted.yml` does the same job: on every
+push to `main` it builds the task image, pushes it to `ghcr.io` with the
+workflow's own token, and registers the version with the instance. The instance
+must be configured with `ghcr.io` as its registry and be able to pull the image
+(a public package, or registry credentials on the supervisor).
+
+The workflow is skipped until these exist in the repository's Actions settings:
+
+| Kind     | Name                               | Value                                |
+| -------- | ---------------------------------- | ------------------------------------ |
+| Variable | `TRIGGER_SELF_HOSTED_API_URL`      | the instance's URL                   |
+| Variable | `TRIGGER_SELF_HOSTED_PROJECT_REF`  | the project ref (`proj_…`)           |
+| Secret   | `TRIGGER_SELF_HOSTED_ACCESS_TOKEN` | a deploy-only API key for Production |
+
 ## Status dashboard
 
 The `/status` page in `apps/web` shows a Trigger.dev jobs dashboard backed by the

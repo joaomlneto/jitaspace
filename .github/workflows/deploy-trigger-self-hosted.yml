@@ -1,0 +1,65 @@
+name: Deploy background jobs (self-hosted Trigger.dev)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time, in push order. A deploy that is already building is
+# left to finish: cancelling it midway can leave a half-registered version.
+concurrency:
+  group: deploy-trigger-self-hosted
+  cancel-in-progress: false
+
+# `packages: write` lets the job push the task image to GitHub's container
+# registry (ghcr.io) with the workflow's own token, so no registry password is
+# stored anywhere.
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy:
+    # Skipped until the repository variables below are set, so the workflow can
+    # be merged before the self-hosted instance exists.
+    if: vars.TRIGGER_SELF_HOSTED_API_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SKIP_ENV_VALIDATION: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 11.3.0
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.15.0
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # The Trigger.dev build bundles `@jitaspace/db` but never runs
+      # `prisma generate` (see the package README), so the client has to exist
+      # before the deploy. The Kubb clients generate themselves on install.
+      - name: Generate the Prisma client
+        run: pnpm db:generate
+      # A self-hosted Trigger.dev has no build service: the machine that runs
+      # `deploy` builds the image and pushes it to the registry the instance is
+      # configured with (ghcr.io), and the server pulls it from there.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy
+        working-directory: packages/background-jobs-triggerdev
+        env:
+          TRIGGER_API_URL: ${{ vars.TRIGGER_SELF_HOSTED_API_URL }}
+          TRIGGER_PROJECT_REF: ${{ vars.TRIGGER_SELF_HOSTED_PROJECT_REF }}
+          TRIGGER_ACCESS_TOKEN: ${{ secrets.TRIGGER_SELF_HOSTED_ACCESS_TOKEN }}
+        run: pnpm exec trigger deploy --env prod
