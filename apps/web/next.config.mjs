@@ -49,7 +49,7 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  * browser:
  *   - img:     EVE image CDNs (`images.evetech.net`, `web.ccpgamescdn.com`) and
  *              the item-icon host (`icons.jita.space`).
- *   - script:  Google Tag Manager.
+ *   - script:  Google Tag Manager, Cloudflare Web Analytics.
  *   - font:    none — the app loads no web fonts.
  *   - worker:  `blob:` for Sentry Session Replay's compression Web Worker.
  *   - connect: data the client-side hooks (React Query / SWR) fetch directly —
@@ -76,7 +76,7 @@ const contentSecurityPolicy = [
   // per-request nonce (Next.js injects inline bootstrap scripts; GTM is loaded
   // from googletagmanager.com). Removing it is the goal of the nonce migration
   // described above.
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://static.cloudflareinsights.com",
   // Mantine emits inline styles; same per-request-nonce caveat as script-src.
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
@@ -97,7 +97,7 @@ const contentSecurityPolicy = [
   // a console error on every page load. Static EVE reference data is no longer fetched from
   // the self-hosted SDE service: it is resolved from our own database, on the
   // server or through same-origin server actions, both covered by 'self'.
-  "connect-src 'self' https://esi.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com",
+  "connect-src 'self' https://esi.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com https://cloudflareinsights.com",
   "frame-ancestors 'none'",
   // Sentry Security (CSP) endpoint derived from the browser DSN — see the note
   // above on why this is NOT the Sentry tunnel. TODO: `report-uri` is
