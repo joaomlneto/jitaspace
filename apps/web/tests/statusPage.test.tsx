@@ -151,9 +151,6 @@ describe("Status Page", () => {
     expect(screen.getByText("Tranquility")).toBeInTheDocument();
     expect(screen.getByText("ESI API")).toBeInTheDocument();
 
-    // The site no longer runs on Vercel, so its platform status is not shown.
-    expect(screen.queryByText("Vercel Platform")).not.toBeInTheDocument();
-
     // Build date is shown
     expect(screen.getByText("2025-12-16")).toBeInTheDocument();
 

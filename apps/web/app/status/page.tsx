@@ -15,7 +15,6 @@ export const metadata = pageMetadata({
   badge: "JitaSpace",
 });
 
-/** CCP's latest published SDE build. The response is cached for a minute. */
 async function getSdeLastModified() {
   return await fetch(
     "https://developers.eveonline.com/static-data/tranquility/latest.jsonl",
@@ -30,14 +29,6 @@ async function getSdeLastModified() {
  * prerendered; this streams in on each request.
  */
 async function StatusPageContent() {
-  // Say so explicitly. Left to infer it, Next decided from how the Redis read
-  // behaved during the prerender. Where that read fails at once (a build given
-  // a placeholder `REDIS_URL`, say), `getSdeIngestState` returns `null`
-  // without waiting on anything and the build bakes the page as fully static,
-  // while every later revalidation reaches Redis and leaves a dynamic hole.
-  // Next fixes at build time how it answers in-app navigations, so it went on
-  // serving the static payload, by then only the skeleton, and the browser
-  // threw "Connection closed" on every navigation to this page.
   await connection();
 
   const sdeLastModifiedData = await getSdeLastModified().catch(() => null);
