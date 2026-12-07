@@ -42,6 +42,15 @@ RUN mkdir /out \
  && cd /src \
  && find . -name package.json -exec cp --parents {} /out/ \; \
  && cp pnpm-lock.yaml pnpm-workspace.yaml /out/
+# The commit being built, read from .git; empty when the context has no .git.
+RUN head="$(cat /src/.git/HEAD 2>/dev/null || true)"; \
+    case "$head" in \
+      "ref: "*) ref="${head#ref: }"; \
+        sha="$(cat "/src/.git/$ref" 2>/dev/null \
+          || sed -n "s| $ref\$||p" /src/.git/packed-refs 2>/dev/null)" ;; \
+      *) sha="$head" ;; \
+    esac; \
+    printf %s "$sha" > /release
 
 FROM base AS build
 # CI=1 makes next.config.mjs skip type-checking during the build, as on Vercel;
@@ -72,11 +81,16 @@ ARG NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN
 ARG NEXT_PUBLIC_POSTHOG_HOST
 ARG NEXT_PUBLIC_DISCORD_INVITE_LINK
 ARG SKIP_ENV_VALIDATION
+# Defaults to the commit being built.
+ARG SENTRY_RELEASE
+COPY --from=manifests /release /release
 RUN --mount=type=secret,id=env,target=/repo/.env,required=false \
     --mount=type=secret,id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN,required=false \
     --mount=type=cache,id=jitaspace-turbo,target=/turbo-cache,sharing=locked \
     --mount=type=cache,id=jitaspace-web-next,target=/repo/apps/web/.next/cache,sharing=locked \
-    pnpm exec turbo run build --filter=@jitaspace/web --cache-dir=/turbo-cache
+    release="${SENTRY_RELEASE:-$(cat /release)}" \
+ && if [ -n "$release" ]; then export SENTRY_RELEASE="$release"; else unset SENTRY_RELEASE; fi \
+ && pnpm exec turbo run build --filter=@jitaspace/web --cache-dir=/turbo-cache
 
 # Not a `standalone` build: the image carries the whole workspace and its
 # node_modules, which is large but runs exactly what Vercel runs. Slimming it

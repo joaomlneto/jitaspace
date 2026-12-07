@@ -10,6 +10,10 @@
 **/.eslintcache
 **/*.tsbuildinfo
 .git
+# Enough to read the commit being built (the Sentry release).
+!.git/HEAD
+!.git/packed-refs
+!.git/refs/heads
 .claude
 .idea
 .vscode
