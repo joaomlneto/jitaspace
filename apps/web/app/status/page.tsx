@@ -24,10 +24,6 @@ async function getSdeLastModified() {
   ).then((res) => res.json() as Promise<SdeLastModifiedResponse>);
 }
 
-/**
- * The live part of the page. The shell around it (layout and skeleton) is
- * prerendered; this streams in on each request.
- */
 async function StatusPageContent() {
   await connection();
 
