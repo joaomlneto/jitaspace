@@ -1,4 +1,5 @@
 import { NonRetriableError } from "../core";
+import { JITASPACE_USER_AGENT } from "./refResolution";
 
 /** Where the web app lives when `NEXT_PUBLIC_SITE_URL` is unset — as in the app. */
 const DEFAULT_SITE_URL = "https://www.jita.space";
@@ -43,12 +44,18 @@ export async function postWebAppRevalidation({
   }
   const res = await fetch(url, {
     method: "POST",
+    // Without it, fetch sends "node", which bot rules in front of the site
+    // may block or challenge.
     headers:
       body === undefined
-        ? { authorization: `Bearer ${cronSecret}` }
+        ? {
+            authorization: `Bearer ${cronSecret}`,
+            "user-agent": JITASPACE_USER_AGENT,
+          }
         : {
             authorization: `Bearer ${cronSecret}`,
             "content-type": "application/json",
+            "user-agent": JITASPACE_USER_AGENT,
           },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(30_000),
@@ -59,7 +66,10 @@ export async function postWebAppRevalidation({
     );
   }
   if (!res.ok) {
-    throw new Error(`${url} answered ${res.status}`);
+    // Set when a proxy in front of the app blocked or challenged the request.
+    const mitigated = res.headers.get("cf-mitigated");
+    const suffix = mitigated ? ` (cf-mitigated: ${mitigated})` : "";
+    throw new Error(`${url} answered ${res.status}${suffix}`);
   }
   return url;
 }

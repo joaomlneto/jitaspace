@@ -70,6 +70,7 @@ describe("revalidate-alliance-cache", () => {
     expect(init?.headers).toEqual({
       authorization: `Bearer ${SECRET}`,
       "content-type": "application/json",
+      "user-agent": "JitaSpace (https://www.jita.space)",
     });
     expect(JSON.parse(init?.body as string)).toEqual({ allianceIds: [1, 2] });
   });
@@ -90,6 +91,22 @@ describe("revalidate-alliance-cache", () => {
 
     await expect(attempt).rejects.not.toBeInstanceOf(NonRetriableError);
     await expect(attempt).rejects.toThrow("answered 503");
+  });
+
+  it("names a blocked or challenged request in the error", async () => {
+    fetchMock.mockResolvedValue(
+      new Response("", {
+        status: 403,
+        headers: { "cf-mitigated": "challenge" },
+      }),
+    );
+
+    const attempt = run([1]);
+
+    await expect(attempt).rejects.not.toBeInstanceOf(NonRetriableError);
+    await expect(attempt).rejects.toThrow(
+      "answered 403 (cf-mitigated: challenge)",
+    );
   });
 
   it("is an event job, retried", () => {
