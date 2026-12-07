@@ -86,7 +86,7 @@ The main database is PostgreSQL, reached through `DATABASE_URL`. Where it is hos
 - **Leave `sslrootcert=system` out of the URL.** `pg-connection-string` treats `system` as a file path and every query fails.
 - **Write code that works behind a transaction-mode pooler.** The deployed apps may connect through one (PgBouncer, for example), so do not rely on session state: no session-level `SET`, advisory locks, `LISTEN`/`NOTIFY` or temporary tables across statements. Nothing uses them today.
 - **Connections are finite.** Each `createPrismaClient` instance holds its own pool, and its size is configurable. The total across every copy of the web app and every running job has to fit what the database, or the pooler in front of it, allows.
-- **Bulk writes: one statement, not many concurrent ones.** PostgreSQL takes a `FOR KEY SHARE` lock on the referenced row, so concurrent single-row updates on mutually-referencing rows (stargate pairs) deadlock with `40P01`. Write such links in a single `UPDATE … FROM (VALUES …)`, as `ingestSdeStargates` and `scrapeEsiStargates` do.
+- **Bulk writes: one statement, not many concurrent ones.** PostgreSQL takes a `FOR KEY SHARE` lock on the referenced row, so concurrent single-row updates on mutually-referencing rows (stargate pairs) deadlock with `40P01`. Write such links in a single `UPDATE … FROM (VALUES …)`, as `ingestSdeStargates` does.
 
 ## Never catch a database error inside a `"use cache"` scope
 
