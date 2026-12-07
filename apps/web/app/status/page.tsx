@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 
-import type { SdeLastModifiedResponse, VercelStatusResponse } from "./types";
+import type { SdeLastModifiedResponse } from "./types";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { pageMetadata } from "~/lib/metadata";
 import { getSdeIngestState } from "./actions";
@@ -15,17 +15,8 @@ export const metadata = pageMetadata({
   badge: "JitaSpace",
 });
 
-async function getVercelStatus() {
-  "use server";
-
-  return await fetch("https://www.vercel-status.com/api/v2/status.json", {
-    next: { revalidate: 60 },
-  }).then((res) => res.json() as Promise<VercelStatusResponse>);
-}
-
+/** CCP's latest published SDE build. The response is cached for a minute. */
 async function getSdeLastModified() {
-  "use server";
-
   return await fetch(
     "https://developers.eveonline.com/static-data/tranquility/latest.jsonl",
     {
@@ -34,24 +25,26 @@ async function getSdeLastModified() {
   ).then((res) => res.json() as Promise<SdeLastModifiedResponse>);
 }
 
+/**
+ * The live part of the page. The shell around it (layout and skeleton) is
+ * prerendered; this streams in on each request.
+ */
 async function StatusPageContent() {
-  // Always a request-time render. Without this the page is static or dynamic
-  // depending on whether Redis answered during the prerender: a build that
-  // cannot reach Redis (the Docker image build) gets `null` back from
-  // `getSdeIngestState` at once and bakes the page as fully static, while
-  // every later revalidation reaches Redis and leaves a dynamic hole. Next
-  // decides at build time how to answer in-app navigations, so it went on
+  // Say so explicitly. Left to infer it, Next decided from how the Redis read
+  // behaved during the prerender. Where that read fails at once (a build given
+  // a placeholder `REDIS_URL`, say), `getSdeIngestState` returns `null`
+  // without waiting on anything and the build bakes the page as fully static,
+  // while every later revalidation reaches Redis and leaves a dynamic hole.
+  // Next fixes at build time how it answers in-app navigations, so it went on
   // serving the static payload, by then only the skeleton, and the browser
   // threw "Connection closed" on every navigation to this page.
   await connection();
 
-  const vercelStatusData = await getVercelStatus().catch(() => null);
   const sdeLastModifiedData = await getSdeLastModified().catch(() => null);
   const sdeIngestState = await getSdeIngestState().catch(() => null);
 
   return (
     <StatusPageClient
-      vercelStatusData={vercelStatusData}
       sdeLastModifiedData={sdeLastModifiedData}
       sdeIngestState={sdeIngestState}
     />
