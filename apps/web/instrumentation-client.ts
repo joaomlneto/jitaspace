@@ -43,7 +43,7 @@ Sentry.init({
 
   // Define how likely traces are sampled. Every sampled trace is a billed
   // Sentry transaction (plus its spans) and, in the browser, a request through
-  // the /monitoring tunnel; at 1 this scaled with every page view and prefetch.
+  // the Sentry tunnel route; at 1 this scaled with every page view and prefetch.
   tracesSampleRate: 0.1,
   // Enable logs to be sent to Sentry
   enableLogs: true,

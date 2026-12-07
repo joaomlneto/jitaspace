@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.10
 #
 # The web app. Build with the REPOSITORY ROOT as the context:
 #
@@ -12,7 +12,13 @@
 #   - build arguments, for hosts that only offer those. A database URL passed
 #     this way is visible in `docker history`, so keep such an image private.
 # Credentials that are nothing but a secret (SENTRY_AUTH_TOKEN, for source map
-# upload) have no build argument on purpose: pass them in the `env` secret.
+# upload) have no build argument on purpose: pass them in the `env` secret, or
+# as a BuildKit secret of their own named after the variable, for hosts that
+# take build secrets one variable at a time:
+#
+#   docker build --secret id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN ...
+#
+# Without the token the build still succeeds; it only skips the upload.
 # NEXT_PUBLIC_* values are inlined into the browser bundle at build time: a
 # different public value needs a new image, not a new container variable.
 
@@ -53,6 +59,7 @@ ARG NEXT_PUBLIC_POSTHOG_HOST
 ARG NEXT_PUBLIC_DISCORD_INVITE_LINK
 ARG SKIP_ENV_VALIDATION
 RUN --mount=type=secret,id=env,target=/repo/.env,required=false \
+    --mount=type=secret,id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN,required=false \
     pnpm exec turbo run build --filter=@jitaspace/web
 
 # Not a `standalone` build: the image carries the whole workspace and its
