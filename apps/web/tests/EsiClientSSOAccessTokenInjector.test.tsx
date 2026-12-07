@@ -348,4 +348,100 @@ describe("EsiClientSSOAccessTokenInjector", () => {
     jest.advanceTimersByTime(60000);
     expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(1);
   });
+
+  describe("retrying a refresh that keeps failing", () => {
+    const HOUR = 60 * 60_000;
+    let consoleError: ReturnType<typeof jest.spyOn>;
+
+    beforeEach(() => {
+      consoleError = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      consoleError.mockRestore();
+    });
+
+    function withCharacter(character: Character) {
+      storeState = { ...storeState, characters: { "1": character } };
+    }
+
+    it("backs off exponentially and gives up after 8 consecutive failures", async () => {
+      mockRefreshCharacterToken.mockResolvedValue({
+        status: "error",
+        message: "SSO down",
+      });
+      withCharacter(nearExpiry(1, "RT_FAILING"));
+      renderInjector();
+
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(1);
+
+      // Retries 30s, 60s, 120s ... after each failure, not every 30s.
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(3);
+
+      await jest.advanceTimersByTimeAsync(24 * HOUR);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(8);
+    });
+
+    it("stops calling an action the server no longer recognises", async () => {
+      // A tab from an older deployment: Next answers 409 and the call throws.
+      mockRefreshCharacterToken.mockRejectedValue(
+        new Error('Server Action "abc" was not found on the server.'),
+      );
+      withCharacter(nearExpiry(1, "RT_STALE_TAB"));
+      renderInjector();
+
+      await jest.advanceTimersByTimeAsync(24 * HOUR);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(8);
+    });
+
+    it("does not retry early when the store changes after a failure", async () => {
+      mockRefreshCharacterToken.mockResolvedValue({
+        status: "error",
+        message: "SSO down",
+      });
+      withCharacter(nearExpiry(1, "RT_FAILING"));
+      const { rerender } = renderInjector();
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(1);
+
+      // Any store write (e.g. the stale-data sweep) re-runs the effect.
+      storeState = { ...storeState, characters: { ...storeState.characters } };
+      const {
+        EsiClientSSOAccessTokenInjector,
+      } = require("~/components/EsiClientSSOAccessTokenInjector");
+      rerender(<EsiClientSSOAccessTokenInjector />);
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(1);
+    });
+
+    it("tries again once the character signs in with a new refresh token", async () => {
+      mockRefreshCharacterToken.mockResolvedValue({
+        status: "error",
+        message: "SSO down",
+      });
+      withCharacter(nearExpiry(1, "RT_FAILING"));
+      const { rerender } = renderInjector();
+      await jest.advanceTimersByTimeAsync(24 * HOUR);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(8);
+
+      withCharacter(nearExpiry(1, "RT_NEW_SIGN_IN"));
+      const {
+        EsiClientSSOAccessTokenInjector,
+      } = require("~/components/EsiClientSSOAccessTokenInjector");
+      rerender(<EsiClientSSOAccessTokenInjector />);
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(mockRefreshCharacterToken).toHaveBeenCalledTimes(9);
+      expect(mockRefreshCharacterToken).toHaveBeenLastCalledWith(
+        "RT_NEW_SIGN_IN",
+      );
+    });
+  });
 });
