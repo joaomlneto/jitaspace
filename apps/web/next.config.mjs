@@ -26,7 +26,7 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  *
  * Reports go to Sentry's Security ("CSP") endpoint, derived from the browser
  * DSN in `instrumentation-client.ts`. NOTE: this is deliberately NOT the
- * `/monitoring` route. That route is Sentry's envelope *tunnel* (`tunnelRoute`
+ * tunnel route. That route is Sentry's envelope *tunnel* (`tunnelRoute`
  * below) — it only understands the SDK's envelope transport format and would
  * reject `application/csp-report` payloads, so browser CSP reports must be sent
  * to the Security endpoint directly. It is cross-origin, so ad-blockers may drop
@@ -57,7 +57,7 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  *              Tycoon / Fuzzwork market APIs, and the zKillboard killmail API),
  *              `images.evetech.net` (also fetched as JSON to choose an image
  *              variant, so it's in `connect-src` as well as `img-src`), Google
- *              Analytics. The same-origin Sentry (`/monitoring`) and PostHog
+ *              Analytics. The same-origin Sentry (tunnel route) and PostHog
  *              (`/ingest`) proxies are covered by `'self'` — a CSP source can't
  *              be a bare path (browsers ignore it with a console error), so
  *              they aren't listed. (`report-uri` is exempt from `connect-src`,
@@ -92,7 +92,7 @@ const contentSecurityPolicy = [
   // (incl. regional `*.google-analytics.com` collectors, plus the Google tag's
   // `www.googletagmanager.com/td` requests, sent as fetch/beacon calls and so
   // needing connect-src as well as img-src). The same-origin Sentry
-  // (`/monitoring`) and PostHog (`/ingest`) proxies are covered by 'self'; don't
+  // (tunnel route) and PostHog (`/ingest`) proxies are covered by 'self'; don't
   // list them as bare paths, which aren't valid CSP sources and are ignored with
   // a console error on every page load. Static EVE reference data is no longer fetched from
   // the self-hosted SDE service: it is resolved from our own database, on the
@@ -100,7 +100,7 @@ const contentSecurityPolicy = [
   "connect-src 'self' https://esi.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com",
   "frame-ancestors 'none'",
   // Sentry Security (CSP) endpoint derived from the browser DSN — see the note
-  // above on why this is NOT the `/monitoring` tunnel. TODO: `report-uri` is
+  // above on why this is NOT the Sentry tunnel. TODO: `report-uri` is
   // deprecated in favour of the Reporting API (`Reporting-Endpoints` +
   // `report-to`); migrate when we move to an enforced policy.
   "report-uri https://o4507086334001152.ingest.de.sentry.io/api/4507086337540176/security/?sentry_key=8ce4a77ec56a1b9fa5c8081b394c3636",
@@ -433,9 +433,10 @@ export default withBotId(
 
     // Route browser requests to Sentry through a Next.js rewrite to circumvent ad-blockers.
     // This can increase your server load as well as your hosting bill.
-    // Note: Check that the configured route will not match with your Next.js middleware, otherwise reporting of client-
-    // side errors will fail.
-    tunnelRoute: "/monitoring",
+    // `true` gives the route a random path on every build: a fixed one
+    // (`/monitoring`) is recognised by content blockers, which then drop the
+    // error reports of everyone who uses them.
+    tunnelRoute: true,
 
     webpack: {
       // Enables automatic instrumentation of Vercel Cron Monitors. (Does not yet work with App Router route handlers.)
