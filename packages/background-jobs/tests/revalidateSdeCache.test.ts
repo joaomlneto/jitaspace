@@ -52,7 +52,10 @@ describe("postSdeCacheRevalidation", () => {
     const [calledUrl, init] = fetchMock.mock.calls[0] ?? [];
     expect(calledUrl).toBe("https://preview.jita.space/api/revalidate/sde");
     expect(init?.method).toBe("POST");
-    expect(init?.headers).toEqual({ authorization: `Bearer ${SECRET}` });
+    expect(init?.headers).toEqual({
+      authorization: `Bearer ${SECRET}`,
+      "user-agent": "JitaSpace (https://www.jita.space)",
+    });
   });
 
   it("targets production when no site URL is configured, as the web app does", async () => {
@@ -144,6 +147,7 @@ describe("revalidate-sde-cache", () => {
     });
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
       authorization: `Bearer ${SECRET}`,
+      "user-agent": "JitaSpace (https://www.jita.space)",
     });
     expect(info).toHaveBeenCalledWith(
       "Revalidated the SDE cache at https://staging.jita.space/api/revalidate/sde",
