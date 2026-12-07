@@ -51,8 +51,6 @@
     "VERCEL",
     "VERCEL_URL",
     "TRIGGER_VERSION",
-    // The web build's Sentry release. Passed through, not hashed: it changes
-    // with every commit.
     "SENTRY_RELEASE",
     // Set by Next.js itself to identify the runtime ("nodejs" | "edge"), not
     // supplied by us — pass it through rather than hashing it. Surfaced by

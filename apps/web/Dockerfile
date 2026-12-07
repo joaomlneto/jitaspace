@@ -42,8 +42,7 @@ RUN mkdir /out \
  && cd /src \
  && find . -name package.json -exec cp --parents {} /out/ \; \
  && cp pnpm-lock.yaml pnpm-workspace.yaml /out/
-# The commit being built, read from the few .git files the context lets in,
-# for the Sentry release. Empty when the context has no .git.
+# The commit being built, read from .git; empty when the context has no .git.
 RUN head="$(cat /src/.git/HEAD 2>/dev/null || true)"; \
     case "$head" in \
       "ref: "*) ref="${head#ref: }"; \
