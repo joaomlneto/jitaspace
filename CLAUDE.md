@@ -55,13 +55,15 @@ pnpm db:diff        # read-only — review the pending change first
 pnpm db:push        # apply it
 ```
 
-**Both commands hit whatever `DATABASE_URL` points at, and the root `.env` points at the production database** (PlanetScale Postgres; see **Production database** below). Check the datasource line each one prints before you let a push proceed, and run them against the direct URL on port 5432, not PgBouncer's 6432. `db:diff` is `prisma migrate diff --from-config-datasource --to-schema` — read-only, never writes; add `pnpm --filter @jitaspace/db db:diff:sql` for SQL rather than the summary. There is no `prisma/migrations` directory (`packages/db/prisma.config.ts` declares a path for one, but it has never existed), so `db push` is the only mechanism — and Prisma's own docs recommend against it in production. Treat every push as a manual, reviewed operation.
+**Both commands hit whatever `DATABASE_URL` points at.** Check the datasource line each one prints before you let a push proceed. If the database sits behind a connection pooler, point them at the database itself, not the pooler. `db:diff` is `prisma migrate diff --from-config-datasource --to-schema` — read-only, never writes; add `pnpm --filter @jitaspace/db db:diff:sql` for SQL rather than the summary. There is no `prisma/migrations` directory (`packages/db/prisma.config.ts` declares a path for one, but it has never existed), so `db push` is the only mechanism — and Prisma's own docs recommend against it in production. Treat every push as a manual, reviewed operation.
 
-**Push as the role that owns the tables.** Every table in `public`, and the schema itself, belongs to the role that ran the PlanetScale migration (`pscale_api_egbgqam3o4if`). Other roles can read and write rows but not change the schema, so a push from one of them stops at `ERROR: must be owner of table …`. Granting the owner role to another role is not a way round it: on Postgres 18 that needs the `ADMIN` option on the owner role, which no role holds — not even PlanetScale's `postgres`, which has `CREATEROLE` but is not a superuser. Run the two commands with the owner's direct URL set for that command only; `dotenv -e` never overrides a variable already in the environment, so the root `.env` stays as it is:
+**To run them against another database, set `DATABASE_URL` for that command only.** `dotenv -e` never overrides a variable already in the environment, so the root `.env` stays as it is:
 
 ```bash
-DATABASE_URL='postgresql://<owner role>.<branch>:<password>@<host>:5432/postgres?sslmode=verify-full' pnpm db:diff
+DATABASE_URL='postgresql://<role>:<password>@<host>:<port>/<database>' pnpm db:diff
 ```
+
+**Push as the role that owns the tables.** Other roles can read and write rows but not change the schema, so a push from one of them stops at `ERROR: must be owner of table …`.
 
 **Why the deploy no longer pushes.** It used to, and it broke 18 production deploys between 2026-08-05 and 2026-08-09. `db push` reconciles the database to _whatever `schema.prisma` sits on the commit being deployed_, so a PR branched **before** a schema-adding PR proposes **dropping** the newer tables. PR #691 — a type-check fix that never touched the schema — proposed dropping 33 populated tables (38,823 rows). Prisma refused and the build went red; the red build was the safety net. The failure mode to recognise if you ever see it again:
 
@@ -77,14 +79,13 @@ DATABASE_URL='postgresql://<owner role>.<branch>:<password>@<host>:5432/postgres
 
 Reads behind `connection()` (e.g. `app/history/page.tsx:24`) or behind `await params` inside a `<Suspense>` boundary are request-time and unaffected either way.
 
-## Production database
+## Database
 
-The main database is **PostgreSQL on PlanetScale**: a single-node PS-20 (¼ vCPU, 2 GiB RAM, no replicas) in AWS eu-west-1, next to the Vercel functions and ESI. It moved off CockroachDB Cloud in 2026-10, because CockroachDB Basic billed every write and the ingest jobs had grown write-heavy. The build-history database (`EVE_BUILDS_DATABASE_URL`, `@jitaspace/db-builds`) is a separate one and is still CockroachDB.
+The main database is PostgreSQL, reached through `DATABASE_URL`. Where it is hosted is not this repository's business, and nothing here should assume a provider, a port or a pooler. The build-history database (`EVE_BUILDS_DATABASE_URL`, `@jitaspace/db-builds`) is a separate one.
 
-- **Two URLs, two jobs.** The deployed apps (web, icon server, Trigger.dev) connect through PlanetScale's built-in **PgBouncer on port 6432**, which runs in transaction mode. Schema tooling (`db:push`, `db:diff`) and bulk copies use the **direct port 5432**. Leave `sslrootcert=system` out of either URL: `pg-connection-string` treats `system` as a file path and every query fails.
-- **Connections are scarce.** The server allows 25 connections, and PlanetScale keeps some of them. PgBouncer admits 100 clients and shares about 20 server connections between them, and `createPrismaClient` caps each instance's pool at 5. Do not raise that cap or connect apps directly on 5432 without thinking about the total.
-- **Transaction pooling has limits.** Through PgBouncer you cannot rely on session state: no session-level `SET`, advisory locks, `LISTEN`/`NOTIFY` or temporary tables across statements. Nothing uses them today.
-- **CPU, not RAM, is the first limit.** The whole database (~1.5 GB after the 2026-10 migration) nearly fits in memory, and the cache hit ratio is above 99%. Heavy ingest jobs compete with page traffic for the ¼ vCPU. Move to PS-40 if the hit ratio drops below ~99% or CPU stays saturated.
+- **Leave `sslrootcert=system` out of the URL.** `pg-connection-string` treats `system` as a file path and every query fails.
+- **Write code that works behind a transaction-mode pooler.** The deployed apps may connect through one (PgBouncer, for example), so do not rely on session state: no session-level `SET`, advisory locks, `LISTEN`/`NOTIFY` or temporary tables across statements. Nothing uses them today.
+- **Connections are finite.** Each `createPrismaClient` instance holds its own pool, and its size is configurable. The total across every copy of the web app and every running job has to fit what the database, or the pooler in front of it, allows.
 - **Bulk writes: one statement, not many concurrent ones.** PostgreSQL takes a `FOR KEY SHARE` lock on the referenced row, so concurrent single-row updates on mutually-referencing rows (stargate pairs) deadlock with `40P01`. Write such links in a single `UPDATE … FROM (VALUES …)`, as `ingestSdeStargates` and `scrapeEsiStargates` do.
 
 ## Never catch a database error inside a `"use cache"` scope
