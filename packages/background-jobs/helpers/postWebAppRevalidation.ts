@@ -68,9 +68,8 @@ export async function postWebAppRevalidation({
   if (!res.ok) {
     // Set when a proxy in front of the app blocked or challenged the request.
     const mitigated = res.headers.get("cf-mitigated");
-    throw new Error(
-      `${url} answered ${res.status}${mitigated ? ` (cf-mitigated: ${mitigated})` : ""}`,
-    );
+    const suffix = mitigated ? ` (cf-mitigated: ${mitigated})` : "";
+    throw new Error(`${url} answered ${res.status}${suffix}`);
   }
   return url;
 }
