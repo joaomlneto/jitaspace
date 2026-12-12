@@ -4691,3 +4691,31 @@ model FactionWarfareSystem {
   @@id([solarSystemId, validFrom])
   @@index([validUntil])
 }
+
+/// A faction's warfare statistics as ESI's GET /fw/stats lists them, over one
+/// stretch of time: a row per faction each time any figure changes, which is
+/// about once a day. The statistics at time T are the row with
+/// `validFrom <= T < validUntil` (or `validUntil` null). The current ones are
+/// the rows with `validUntil` null.
+///
+/// Kept by `esi-track-faction-warfare-stats` from the readings in
+/// EsiSnapshot, the history from EVE Ref's archive. No foreign keys.
+model FactionWarfareStats {
+  factionId              Int
+  /// The first reading that listed these figures.
+  validFrom              DateTime
+  /// The first reading that no longer did; null while they stand.
+  validUntil             DateTime?
+  /// Pilots enlisted with the faction.
+  pilots                 Int?
+  systemsControlled      Int?
+  killsYesterday         Int?
+  killsLastWeek          Int?
+  killsTotal             Int?
+  victoryPointsYesterday BigInt?
+  victoryPointsLastWeek  BigInt?
+  victoryPointsTotal     BigInt?
+
+  @@id([factionId, validFrom])
+  @@index([validUntil])
+}
