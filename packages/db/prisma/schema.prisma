@@ -4563,3 +4563,32 @@ model MarketPrice {
   @@id([typeId, validFrom])
   @@index([validUntil])
 }
+
+/// An industry facility ESI's GET /industry/facilities lists, over one stretch
+/// of time: a row per facility each time anything about it changes, so the
+/// facility at time T is the row with `validFrom <= T < validUntil` (or
+/// `validUntil` null). The current list is the rows with `validUntil` null; a
+/// facility ESI stopped listing has none.
+///
+/// Kept by `esi-track-industry-facilities` from the readings in EsiSnapshot,
+/// the history from EVE Ref's archive (2022 onwards). No foreign keys: the
+/// list outlives the stations it names.
+model IndustryFacility {
+  /// The station.
+  facilityId    BigInt
+  /// The first reading that listed the facility this way.
+  validFrom     DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil    DateTime?
+  /// The corporation that owns the station.
+  ownerId       Int?
+  regionId      Int?
+  solarSystemId Int?
+  /// The station's type.
+  typeId        Int?
+  /// Null if ESI left it out.
+  tax           Float?
+
+  @@id([facilityId, validFrom])
+  @@index([validUntil])
+}
