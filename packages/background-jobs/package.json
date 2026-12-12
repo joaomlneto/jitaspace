@@ -31,6 +31,7 @@
     "p-limit": "^7.3.0",
     "tar-stream": "^3.2.0",
     "unbzip2-stream": "^1.4.3",
+    "xz-decompress": "^0.2.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
