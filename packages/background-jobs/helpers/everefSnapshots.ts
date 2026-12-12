@@ -5,6 +5,9 @@
  * directory per day holding one bzip2'd JSON file per reading.
  */
 import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import {
@@ -25,38 +28,45 @@ export interface EveRefSnapshot {
   fetchedAt: Date;
   /**
    * The response; null when the file holds something other than JSON. A
-   * reading in a day directory is only downloaded when this is called.
+   * reading in a day directory is only downloaded when this is called. Call
+   * it before asking for the next reading: a year's spool is deleted once the
+   * iteration moves past it.
    */
   read(): Promise<unknown>;
 }
 
 /**
- * A yearly tarball's readings after `after`, oldest first. Its entries are in
- * no particular order, so all are read before the first is returned. Each is
- * held gzipped, and identical responses are held once: most endpoints change
- * far less often than they are read.
+ * Spools a yearly tarball's readings after `after` into `dir` and returns
+ * them oldest first. Its entries are in no particular order, so all are read
+ * before the first is returned; a year of a large endpoint is more than fits
+ * in memory, hence the files. Identical responses are kept once: most
+ * endpoints change far less often than they are read.
  */
-async function readYear(url: string, after: Date | null) {
-  const contents = new Map<string, Buffer>();
-  const readings: { fetchedAt: Date; hash: string }[] = [];
+async function spoolYear(url: string, after: Date | null, dir: string) {
+  const spooled = new Set<string>();
+  const readings: { fetchedAt: Date; file: string }[] = [];
   await fetchEveRef(url, EVEREF_ARCHIVE_REQUESTS, (response) => {
-    contents.clear();
+    spooled.clear();
     readings.length = 0;
     return eachTarXzFile(response, (name) => {
       const fetchedAt = snapshotTimeFromName(name);
       if (fetchedAt === null || (after !== null && fetchedAt <= after)) {
         return null;
       }
-      return (content) => {
-        const hash = createHash("sha1").update(content).digest("base64");
-        if (!contents.has(hash)) contents.set(hash, gzipSync(content));
-        readings.push({ fetchedAt, hash });
-        return Promise.resolve();
+      return async (content) => {
+        const file = join(
+          dir,
+          createHash("sha1").update(content).digest("hex"),
+        );
+        if (!spooled.has(file)) {
+          spooled.add(file);
+          await writeFile(file, gzipSync(content, { level: 1 }));
+        }
+        readings.push({ fetchedAt, file });
       };
     });
   });
-  readings.sort((a, b) => +a.fetchedAt - +b.fetchedAt);
-  return { contents, readings };
+  return readings.sort((a, b) => +a.fetchedAt - +b.fetchedAt);
 }
 
 /**
@@ -83,16 +93,17 @@ export async function* eachEveRefSnapshot(
     })
     .sort((a, b) => a.year - b.year);
   for (const { url } of years) {
-    const { contents, readings } = await readYear(url, after); // NOSONAR: one request at a time
-    for (const { fetchedAt, hash } of readings) {
-      const content = contents.get(hash);
-      yield {
-        fetchedAt,
-        read: () =>
-          Promise.resolve(
-            content ? parseJsonOrNull(gunzipSync(content)) : null,
-          ),
-      };
+    const dir = await mkdtemp(join(tmpdir(), "everef-")); // NOSONAR: one year at a time
+    try {
+      const readings = await spoolYear(url, after, dir); // NOSONAR: one request at a time
+      for (const { fetchedAt, file } of readings) {
+        yield {
+          fetchedAt,
+          read: async () => parseJsonOrNull(gunzipSync(await readFile(file))),
+        };
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   }
 
