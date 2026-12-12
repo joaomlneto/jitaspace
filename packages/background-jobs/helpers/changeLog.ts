@@ -11,6 +11,8 @@
  * Every reading applied is recorded in EsiSnapshot, so a gap in the record
  * can be told from a stretch where nothing changed.
  */
+import type * as z from "zod";
+
 import type { Db } from "@jitaspace/db";
 import { Prisma } from "@jitaspace/db";
 
@@ -27,7 +29,9 @@ const EVEREF_BUDGET_MINUTES = 30;
 const FRESH_MS = 24 * HOUR_MS;
 
 type Scalar = string | number | boolean | null;
-type Entry = Record<string, unknown>;
+
+/** A row's value as `rows` returns it; undefined where ESI left a field out. */
+type Value = Scalar | undefined;
 
 const PG_TYPES = {
   int: "int",
@@ -38,80 +42,93 @@ const PG_TYPES = {
   timestamp: "timestamptz",
 } as const;
 
+export type ChangeLogColumnType = keyof typeof PG_TYPES;
+
 export interface ChangeLogColumn {
-  /** The column. */
   name: string;
-  type: keyof typeof PG_TYPES;
-  /** The entry's field, or how to work the value out of the entry. */
-  from: string | ((entry: Entry) => unknown);
+  type: ChangeLogColumnType;
 }
 
-/** What sets one endpoint's log apart. Names are trusted, never user input. */
+/** One endpoint's log, as `defineChangeLog` builds it. */
 export interface ChangeLogStore {
   /** The ESI route; names the log's readings in EsiSnapshot. */
   endpoint: string;
   /** EVE Ref's directory for the endpoint. */
   archive: string;
   table: string;
-  /** What identifies an entry. Never null. */
+  /** What identifies a row. Never null. */
   keys: ChangeLogColumn[];
-  /** What is tracked about it; null where ESI leaves a field out. */
+  /** What is tracked about it. */
   values: ChangeLogColumn[];
-  /** The entries of a response, if it is not simply a list of them. */
-  entries?: (response: unknown) => unknown[] | null;
+  /**
+   * A response's rows, or null when it is not a response ESI sends: EVE Ref
+   * archived the occasional ESI error instead.
+   */
+  rows(response: unknown): Record<string, Value>[] | null;
 }
 
-const INVALID = Symbol("invalid");
+/**
+ * Describes an endpoint's log. `schema` is the endpoint's response schema
+ * from `@jitaspace/esi-client`, which every response is validated with;
+ * `rows` turns a valid response into the table's rows, and `columns` gives
+ * each row field's column type. Table and column names are trusted, never
+ * user input.
+ */
+export function defineChangeLog<
+  Response,
+  Row extends Record<string, Value>,
+>(log: {
+  endpoint: string;
+  archive: string;
+  table: string;
+  schema: z.ZodType<Response>;
+  columns: Record<keyof Row & string, ChangeLogColumnType>;
+  keys: (keyof Row & string)[];
+  rows: (response: Response) => Row[];
+}): ChangeLogStore {
+  const columns = Object.entries(log.columns).map(([name, type]) => ({
+    name,
+    type,
+  }));
+  return {
+    endpoint: log.endpoint,
+    archive: log.archive,
+    table: log.table,
+    keys: columns.filter(({ name }) => log.keys.includes(name)),
+    values: columns.filter(({ name }) => !log.keys.includes(name)),
+    rows: (response) => {
+      const parsed = log.schema.safeParse(response);
+      return parsed.success ? log.rows(parsed.data) : null;
+    },
+  };
+}
 
-const integer = (raw: unknown) =>
-  typeof raw === "number" && Number.isSafeInteger(raw) ? raw : INVALID;
-
-/** A present value as its column's type, or INVALID. */
-const COERCIONS: Record<
-  ChangeLogColumn["type"],
-  (raw: unknown) => Scalar | typeof INVALID
-> = {
-  int: integer,
-  int8: integer,
-  float8: (raw) =>
-    typeof raw === "number" && Number.isFinite(raw) ? raw : INVALID,
-  bool: (raw) => (typeof raw === "boolean" ? raw : INVALID),
-  text: (raw) => (typeof raw === "string" ? raw : INVALID),
-  timestamp: (raw) => {
-    const time = typeof raw === "string" ? new Date(raw) : null;
-    return time && !Number.isNaN(+time) ? time.toISOString() : INVALID;
-  },
+/** A row's value as the database returns it, so the two compare equal. */
+const normalize = (
+  { name, type }: ChangeLogColumn,
+  row: Record<string, Value>,
+) => {
+  const value = row[name] ?? null;
+  return type === "timestamp" && typeof value === "string"
+    ? new Date(value).toISOString()
+    : value;
 };
-
-const coerce = ({ type, from }: ChangeLogColumn, entry: Entry) => {
-  const raw = typeof from === "string" ? entry[from] : from(entry);
-  return raw === null || raw === undefined ? null : COERCIONS[type](raw);
-};
-
-const listOf = (response: unknown) =>
-  Array.isArray(response) ? (response as unknown[]) : null;
 
 /**
- * A response as the list's state: each entry's values, as JSON, by its key,
- * as JSON. Null when it is not a full response: EVE Ref archived the
- * occasional ESI error instead, and a list with a malformed entry is not
- * trusted for the rest.
+ * A response as the list's state: each row's values, as JSON, by its key,
+ * as JSON. Null when it is not a full response, or a row lacks its key.
  */
 export function parseChangeLogEntries(
   store: ChangeLogStore,
   response: unknown,
 ): Map<string, string> | null {
-  const entries = (store.entries ?? listOf)(response);
-  if (entries === null) return null;
+  const rows = store.rows(response);
+  if (rows === null) return null;
   const state = new Map<string, string>();
-  for (const entry of entries) {
-    if (typeof entry !== "object" || entry === null) return null;
-    const fields = entry as Entry;
-    const key = store.keys.map((column) => coerce(column, fields));
-    const values = store.values.map((column) => coerce(column, fields));
-    if (key.includes(null) || [...key, ...values].includes(INVALID)) {
-      return null;
-    }
+  for (const row of rows) {
+    const key = store.keys.map((column) => normalize(column, row));
+    if (key.includes(null)) return null;
+    const values = store.values.map((column) => normalize(column, row));
     state.set(JSON.stringify(key), JSON.stringify(values));
   }
   return state;

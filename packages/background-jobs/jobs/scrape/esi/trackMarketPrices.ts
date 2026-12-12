@@ -1,23 +1,29 @@
-import { getMarketsPrices } from "@jitaspace/esi-client";
+import {
+  getMarketsPrices,
+  getMarketsPricesQueryResponseSchema,
+} from "@jitaspace/esi-client";
 
-import type { ChangeLogStore } from "../../../helpers/changeLog.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
-import { trackChangeLog } from "../../../helpers/changeLog.ts";
+import { defineChangeLog, trackChangeLog } from "../../../helpers/changeLog.ts";
 
 /** A hung ESI request fails fast, so a retry runs well before the next poll. */
 const ESI_TIMEOUT_MS = 30_000;
 
-export const MARKET_PRICES: ChangeLogStore = {
+export const MARKET_PRICES = defineChangeLog({
   endpoint: "/markets/prices",
   archive: "markets-prices",
   table: "MarketPrice",
-  keys: [{ name: "typeId", type: "int", from: "type_id" }],
-  values: [
-    { name: "adjustedPrice", type: "float8", from: "adjusted_price" },
-    { name: "averagePrice", type: "float8", from: "average_price" },
-  ],
-};
+  schema: getMarketsPricesQueryResponseSchema,
+  columns: { typeId: "int", adjustedPrice: "float8", averagePrice: "float8" },
+  keys: ["typeId"],
+  rows: (prices) =>
+    prices.map((price) => ({
+      typeId: price.type_id,
+      adjustedPrice: price.adjusted_price,
+      averagePrice: price.average_price,
+    })),
+});
 
 export const trackMarketPrices = defineJob<Record<string, never>>({
   id: "esi-track-market-prices",

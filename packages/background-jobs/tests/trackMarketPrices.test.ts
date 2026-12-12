@@ -19,8 +19,14 @@ const trackChangeLog = jest.fn(
   ) => ({ stats: { polled: await pollEsi() } }),
 );
 jest.mock("../db", () => ({ prisma }));
-jest.mock("@jitaspace/esi-client", () => ({ getMarketsPrices }));
-jest.mock("../helpers/changeLog.ts", () => ({ trackChangeLog }));
+jest.mock("@jitaspace/esi-client", () => ({
+  ...jest.requireActual<object>("@jitaspace/esi-client"),
+  getMarketsPrices,
+}));
+jest.mock("../helpers/changeLog.ts", () => ({
+  ...jest.requireActual<object>("../helpers/changeLog.ts"),
+  trackChangeLog,
+}));
 
 let job: typeof Job;
 beforeAll(async () => {

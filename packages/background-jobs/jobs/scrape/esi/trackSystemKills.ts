@@ -1,8 +1,12 @@
-import { getUniverseSystemKills } from "@jitaspace/esi-client";
+import {
+  getUniverseSystemKills,
+  getUniverseSystemKillsQueryResponseSchema,
+} from "@jitaspace/esi-client";
 
 import type { SystemActivityStore } from "../../../helpers/systemActivity.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
+import { readSystemActivity } from "../../../helpers/systemActivity.ts";
 import {
   ESI_TIMEOUT_MS,
   trackSystemActivity,
@@ -10,7 +14,11 @@ import {
 
 export const SYSTEM_KILLS: SystemActivityStore = {
   archive: "system-kills",
-  fields: ["ship_kills", "npc_kills", "pod_kills"],
+  read: readSystemActivity(getUniverseSystemKillsQueryResponseSchema, [
+    (entry) => entry.ship_kills,
+    (entry) => entry.npc_kills,
+    (entry) => entry.pod_kills,
+  ]),
   snapshots: (db, after, upTo) =>
     db.solarSystemKillsSnapshot.findMany({
       where: { observedAt: { gt: after, lte: upTo } },

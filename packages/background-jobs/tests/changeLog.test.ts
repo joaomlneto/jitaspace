@@ -9,6 +9,10 @@ import {
 } from "@jest/globals";
 
 import type { Db } from "@jitaspace/db";
+import {
+  getMarketsPricesQueryResponseSchema,
+  getSovereigntyCampaignsQueryResponseSchema,
+} from "@jitaspace/esi-client";
 
 import type { JobLogger } from "../core";
 import type * as ChangeLog from "../helpers/changeLog";
@@ -44,20 +48,24 @@ jest.mock("../helpers/everefSnapshots.ts", () => ({
 }));
 
 let changeLog: typeof ChangeLog;
+let store: ChangeLogStore;
 beforeAll(async () => {
   changeLog = await import("../helpers/changeLog");
+  store = changeLog.defineChangeLog({
+    endpoint: "/markets/prices",
+    archive: "markets-prices",
+    table: "MarketPrice",
+    schema: getMarketsPricesQueryResponseSchema,
+    columns: { typeId: "int", adjustedPrice: "float8", averagePrice: "float8" },
+    keys: ["typeId"],
+    rows: (prices) =>
+      prices.map((p) => ({
+        typeId: p.type_id,
+        adjustedPrice: p.adjusted_price,
+        averagePrice: p.average_price,
+      })),
+  });
 });
-
-const store: ChangeLogStore = {
-  endpoint: "/markets/prices",
-  archive: "markets-prices",
-  table: "MarketPrice",
-  keys: [{ name: "typeId", type: "int", from: "type_id" }],
-  values: [
-    { name: "adjustedPrice", type: "float8", from: "adjusted_price" },
-    { name: "averagePrice", type: "float8", from: "average_price" },
-  ],
-};
 
 const price = (
   type_id: number,
@@ -69,8 +77,18 @@ const price = (
   average_price,
 });
 
+describe("defineChangeLog", () => {
+  it("splits the columns into keys and values, in the order given", () => {
+    expect(store.keys).toEqual([{ name: "typeId", type: "int" }]);
+    expect(store.values).toEqual([
+      { name: "adjustedPrice", type: "float8" },
+      { name: "averagePrice", type: "float8" },
+    ]);
+  });
+});
+
 describe("parseChangeLogEntries", () => {
-  it("keys each entry's values by its key", () => {
+  it("keys each row's values by its key", () => {
     expect(
       changeLog.parseChangeLogEntries(store, [price(34, 4.5, 4), price(35, 9)]),
     ).toEqual(
@@ -81,38 +99,36 @@ describe("parseChangeLogEntries", () => {
     );
   });
 
-  it("converts each column type, and takes a custom list of entries", () => {
-    const wide: ChangeLogStore = {
-      ...store,
-      keys: [
-        { name: "structureId", type: "int8", from: "structure_id" },
-        { name: "kind", type: "text", from: (entry) => entry.kind },
-      ],
-      values: [
-        { name: "startsAt", type: "timestamp", from: "start_time" },
-        { name: "isOpen", type: "bool", from: "open" },
-      ],
-      entries: (response) =>
-        (response as { list?: Record<string, unknown>[] }).list ?? null,
-    };
+  it("writes timestamps as the database returns them", () => {
+    const campaigns = changeLog.defineChangeLog({
+      endpoint: "/sovereignty/campaigns",
+      archive: "sovereignty-campaigns",
+      table: "SovereigntyCampaign",
+      schema: getSovereigntyCampaignsQueryResponseSchema,
+      columns: { campaignId: "int", startTime: "timestamp", open: "bool" },
+      keys: ["campaignId"],
+      rows: (list) =>
+        list.map((c) => ({
+          campaignId: c.campaign_id,
+          startTime: c.start_time,
+          open: c.event_type === "station_freeport",
+        })),
+    });
     expect(
-      changeLog.parseChangeLogEntries(wide, {
-        list: [
-          {
-            structure_id: 1021011818054,
-            kind: "tcu",
-            start_time: "2026-12-12T17:07:20Z",
-            open: true,
-          },
-        ],
-      }),
-    ).toEqual(
-      new Map([['[1021011818054,"tcu"]', '["2026-12-12T17:07:20.000Z",true]']]),
-    );
-    expect(changeLog.parseChangeLogEntries(wide, {})).toBeNull();
+      changeLog.parseChangeLogEntries(campaigns, [
+        {
+          campaign_id: 32833,
+          constellation_id: 20000125,
+          event_type: "ihub_defense",
+          solar_system_id: 30000856,
+          start_time: "2026-12-12T17:07:20Z",
+          structure_id: 1018253388776,
+        },
+      ]),
+    ).toEqual(new Map([["[32833]", '["2026-12-12T17:07:20.000Z",false]']]));
   });
 
-  it("refuses anything that is not a full response", () => {
+  it("refuses anything the endpoint's schema refuses", () => {
     const bad: unknown[] = [
       { error: "Timeout contacting tranquility" },
       [null],
@@ -124,15 +140,11 @@ describe("parseChangeLogEntries", () => {
     for (const response of bad) {
       expect(changeLog.parseChangeLogEntries(store, response)).toBeNull();
     }
-    const typed = (type: "text" | "bool" | "timestamp", value: unknown) =>
-      changeLog.parseChangeLogEntries(
-        { ...store, values: [{ name: "v", type, from: "v" }] },
-        [{ type_id: 34, v: value }],
-      );
-    expect(typed("text", 1)).toBeNull();
-    expect(typed("bool", "yes")).toBeNull();
-    expect(typed("timestamp", "not a date")).toBeNull();
-    expect(typed("timestamp", 5)).toBeNull();
+  });
+
+  it("refuses a row without its key", () => {
+    const loose = { ...store, rows: () => [{ typeId: undefined }] };
+    expect(changeLog.parseChangeLogEntries(loose, [])).toBeNull();
   });
 });
 
@@ -209,7 +221,7 @@ describe("changeLogDb", () => {
     const observedAt = new Date("2026-12-12T11:50:44Z");
     const timed: ChangeLogStore = {
       ...store,
-      values: [{ name: "startsAt", type: "timestamp", from: "start_time" }],
+      values: [{ name: "startsAt", type: "timestamp" }],
     };
 
     await changeLog.changeLogDb.apply(

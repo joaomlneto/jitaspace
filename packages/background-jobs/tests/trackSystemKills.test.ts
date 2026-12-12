@@ -20,6 +20,7 @@ import type * as Kills from "../jobs/scrape/esi/trackSystemKills";
 // the database are stubbed.
 let esi: { data: unknown; headers: Record<string, unknown> };
 jest.mock("@jitaspace/esi-client", () => ({
+  ...jest.requireActual<object>("@jitaspace/esi-client"),
   getUniverseSystemKills: () => Promise.resolve(esi),
 }));
 
