@@ -4,7 +4,9 @@
  */
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+import tar from "tar-stream";
 import bz2 from "unbzip2-stream";
+import * as xz from "xz-decompress";
 
 import { EVEREF_USER_AGENT } from "../utils/downloadFile.ts";
 
@@ -129,6 +131,64 @@ export const bunzip2 = (source: Readable) =>
     decompress.on("end", () => resolve(Buffer.concat(chunks)));
     source.pipe(decompress);
   });
+
+// The package is CommonJS with exports Node cannot name statically, so under
+// native ESM they arrive on `default` instead.
+const { XzReadableStream } = ("default" in xz ? xz.default : xz) as typeof xz;
+
+/**
+ * Streams a .tar.xz response body, one file at a time, in the tarball's own
+ * order. `select` is asked about each file by name and returns what to do
+ * with its content, or null to skip it; a file whose name ends in .bz2 is
+ * decompressed first. The next file waits for the handler to settle.
+ */
+export function eachTarXzFile(
+  response: Response,
+  select: (name: string) => ((content: Buffer) => Promise<void>) | null,
+) {
+  if (response.body === null) throw new Error("EVE Ref: empty body");
+  const source = Readable.fromWeb(
+    new XzReadableStream(
+      response.body,
+    ) as unknown as NodeWebReadableStream<Uint8Array>,
+  );
+  const extract = tar.extract();
+  return new Promise<void>((resolve, reject) => {
+    source.on("error", reject);
+    extract.on("error", reject);
+    extract.on("entry", (header, stream, next) => {
+      const handle = header.type === "file" ? select(header.name) : null;
+      if (handle === null) {
+        stream.on("end", () => next());
+        stream.resume();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+      stream.on("error", reject);
+      stream.on("end", () => {
+        const content = Buffer.concat(chunks);
+        (header.name.endsWith(".bz2")
+          ? bunzip2(Readable.from([content]))
+          : Promise.resolve(content)
+        )
+          .then(handle)
+          .then(() => next(), reject);
+      });
+    });
+    extract.on("finish", resolve);
+    source.pipe(extract);
+  });
+}
+
+/** Parses JSON, or null for anything else: an archived proxy error page. */
+export const parseJsonOrNull = (json: Buffer): unknown => {
+  try {
+    return JSON.parse(json.toString("utf8"));
+  } catch {
+    return null;
+  }
+};
 
 /** Reads a bzip2'd response body. */
 export const readBz2 = (response: Response) => bunzip2(toNodeStream(response));

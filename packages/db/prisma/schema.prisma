@@ -4520,3 +4520,46 @@ model SolarSystemKills {
 
   @@id([solarSystemId, observedAt])
 }
+
+/// One reading of an ESI endpoint whose history is kept as a change log
+/// (MarketPrice and the like): our own poll, or one EVE Ref archived. Every
+/// reading applied is recorded, including the many that changed nothing, so
+/// a long gap between two readings of an endpoint is a stretch nobody
+/// watched rather than one where nothing changed.
+model EsiSnapshot {
+  /// The ESI route, e.g. "/markets/prices".
+  endpoint   String
+  /// When the response was current: ESI's Last-Modified for our polls. For
+  /// EVE Ref's, when EVE Ref fetched it, which can be up to the endpoint's
+  /// cache time later.
+  observedAt DateTime
+  source     SnapshotSource
+  /// How many entries the response listed.
+  entryCount Int
+  createdAt  DateTime       @default(now())
+
+  @@id([endpoint, observedAt])
+}
+
+/// The prices ESI's GET /markets/prices lists for a type, over one stretch of
+/// time: a row per type each time either price changes, so the prices at
+/// time T are the row with `validFrom <= T < validUntil` (or `validUntil`
+/// null). The current prices are the rows with `validUntil` null; a type ESI
+/// stopped listing has none.
+///
+/// Kept by `esi-track-market-prices` from the readings in EsiSnapshot, the
+/// history from EVE Ref's archive (2025 onwards). No foreign key to Type.
+model MarketPrice {
+  typeId        Int
+  /// The first reading that listed these prices.
+  validFrom     DateTime
+  /// The first reading that no longer did; null while they stand.
+  validUntil    DateTime?
+  /// What industry job costs are computed from. Null if ESI left it out.
+  adjustedPrice Float?
+  /// Null if ESI left it out.
+  averagePrice  Float?
+
+  @@id([typeId, validFrom])
+  @@index([validUntil])
+}
