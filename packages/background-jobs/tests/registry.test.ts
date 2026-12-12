@@ -81,6 +81,7 @@ describe("background-jobs registry", () => {
       "esi-refresh-loyalty-store-offers",
       "esi-sync-public-contracts",
       "esi-track-faction-warfare-character-leaderboard",
+      "esi-track-faction-warfare-corporation-leaderboard",
       "esi-track-faction-warfare-faction-leaderboard",
       "esi-track-faction-warfare-stats",
       "esi-track-faction-warfare-systems",
