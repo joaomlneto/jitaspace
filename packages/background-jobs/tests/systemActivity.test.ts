@@ -8,6 +8,10 @@ import {
 } from "@jest/globals";
 
 import type { Db } from "@jitaspace/db";
+import {
+  getUniverseSystemJumpsQueryResponseSchema,
+  getUniverseSystemKillsQueryResponseSchema,
+} from "@jitaspace/esi-client";
 
 import type {
   SystemActivitySnapshot,
@@ -16,6 +20,7 @@ import type {
 import {
   importEveRefSystemActivity,
   parseSystemActivity,
+  readSystemActivity,
   recordEsiSystemActivity,
 } from "../helpers/systemActivity";
 
@@ -39,7 +44,9 @@ let stored: SystemActivitySnapshot[];
 let imports: Map<string, string | null>;
 const store: SystemActivityStore = {
   archive: "system-jumps",
-  fields: ["ship_jumps"],
+  read: readSystemActivity(getUniverseSystemJumpsQueryResponseSchema, [
+    (entry) => entry.ship_jumps,
+  ]),
   snapshots: (_db, after, upTo) =>
     Promise.resolve(
       stored.filter((s) => s.observedAt > after && s.observedAt <= upTo),
@@ -133,7 +140,13 @@ describe("parseSystemActivity", () => {
   it("turns a response into columns", () => {
     expect(
       parseSystemActivity(
-        { ...store, fields: ["ship_kills", "npc_kills"] },
+        {
+          ...store,
+          read: readSystemActivity(getUniverseSystemKillsQueryResponseSchema, [
+            (entry) => entry.ship_kills,
+            (entry) => entry.npc_kills,
+          ]),
+        },
         [
           { system_id: 30000142, ship_kills: 3, npc_kills: 0, pod_kills: 1 },
           { system_id: 30002187, ship_kills: 0, npc_kills: 40, pod_kills: 0 },

@@ -20,6 +20,7 @@ import type * as Jumps from "../jobs/scrape/esi/trackSystemJumps";
 // the database are stubbed.
 let esi: { data: unknown; headers: Record<string, unknown> };
 jest.mock("@jitaspace/esi-client", () => ({
+  ...jest.requireActual<object>("@jitaspace/esi-client"),
   getUniverseSystemJumps: () => Promise.resolve(esi),
 }));
 
