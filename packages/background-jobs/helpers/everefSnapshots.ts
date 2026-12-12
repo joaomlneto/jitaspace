@@ -56,7 +56,7 @@ async function spoolYear(url: string, after: Date | null, dir: string) {
       return async (content) => {
         const file = join(
           dir,
-          createHash("sha1").update(content).digest("hex"),
+          createHash("sha256").update(content).digest("hex"),
         );
         if (!spooled.has(file)) {
           spooled.add(file);
