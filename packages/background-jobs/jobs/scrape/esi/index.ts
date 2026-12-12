@@ -21,3 +21,4 @@ export * from "./trackSovereigntyStructures";
 export * from "./trackSovereigntyCampaigns";
 export * from "./trackFactionWarfareSystems";
 export * from "./trackFactionWarfareStats";
+export * from "./trackFactionWarfareWars";
