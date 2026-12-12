@@ -80,6 +80,7 @@ describe("background-jobs registry", () => {
     expect(cronJobIds).toEqual([
       "esi-refresh-loyalty-store-offers",
       "esi-sync-public-contracts",
+      "esi-track-faction-warfare-systems",
       "esi-track-incursions",
       "esi-track-industry-facilities",
       "esi-track-insurance-prices",

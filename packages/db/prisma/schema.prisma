@@ -4662,3 +4662,32 @@ model SovereigntyCampaign {
   @@id([campaignId, validFrom])
   @@index([validUntil])
 }
+
+/// A faction warfare system as ESI's GET /fw/systems lists it, over one
+/// stretch of time: a row per system each time its owner, occupier, contested
+/// state or victory points change. The system at time T is the row with
+/// `validFrom <= T < validUntil` (or `validUntil` null). The current warzone
+/// is the rows with `validUntil` null.
+///
+/// Kept by `esi-track-faction-warfare-systems` from the readings in
+/// EsiSnapshot, the history from EVE Ref's archive. Readings are about an
+/// hour apart. No foreign keys.
+model FactionWarfareSystem {
+  solarSystemId          Int
+  /// The first reading that listed the system this way.
+  validFrom              DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil             DateTime?
+  /// The faction the system belongs to by sovereignty.
+  ownerFactionId         Int?
+  /// The faction holding it now.
+  occupierFactionId      Int?
+  /// captured, contested, uncontested or vulnerable.
+  contested              String?
+  victoryPoints          Int?
+  /// The victory points at which the system becomes vulnerable.
+  victoryPointsThreshold Int?
+
+  @@id([solarSystemId, validFrom])
+  @@index([validUntil])
+}
