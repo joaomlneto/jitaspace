@@ -4465,3 +4465,36 @@ model EveRefArchiveImport {
   etag       String?
   importedAt DateTime @default(now())
 }
+
+/// One reading of ESI's GET /universe/system_jumps. A system the reading did
+/// not list had no jumps, so these rows tell "no jumps" (a snapshot, and no
+/// SolarSystemJumps row) from "nobody looked" (no snapshot).
+model SolarSystemJumpsSnapshot {
+  /// The end of the hour counted: ESI's Last-Modified for our polls. For a
+  /// reading imported from EVE Ref, when EVE Ref fetched it; ESI caches the
+  /// endpoint for an hour, so that hour can have ended up to an hour earlier.
+  observedAt  DateTime       @id
+  source      SnapshotSource
+  /// How many systems it listed.
+  systemCount Int
+  createdAt   DateTime       @default(now())
+}
+
+/// Where a reading of an ESI endpoint came from: our own poll, or EVE Ref's
+/// archive of the same endpoint.
+enum SnapshotSource {
+  esi
+  everef
+}
+
+/// Ship jumps in a solar system over one hour, from the
+/// SolarSystemJumpsSnapshot taken at `observedAt`. Kept by
+/// `esi-track-system-jumps`, which also imports EVE Ref's archive of the
+/// endpoint (2017 onwards, with gaps). No foreign key to SolarSystem.
+model SolarSystemJumps {
+  observedAt    DateTime
+  solarSystemId Int
+  shipJumps     Int
+
+  @@id([solarSystemId, observedAt])
+}
