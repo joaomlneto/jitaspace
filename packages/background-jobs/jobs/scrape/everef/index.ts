@@ -3,3 +3,4 @@ export * from "./backfillKillmails";
 export * from "./backfillWars";
 export * from "./fillInsurancePriceGaps";
 export * from "./backfillSovereigntyHistory";
+export * from "./syncMarketHistory";

@@ -4435,3 +4435,33 @@ model NpcCharacterSkill {
   @@id([characterId, typeId])
   @@index([typeId])
 }
+
+/// One day of trading of a type in a region, as ESI's GET
+/// /markets/{region_id}/history lists it. Imported from EVE Ref's archive
+/// (data.everef.net/market-history), which reaches back to 2003, by
+/// `everef-sync-market-history`. No foreign keys: the history names types and
+/// regions as they were, and nothing here should block or be blocked by the
+/// tables that describe them today.
+model MarketHistory {
+  typeId     Int
+  regionId   Int
+  date       DateTime @db.Date
+  orderCount Int
+  average    Float
+  highest    Float
+  lowest     Float
+  volume     BigInt
+
+  @@id([typeId, regionId, date])
+}
+
+/// A part of EVE Ref's archive (data.everef.net) that has been imported in
+/// full: a daily file, a yearly tarball, or a finished day's directory of
+/// hourly files. A part is imported again when EVE Ref's `etag` for it
+/// changes, which it does for recent market history as ESI reports more of it.
+model EveRefArchiveImport {
+  url        String   @id
+  /// EVE Ref's etag for a file; null for a directory, which has none.
+  etag       String?
+  importedAt DateTime @default(now())
+}
