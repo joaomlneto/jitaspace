@@ -26,6 +26,9 @@ const EVEREF_BUDGET_MINUTES = 30;
 /** A log this fresh may take ESI's reading even if EVE Ref cannot be read. */
 const FRESH_MS = 24 * HOUR_MS;
 
+/** A list this long does not halve between two readings; see Run.apply. */
+const GUARDED_LIST_SIZE = 500;
+
 type Scalar = string | number | boolean | null;
 type Entry = Record<string, unknown>;
 
@@ -265,13 +268,20 @@ class Run {
 
   /**
    * Applies a reading newer than the log's last. False if it is not one: not
-   * a response, or a list under half as long as the one held, which is a
-   * response cut short far more often than half of New Eden vanishing.
+   * a response, or a response that looks cut short: a long list that halved
+   * since a reading less than a day old. Short lists are exempt, since a
+   * handful of campaigns does end within the hour, and so is a list that
+   * stays halved for a day, since then it is not a glitch.
    */
   async apply(response: unknown, observedAt: Date, source: Source) {
     const next = parseChangeLogEntries(this.store, response);
     if (next === null) return false;
-    if (this.state.size >= 20 && next.size * 2 < this.state.size) {
+    if (
+      this.state.size >= GUARDED_LIST_SIZE &&
+      next.size * 2 < this.state.size &&
+      this.latest !== null &&
+      +observedAt - +this.latest.observedAt < FRESH_MS
+    ) {
       this.logger.warn(`Skipped a ${this.store.endpoint} reading cut short`, {
         observedAt: observedAt.toISOString(),
         source,
