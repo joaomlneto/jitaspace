@@ -4738,3 +4738,28 @@ model FactionWarfareWar {
   @@id([factionId, againstId, validFrom])
   @@index([validUntil])
 }
+
+/// A faction's place on one of the faction warfare leaderboards ESI's
+/// GET /fw/leaderboards lists, over one stretch of time: a row each time
+/// its amount changes, and none once it drops off the list. The leaderboard
+/// at time T is the rows with `validFrom <= T < validUntil` (or `validUntil`
+/// null), ranked by `amount`; the current one is the rows with `validUntil`
+/// null. ESI rebuilds the lists once a day.
+///
+/// Kept by `esi-track-faction-warfare-faction-leaderboard` from the readings in
+/// EsiSnapshot, the history from EVE Ref's archive. No foreign keys.
+model FactionWarfareFactionLeaderboard {
+  /// kills or victory_points.
+  stat       String
+  /// yesterday, last_week or active_total.
+  period     String
+  factionId  Int
+  /// The first reading that listed this amount.
+  validFrom  DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil DateTime?
+  amount     BigInt?
+
+  @@id([stat, period, factionId, validFrom])
+  @@index([validUntil])
+}
