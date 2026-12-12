@@ -4498,3 +4498,25 @@ model SolarSystemJumps {
 
   @@id([solarSystemId, observedAt])
 }
+
+/// One reading of ESI's GET /universe/system_kills; see
+/// SolarSystemJumpsSnapshot.
+model SolarSystemKillsSnapshot {
+  observedAt  DateTime                  @id
+  source      SolarSystemActivitySource
+  systemCount Int
+  createdAt   DateTime                  @default(now())
+}
+
+/// Ships, capsules and NPCs destroyed in a solar system over one hour, from
+/// the SolarSystemKillsSnapshot taken at `observedAt`. Kept by
+/// `esi-track-system-kills`; see SolarSystemJumps.
+model SolarSystemKills {
+  observedAt    DateTime
+  solarSystemId Int
+  shipKills     Int
+  npcKills      Int
+  podKills      Int
+
+  @@id([solarSystemId, observedAt])
+}
