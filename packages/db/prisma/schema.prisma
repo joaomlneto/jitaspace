@@ -4719,3 +4719,22 @@ model FactionWarfareStats {
   @@id([factionId, validFrom])
   @@index([validUntil])
 }
+
+/// One faction being at war with another, as ESI's GET /fw/wars lists it,
+/// over one stretch of time: the war stood from `validFrom` until
+/// `validUntil`, and still stands while `validUntil` is null. ESI lists each
+/// war from both sides.
+///
+/// Kept by `esi-track-faction-warfare-wars` from the readings in EsiSnapshot,
+/// the history from EVE Ref's archive. No foreign keys.
+model FactionWarfareWar {
+  factionId  Int
+  againstId  Int
+  /// The first reading that listed the war.
+  validFrom  DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil DateTime?
+
+  @@id([factionId, againstId, validFrom])
+  @@index([validUntil])
+}

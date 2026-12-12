@@ -82,6 +82,7 @@ describe("background-jobs registry", () => {
       "esi-sync-public-contracts",
       "esi-track-faction-warfare-stats",
       "esi-track-faction-warfare-systems",
+      "esi-track-faction-warfare-wars",
       "esi-track-incursions",
       "esi-track-industry-facilities",
       "esi-track-insurance-prices",
