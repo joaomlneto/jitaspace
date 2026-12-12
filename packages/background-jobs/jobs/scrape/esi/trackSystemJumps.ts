@@ -1,8 +1,12 @@
-import { getUniverseSystemJumps } from "@jitaspace/esi-client";
+import {
+  getUniverseSystemJumps,
+  getUniverseSystemJumpsQueryResponseSchema,
+} from "@jitaspace/esi-client";
 
 import type { SystemActivityStore } from "../../../helpers/systemActivity.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
+import { readSystemActivity } from "../../../helpers/systemActivity.ts";
 import {
   ESI_TIMEOUT_MS,
   trackSystemActivity,
@@ -10,7 +14,9 @@ import {
 
 export const SYSTEM_JUMPS: SystemActivityStore = {
   archive: "system-jumps",
-  fields: ["ship_jumps"],
+  read: readSystemActivity(getUniverseSystemJumpsQueryResponseSchema, [
+    (entry) => entry.ship_jumps,
+  ]),
   snapshots: (db, after, upTo) =>
     db.solarSystemJumpsSnapshot.findMany({
       where: { observedAt: { gt: after, lte: upTo } },

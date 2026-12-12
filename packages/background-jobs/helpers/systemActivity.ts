@@ -10,6 +10,7 @@
  */
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+import type * as z from "zod";
 import tar from "tar-stream";
 import * as xz from "xz-decompress";
 
@@ -54,8 +55,13 @@ export type SystemActivityTx = Parameters<Parameters<Db["$transaction"]>[0]>[0];
 export interface SystemActivityStore {
   /** EVE Ref's directory, and the prefix of its file names. */
   archive: string;
-  /** The count fields of a response entry, in the order `insert` expects. */
-  fields: string[];
+  /**
+   * A response's systems and counts, or null when it is not a response ESI
+   * sends: EVE Ref archived the occasional ESI error or proxy page instead.
+   */
+  read(
+    response: unknown,
+  ): Pick<SystemActivitySnapshot, "systemIds" | "counts"> | null;
   /** The stored snapshots observed after `after`, up to `upTo`. */
   snapshots(
     db: Db,
@@ -66,29 +72,34 @@ export interface SystemActivityStore {
   insert(tx: SystemActivityTx, snapshot: SystemActivitySnapshot): Promise<void>;
 }
 
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0;
-
 /**
- * A response as a snapshot, or null when it is not one: EVE Ref archived the
- * occasional ESI error or proxy page instead.
+ * `SystemActivityStore.read` for an endpoint: validates a response with the
+ * endpoint's generated schema, then takes each count column from its entries,
+ * in the order `insert` expects.
  */
+export const readSystemActivity =
+  <Entry extends { system_id: number }>(
+    schema: z.ZodType<Entry[]>,
+    columns: ((entry: Entry) => number)[],
+  ): SystemActivityStore["read"] =>
+  (response) => {
+    const parsed = schema.safeParse(response);
+    if (!parsed.success) return null;
+    return {
+      systemIds: parsed.data.map((entry) => entry.system_id),
+      counts: columns.map((column) => parsed.data.map(column)),
+    };
+  };
+
+/** A response as a snapshot, or null when it is not one. */
 export function parseSystemActivity(
   store: SystemActivityStore,
   response: unknown,
   observedAt: Date,
   source: SystemActivitySnapshot["source"],
 ): SystemActivitySnapshot | null {
-  if (!Array.isArray(response)) return null;
-  const systemIds: number[] = [];
-  const counts: number[][] = store.fields.map(() => []);
-  for (const entry of response as Record<string, unknown>[]) {
-    const values = store.fields.map((field) => entry[field]);
-    if (!isCount(entry.system_id) || !values.every(isCount)) return null;
-    systemIds.push(entry.system_id);
-    values.forEach((value, column) => counts[column]?.push(value));
-  }
-  return { observedAt, source, systemIds, counts };
+  const read = store.read(response);
+  return read && { observedAt, source, ...read };
 }
 
 const parseJson = (json: Buffer): unknown => {
