@@ -66,30 +66,33 @@ export interface ChangeLogStore {
 
 const INVALID = Symbol("invalid");
 
-const coerce = (
-  { type, from }: ChangeLogColumn,
-  entry: Entry,
-): Scalar | typeof INVALID => {
-  const raw = typeof from === "string" ? entry[from] : from(entry);
-  if (raw === null || raw === undefined) return null;
-  switch (type) {
-    case "int":
-    case "int8":
-      return typeof raw === "number" && Number.isSafeInteger(raw)
-        ? raw
-        : INVALID;
-    case "float8":
-      return typeof raw === "number" && Number.isFinite(raw) ? raw : INVALID;
-    case "bool":
-      return typeof raw === "boolean" ? raw : INVALID;
-    case "text":
-      return typeof raw === "string" ? raw : INVALID;
-    case "timestamp": {
-      const time = typeof raw === "string" ? new Date(raw) : null;
-      return time && !Number.isNaN(+time) ? time.toISOString() : INVALID;
-    }
-  }
+const integer = (raw: unknown) =>
+  typeof raw === "number" && Number.isSafeInteger(raw) ? raw : INVALID;
+
+/** A present value as its column's type, or INVALID. */
+const COERCIONS: Record<
+  ChangeLogColumn["type"],
+  (raw: unknown) => Scalar | typeof INVALID
+> = {
+  int: integer,
+  int8: integer,
+  float8: (raw) =>
+    typeof raw === "number" && Number.isFinite(raw) ? raw : INVALID,
+  bool: (raw) => (typeof raw === "boolean" ? raw : INVALID),
+  text: (raw) => (typeof raw === "string" ? raw : INVALID),
+  timestamp: (raw) => {
+    const time = typeof raw === "string" ? new Date(raw) : null;
+    return time && !Number.isNaN(+time) ? time.toISOString() : INVALID;
+  },
 };
+
+const coerce = ({ type, from }: ChangeLogColumn, entry: Entry) => {
+  const raw = typeof from === "string" ? entry[from] : from(entry);
+  return raw === null || raw === undefined ? null : COERCIONS[type](raw);
+};
+
+const listOf = (response: unknown) =>
+  Array.isArray(response) ? (response as unknown[]) : null;
 
 /**
  * A response as the list's state: each entry's values, as JSON, by its key,
@@ -101,11 +104,7 @@ export function parseChangeLogEntries(
   store: ChangeLogStore,
   response: unknown,
 ): Map<string, string> | null {
-  const entries = store.entries
-    ? store.entries(response)
-    : Array.isArray(response)
-      ? (response as unknown[])
-      : null;
+  const entries = (store.entries ?? listOf)(response);
   if (entries === null) return null;
   const state = new Map<string, string>();
   for (const entry of entries) {
