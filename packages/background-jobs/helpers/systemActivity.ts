@@ -8,26 +8,18 @@
  * .tar.xz per past year, then a directory of hourly files per day, supplies
  * the history and whatever a poll missed.
  */
-import { Readable } from "node:stream";
-import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
-import tar from "tar-stream";
-import * as xz from "xz-decompress";
-
 import type { Db } from "@jitaspace/db";
 
 import {
-  bunzip2,
+  eachTarXzFile,
   EVEREF_ARCHIVE_REQUESTS,
   fetchEveRef,
   fetchEveRefIndex,
+  parseJsonOrNull,
   PATIENT_EVEREF_REQUESTS,
   readBz2,
   snapshotTimeFromName,
 } from "./everef.ts";
-
-// The package is CommonJS with exports Node cannot name statically, so under
-// native ESM they arrive on `default` instead.
-const { XzReadableStream } = ("default" in xz ? xz.default : xz) as typeof xz;
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -90,14 +82,6 @@ export function parseSystemActivity(
   }
   return { observedAt, source, systemIds, counts };
 }
-
-const parseJson = (json: Buffer): unknown => {
-  try {
-    return JSON.parse(json.toString("utf8"));
-  } catch {
-    return null;
-  }
-};
 
 /**
  * The readings held over a stretch of time, to tell which EVE Ref files add
@@ -283,7 +267,7 @@ class Import {
       ); // NOSONAR: one request at a time
       const snapshot = parseSystemActivity(
         this.store,
-        parseJson(json),
+        parseJsonOrNull(json),
         file.fetchedAt,
         "everef",
       );
@@ -312,13 +296,6 @@ class Import {
     const progress = { complete: true };
 
     await fetchEveRef(part.url, EVEREF_ARCHIVE_REQUESTS, async (response) => {
-      if (response.body === null) throw new Error("EVE Ref: empty body");
-      const source = Readable.fromWeb(
-        new XzReadableStream(
-          response.body,
-        ) as unknown as NodeWebReadableStream<Uint8Array>,
-      );
-      const extract = tar.extract();
       let batch: SystemActivitySnapshot[] = [];
       const flush = async () => {
         if (batch.length === 0) return;
@@ -327,50 +304,26 @@ class Import {
         batch = [];
       };
 
-      const read = async (name: string, content: Buffer, fetchedAt: Date) => {
-        const json = name.endsWith(".bz2")
-          ? await bunzip2(Readable.from([content]))
-          : content;
-        const snapshot = parseSystemActivity(
-          this.store,
-          parseJson(json),
-          fetchedAt,
-          "everef",
-        );
-        if (!snapshot) {
-          this.stats.archivedErrors++;
-          return;
-        }
-        batch.push(snapshot);
-        held.add(fetchedAt);
-        if (batch.length >= ARCHIVE_FLUSH_EVERY) await flush();
-      };
-
-      await new Promise<void>((resolve, reject) => {
-        source.on("error", reject);
-        extract.on("error", reject);
-        extract.on("entry", (header, stream, next) => {
-          const fetchedAt = snapshotTimeFromName(header.name);
-          const skip =
-            header.type !== "file" || fetchedAt === null || held.has(fetchedAt);
-          if (!skip && this.outOfTime) progress.complete = false;
-          if (skip || !progress.complete) {
-            stream.on("end", () => next());
-            stream.resume();
+      await eachTarXzFile(response, (name) => {
+        const fetchedAt = snapshotTimeFromName(name);
+        if (fetchedAt === null || held.has(fetchedAt)) return null;
+        if (this.outOfTime) progress.complete = false;
+        if (!progress.complete) return null;
+        return async (content) => {
+          const snapshot = parseSystemActivity(
+            this.store,
+            parseJsonOrNull(content),
+            fetchedAt,
+            "everef",
+          );
+          if (!snapshot) {
+            this.stats.archivedErrors++;
             return;
           }
-          const chunks: Buffer[] = [];
-          stream.on("data", (chunk: Buffer) => chunks.push(chunk));
-          stream.on("error", reject);
-          stream.on("end", () => {
-            read(header.name, Buffer.concat(chunks), fetchedAt).then(
-              () => next(),
-              reject,
-            );
-          });
-        });
-        extract.on("finish", resolve);
-        source.pipe(extract);
+          batch.push(snapshot);
+          held.add(fetchedAt);
+          if (batch.length >= ARCHIVE_FLUSH_EVERY) await flush();
+        };
       });
       await flush();
     });
