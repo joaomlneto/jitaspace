@@ -4788,3 +4788,28 @@ model FactionWarfareCharacterLeaderboard {
   @@id([stat, period, characterId, validFrom])
   @@index([validUntil])
 }
+
+/// A corporation's place on one of the faction warfare leaderboards ESI's
+/// GET /fw/leaderboards/corporations lists, over one stretch of time: a row each time
+/// its amount changes, and none once it drops off the list. The leaderboard
+/// at time T is the rows with `validFrom <= T < validUntil` (or `validUntil`
+/// null), ranked by `amount`; the current one is the rows with `validUntil`
+/// null. ESI rebuilds the lists once a day.
+///
+/// Kept by `esi-track-faction-warfare-corporation-leaderboard` from the readings in
+/// EsiSnapshot, the history from EVE Ref's archive. No foreign keys.
+model FactionWarfareCorporationLeaderboard {
+  /// kills or victory_points.
+  stat          String
+  /// yesterday, last_week or active_total.
+  period        String
+  corporationId Int
+  /// The first reading that listed this amount.
+  validFrom     DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil    DateTime?
+  amount        BigInt?
+
+  @@id([stat, period, corporationId, validFrom])
+  @@index([validUntil])
+}
