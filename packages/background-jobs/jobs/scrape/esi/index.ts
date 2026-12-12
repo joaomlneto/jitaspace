@@ -19,3 +19,4 @@ export * from "./trackMarketPrices";
 export * from "./trackIndustryFacilities";
 export * from "./trackSovereigntyStructures";
 export * from "./trackSovereigntyCampaigns";
+export * from "./trackFactionWarfareSystems";
