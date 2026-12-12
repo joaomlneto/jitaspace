@@ -4592,3 +4592,35 @@ model IndustryFacility {
   @@id([facilityId, validFrom])
   @@index([validUntil])
 }
+
+/// A sovereignty structure ESI's GET /sovereignty/structures lists, over one
+/// stretch of time: a row per structure each time anything about it changes,
+/// which for most is once a day, when its vulnerability window moves to the
+/// next day. The structure at time T is the row with
+/// `validFrom <= T < validUntil` (or `validUntil` null). The current list is
+/// the rows with `validUntil` null; a structure ESI stopped listing has none.
+///
+/// Kept by `esi-track-sovereignty-structures` from the readings in
+/// EsiSnapshot, the history from EVE Ref's archive (2017, 2018 and 2024
+/// onwards). No foreign keys: the list outlives the alliances it names.
+model SovereigntyStructure {
+  structureId                 BigInt
+  /// The first reading that listed the structure this way.
+  validFrom                   DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil                  DateTime?
+  /// Territorial Claim Unit, Infrastructure Hub or Sovereignty Hub.
+  structureTypeId             Int?
+  solarSystemId               Int?
+  /// The alliance that owns the structure.
+  allianceId                  Int?
+  /// The activity defense multiplier. Null if ESI left it out.
+  vulnerabilityOccupancyLevel Float?
+  /// Null if ESI left it out.
+  vulnerableStartTime         DateTime?
+  /// Null if ESI left it out.
+  vulnerableEndTime           DateTime?
+
+  @@id([structureId, validFrom])
+  @@index([validUntil])
+}

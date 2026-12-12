@@ -17,3 +17,4 @@ export * from "./trackSystemJumps";
 export * from "./trackSystemKills";
 export * from "./trackMarketPrices";
 export * from "./trackIndustryFacilities";
+export * from "./trackSovereigntyStructures";
