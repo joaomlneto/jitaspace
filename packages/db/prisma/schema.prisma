@@ -4502,10 +4502,10 @@ model SolarSystemJumps {
 /// One reading of ESI's GET /universe/system_kills; see
 /// SolarSystemJumpsSnapshot.
 model SolarSystemKillsSnapshot {
-  observedAt  DateTime                  @id
-  source      SolarSystemActivitySource
+  observedAt  DateTime       @id
+  source      SnapshotSource
   systemCount Int
-  createdAt   DateTime                  @default(now())
+  createdAt   DateTime       @default(now())
 }
 
 /// Ships, capsules and NPCs destroyed in a solar system over one hour, from
