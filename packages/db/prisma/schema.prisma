@@ -4813,3 +4813,23 @@ model FactionWarfareCorporationLeaderboard {
   @@id([stat, period, corporationId, validFrom])
   @@index([validUntil])
 }
+
+/// A structure being on ESI's GET /universe/structures, the list of
+/// structures open to the public, over one stretch of time: it was listed
+/// from `validFrom` until `validUntil`, and still is while `validUntil` is
+/// null. A structure that leaves and returns has a row per stay.
+///
+/// ESI lists only ids; a structure's name, owner and location need an
+/// authenticated request and are not kept here. Kept by
+/// `esi-track-public-structures` from the readings in EsiSnapshot, the
+/// history from EVE Ref's archive (April 2026 onwards).
+model PublicStructure {
+  structureId BigInt
+  /// The first reading that listed the structure.
+  validFrom   DateTime
+  /// The first reading that no longer did; null while it is listed.
+  validUntil  DateTime?
+
+  @@id([structureId, validFrom])
+  @@index([validUntil])
+}
