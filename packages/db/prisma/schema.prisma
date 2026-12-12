@@ -4833,3 +4833,61 @@ model PublicStructure {
   @@id([structureId, validFrom])
   @@index([validUntil])
 }
+
+/// A military campaign's live state as ESI's GET /military-campaigns lists
+/// it, over one stretch of time: a row per campaign each time its state or
+/// progress changes. The campaign at time T is the row with
+/// `validFrom <= T < validUntil` (or `validUntil` null); the campaigns listed
+/// now are the rows with `validUntil` null.
+///
+/// MilitaryCampaign holds what the SDE says a campaign is; this is how it is
+/// going. Kept by `esi-track-military-campaigns` from the readings in
+/// EsiSnapshot, the history from EVE Ref's archive (August 2026 onwards).
+/// No foreign key: ESI lists campaigns before the SDE describes them.
+model MilitaryCampaignState {
+  militaryCampaignId String
+  /// The first reading that listed the campaign this way.
+  validFrom          DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil         DateTime?
+  /// Active, Completed, …
+  state              String?
+  progress           BigInt?
+  started            DateTime?
+  /// Null until the campaign finishes.
+  finished           DateTime?
+
+  @@id([militaryCampaignId, validFrom])
+  @@index([validUntil])
+}
+
+/// A military campaign objective's live state as ESI's
+/// GET /military-campaigns/{campaign_id}/objectives lists it, over one
+/// stretch of time: a row per objective each time anything about it changes,
+/// which while it is active is every reading. The objective at time T is the
+/// row with `validFrom <= T < validUntil` (or `validUntil` null).
+///
+/// Kept by `esi-track-military-campaigns` alongside MilitaryCampaignState.
+/// No foreign keys.
+model MilitaryCampaignObjectiveState {
+  militaryCampaignId          String
+  militaryCampaignObjectiveId String
+  /// The first reading that listed the objective this way.
+  validFrom                   DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil                  DateTime?
+  /// Active, Completed, Expired, …
+  state                       String?
+  progress                    BigInt?
+  participantsTotal           Int?
+  participantsCommitted       Int?
+  participantsContributors    Int?
+  /// When ESI says the objective last changed.
+  lastModified                DateTime?
+  started                     DateTime?
+  /// Null until the objective finishes.
+  finished                    DateTime?
+
+  @@id([militaryCampaignId, militaryCampaignObjectiveId, validFrom])
+  @@index([validUntil])
+}
