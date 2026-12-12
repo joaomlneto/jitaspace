@@ -85,6 +85,7 @@ describe("background-jobs registry", () => {
       "esi-track-insurance-prices",
       "esi-track-market-prices",
       "esi-track-sovereignty",
+      "esi-track-sovereignty-campaigns",
       "esi-track-sovereignty-structures",
       "esi-track-system-jumps",
       "esi-track-system-kills",

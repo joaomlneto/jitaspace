@@ -4624,3 +4624,41 @@ model SovereigntyStructure {
   @@id([structureId, validFrom])
   @@index([validUntil])
 }
+
+/// A sovereignty campaign ESI's GET /sovereignty/campaigns lists, over one
+/// stretch of time: a row per campaign each time anything about it changes,
+/// which while it is being fought is its score. The campaign at time T is the
+/// row with `validFrom <= T < validUntil` (or `validUntil` null). The
+/// campaigns listed now are the rows with `validUntil` null; one that ended
+/// has none, and its last row holds the score it was last seen with.
+///
+/// Kept by `esi-track-sovereignty-campaigns` from the readings in
+/// EsiSnapshot, the history from EVE Ref's archive (2017, 2018 and 2024
+/// onwards). Readings are about an hour apart, so this is each campaign and
+/// how it went, not every node captured. The per-alliance scores of a
+/// freeport event (`participants`) are not kept. No foreign keys.
+model SovereigntyCampaign {
+  campaignId      Int
+  /// The first reading that listed the campaign this way.
+  validFrom       DateTime
+  /// The first reading that no longer did; null while it stands.
+  validUntil      DateTime?
+  /// tcu_defense, ihub_defense, station_defense or station_freeport.
+  eventType       String?
+  /// The structure being fought over.
+  structureId     BigInt?
+  solarSystemId   Int?
+  /// The constellation the command nodes spawn in.
+  constellationId Int?
+  /// The defending alliance. Null for a freeport event.
+  defenderId      Int?
+  /// When the structure comes out of reinforcement.
+  startTime       DateTime?
+  /// From 0 to 1. Null for a freeport event.
+  attackersScore  Float?
+  /// From 0 to 1. Null for a freeport event.
+  defenderScore   Float?
+
+  @@id([campaignId, validFrom])
+  @@index([validUntil])
+}

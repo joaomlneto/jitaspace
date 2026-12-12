@@ -402,24 +402,38 @@ describe("trackChangeLog", () => {
     expect(pollEsi).not.toHaveBeenCalled();
   });
 
-  it("skips a reading cut short rather than ending half the list", async () => {
-    state = new Map(
-      Array.from({ length: 20 }, (_, i) => [`[${i}]`, "[1,null]"]),
-    );
-    archive = [
-      {
-        at: "2026-12-12T08:27:05Z",
-        json: Array.from({ length: 9 }, (_, i) => price(i, 1)),
-      },
-    ];
-    esi.data = Array.from({ length: 10 }, (_, i) => price(i, 1));
+  const listOf = (length: number) =>
+    Array.from({ length }, (_, i) => price(i, 1));
+  const held = (length: number) =>
+    new Map(Array.from({ length }, (_, i) => [`[${i}]`, "[1,null]"]));
+
+  it("skips a long list that halved within a day", async () => {
+    state = held(500);
+    latest = { observedAt: new Date("2026-12-12T07:27:05Z"), source: "everef" };
+    archive = [{ at: "2026-12-12T08:27:05Z", json: listOf(249) }];
+    esi.data = listOf(250);
     await expect(run()).resolves.toMatchObject({
       stats: { readings: 1, skipped: 1 },
     });
     expect(applied).toEqual([
-      { at: "2026-12-12T11:50:44.000Z", source: "esi", opened: 0, closed: 10 },
+      { at: "2026-12-12T11:50:44.000Z", source: "esi", opened: 0, closed: 250 },
     ]);
     expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a short list that halved, and a long one that stayed halved", async () => {
+    state = held(499);
+    latest = { observedAt: new Date("2026-12-12T07:27:05Z"), source: "everef" };
+    archive = [{ at: "2026-12-12T08:27:05Z", json: listOf(10) }];
+    await run();
+    expect(applied[0]).toMatchObject({ source: "everef", closed: 489 });
+
+    applied = [];
+    state = held(500);
+    latest = { observedAt: new Date("2026-12-11T07:27:05Z"), source: "everef" };
+    archive = [{ at: "2026-12-12T08:27:05Z", json: listOf(10) }];
+    await run();
+    expect(applied[0]).toMatchObject({ source: "everef", closed: 490 });
   });
 
   it("fails when ESI's own response is not usable", async () => {
