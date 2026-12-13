@@ -194,8 +194,8 @@ async function listParts(archive: string) {
   return {
     history,
     parts: [
-      ...days.toSorted((a, b) => +b.day - +a.day),
-      ...archives.toSorted((a, b) => b.year - a.year),
+      ...[...days].sort((a, b) => +b.day - +a.day),
+      ...[...archives].sort((a, b) => b.year - a.year),
     ],
   };
 }
