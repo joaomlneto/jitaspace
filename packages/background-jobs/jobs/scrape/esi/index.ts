@@ -1,4 +1,5 @@
 export * from "./refreshLoyaltyStoreOffers";
+export * from "./discoverNewCharacters";
 export * from "./revalidateAllianceCache";
 export * from "./scrapeEsiCorporations";
 export * from "./scrapeEsiDogmaAttributes";
@@ -15,4 +16,3 @@ export * from "./updateWars.ts";
 export * from "./updateAlliances.ts";
 export * from "./trackSystemJumps";
 export * from "./trackSystemKills";
-export * from "./trackMarketPrices";

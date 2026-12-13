@@ -212,6 +212,7 @@ model Type {
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   contractItems                   ContractItem[]                  @relation("ContractItemType")
+  marketHistory                   MarketHistory[]
   createdAt                       DateTime                        @default(now())
   // When was this record last updated
   updatedAt                       DateTime                        @updatedAt()
@@ -874,6 +875,7 @@ model Region {
   isDeleted       Boolean         @default(false)
   constellations  Constellation[]
   contracts       Contract[]      @relation("ContractRegion")
+  marketHistory   MarketHistory[]
 
   @@index([name])
   @@index([nebulaGraphicId])
@@ -955,6 +957,8 @@ model SolarSystem {
   Killmail                   Killmail[]                            @relation("KillmailSolarSystem")
   sovereignty                SolarSystemSovereignty?               @relation("SolarSystemSovereigntySolarSystem")
   contracts                  Contract[]                            @relation("ContractSolarSystem")
+  jumps                      SolarSystemJumps[]
+  kills                      SolarSystemKills[]
 
   @@index([constellationId])
   @@index([factionId])
@@ -4438,12 +4442,15 @@ model NpcCharacterSkill {
 
 /// One day of trading of a type in a region, as ESI's GET
 /// /markets/{region_id}/history lists it. Imported from EVE Ref's archive
-/// (data.everef.net/market-history), which reaches back to 2003, by
-/// `everef-sync-market-history`. No foreign keys: the history names types and
-/// regions as they were, and nothing here should block or be blocked by the
-/// tables that describe them today.
+/// (data.everef.net/market-history), which reaches back to 2003, by the
+/// one-off `backfill-everef-market-history`. A row points at its Type and
+/// Region. Those are only ever soft-deleted, so a type CCP has since removed
+/// keeps its history; a line naming a type or region the database has never
+/// held is skipped.
 model MarketHistory {
+  type       Type     @relation(fields: [typeId], references: [typeId])
   typeId     Int
+  region     Region   @relation(fields: [regionId], references: [regionId])
   regionId   Int
   date       DateTime @db.Date
   orderCount Int
@@ -4455,111 +4462,42 @@ model MarketHistory {
   @@id([typeId, regionId, date])
 }
 
-/// A part of EVE Ref's archive (data.everef.net) that has been imported in
-/// full: a daily file, a yearly tarball, or a finished day's directory of
-/// hourly files. A part is imported again when EVE Ref's `etag` for it
-/// changes, which it does for recent market history as ESI reports more of it.
-model EveRefArchiveImport {
-  url        String   @id
-  /// EVE Ref's etag for a file; null for a directory, which has none.
-  etag       String?
-  importedAt DateTime @default(now())
-}
-
-/// One reading of ESI's GET /universe/system_jumps. A system the reading did
-/// not list had no jumps, so these rows tell "no jumps" (a snapshot, and no
-/// SolarSystemJumps row) from "nobody looked" (no snapshot).
-model SolarSystemJumpsSnapshot {
-  /// The end of the hour counted: ESI's Last-Modified for our polls. For a
-  /// reading imported from EVE Ref, when EVE Ref fetched it; ESI caches the
-  /// endpoint for an hour, so that hour can have ended up to an hour earlier.
-  observedAt  DateTime       @id
-  source      SnapshotSource
-  /// How many systems it listed.
-  systemCount Int
-  createdAt   DateTime       @default(now())
-}
-
-/// Where a reading of an ESI endpoint came from: our own poll, or EVE Ref's
-/// archive of the same endpoint.
-enum SnapshotSource {
-  esi
-  everef
-}
-
-/// Ship jumps in a solar system over one hour, from the
-/// SolarSystemJumpsSnapshot taken at `observedAt`. Kept by
-/// `esi-track-system-jumps`, which also imports EVE Ref's archive of the
-/// endpoint (2017 onwards, with gaps). No foreign key to SolarSystem.
+/// Ship jumps in a solar system over one hour, from ESI's GET
+/// /universe/system_jumps: kept by `esi-track-system-jumps`, and back to 2017
+/// (with gaps) by the one-off `backfill-everef-system-jumps`. ESI lists only the
+/// systems that had jumps, and every reading lists thousands, so an hour with
+/// rows was read and a system without a row in it had none. A row points at
+/// its SolarSystem; a system the database does not hold yet (one ESI lists
+/// before the SDE ingest adds it) is left out of the reading.
 model SolarSystemJumps {
+  /// The end of the hour counted: ESI's Last-Modified. For a reading imported
+  /// from EVE Ref, when EVE Ref fetched it; ESI caches the endpoint for an
+  /// hour, so that hour can have ended up to an hour earlier.
   observedAt    DateTime
+  solarSystem   SolarSystem @relation(fields: [solarSystemId], references: [solarSystemId])
   solarSystemId Int
   shipJumps     Int
 
   @@id([solarSystemId, observedAt])
-}
-
-/// One reading of ESI's GET /universe/system_kills; see
-/// SolarSystemJumpsSnapshot.
-model SolarSystemKillsSnapshot {
-  observedAt  DateTime       @id
-  source      SnapshotSource
-  systemCount Int
-  createdAt   DateTime       @default(now())
+  @@index([observedAt])
 }
 
 /// Ships, capsules and NPCs destroyed in a solar system over one hour, from
-/// the SolarSystemKillsSnapshot taken at `observedAt`. Kept by
-/// `esi-track-system-kills`; see SolarSystemJumps.
+/// ESI's GET /universe/system_kills: kept by `esi-track-system-kills`, and back
+/// to 2017 (with gaps) by the one-off `backfill-everef-system-kills`. ESI lists
+/// only the systems that had kills, so an hour with rows was read and a system
+/// without a row in it had none; see SolarSystemJumps. A row points at its
+/// SolarSystem; a system the database does not hold yet is left out of the
+/// reading.
 model SolarSystemKills {
+  /// The end of the hour counted; see SolarSystemJumps.observedAt.
   observedAt    DateTime
+  solarSystem   SolarSystem @relation(fields: [solarSystemId], references: [solarSystemId])
   solarSystemId Int
   shipKills     Int
   npcKills      Int
   podKills      Int
 
   @@id([solarSystemId, observedAt])
-}
-
-/// One reading of an ESI endpoint whose history is kept as a change log
-/// (MarketPrice and the like): our own poll, or one EVE Ref archived. Every
-/// reading applied is recorded, including the many that changed nothing, so
-/// a long gap between two readings of an endpoint is a stretch nobody
-/// watched rather than one where nothing changed.
-model EsiSnapshot {
-  /// The ESI route, e.g. "/markets/prices".
-  endpoint   String
-  /// When the response was current: ESI's Last-Modified for our polls. For
-  /// EVE Ref's, when EVE Ref fetched it, which can be up to the endpoint's
-  /// cache time later.
-  observedAt DateTime
-  source     SnapshotSource
-  /// How many entries the response listed.
-  entryCount Int
-  createdAt  DateTime       @default(now())
-
-  @@id([endpoint, observedAt])
-}
-
-/// The prices ESI's GET /markets/prices lists for a type, over one stretch of
-/// time: a row per type each time either price changes, so the prices at
-/// time T are the row with `validFrom <= T < validUntil` (or `validUntil`
-/// null). The current prices are the rows with `validUntil` null; a type ESI
-/// stopped listing has none.
-///
-/// Kept by `esi-track-market-prices` from the readings in EsiSnapshot, the
-/// history from EVE Ref's archive (2025 onwards). No foreign key to Type.
-model MarketPrice {
-  typeId        Int
-  /// The first reading that listed these prices.
-  validFrom     DateTime
-  /// The first reading that no longer did; null while they stand.
-  validUntil    DateTime?
-  /// What industry job costs are computed from. Null if ESI left it out.
-  adjustedPrice Float?
-  /// Null if ESI left it out.
-  averagePrice  Float?
-
-  @@id([typeId, validFrom])
-  @@index([validUntil])
+  @@index([observedAt])
 }
