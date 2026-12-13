@@ -958,6 +958,7 @@ model SolarSystem {
   sovereignty                SolarSystemSovereignty?               @relation("SolarSystemSovereigntySolarSystem")
   contracts                  Contract[]                            @relation("ContractSolarSystem")
   jumps                      SolarSystemJumps[]
+  kills                      SolarSystemKills[]
 
   @@index([constellationId])
   @@index([factionId])
@@ -4476,6 +4477,26 @@ model SolarSystemJumps {
   solarSystem   SolarSystem @relation(fields: [solarSystemId], references: [solarSystemId])
   solarSystemId Int
   shipJumps     Int
+
+  @@id([solarSystemId, observedAt])
+  @@index([observedAt])
+}
+
+/// Ships, capsules and NPCs destroyed in a solar system over one hour, from
+/// ESI's GET /universe/system_kills: kept by `esi-track-system-kills`, and back
+/// to 2017 (with gaps) by the one-off `backfill-everef-system-kills`. ESI lists
+/// only the systems that had kills, so an hour with rows was read and a system
+/// without a row in it had none; see SolarSystemJumps. A row points at its
+/// SolarSystem; a system the database does not hold yet is left out of the
+/// reading.
+model SolarSystemKills {
+  /// The end of the hour counted; see SolarSystemJumps.observedAt.
+  observedAt    DateTime
+  solarSystem   SolarSystem @relation(fields: [solarSystemId], references: [solarSystemId])
+  solarSystemId Int
+  shipKills     Int
+  npcKills      Int
+  podKills      Int
 
   @@id([solarSystemId, observedAt])
   @@index([observedAt])

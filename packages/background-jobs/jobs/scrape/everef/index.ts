@@ -5,3 +5,4 @@ export * from "./backfillWars";
 export * from "./fillInsurancePriceGaps";
 export * from "./backfillSovereigntyHistory";
 export * from "./backfillSystemJumps";
+export * from "./backfillSystemKills";
