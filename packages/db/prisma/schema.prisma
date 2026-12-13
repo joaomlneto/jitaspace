@@ -4444,8 +4444,10 @@ model NpcCharacterSkill {
 /// (data.everef.net/market-history), which reaches back to 2003, by the
 /// one-off `backfill-everef-market-history`. A row points at its Type and
 /// Region. Those are only ever soft-deleted, so a type CCP has since removed
-/// keeps its history; a line naming a type or region the database has never
-/// held is skipped.
+/// keeps its history. A type the database has never held (one CCP removed
+/// before JitaSpace began ingesting the SDE) gets a placeholder Type, deleted,
+/// in group 0, so its history is kept too; a line naming a region the database
+/// has never held is skipped.
 model MarketHistory {
   type       Type     @relation(fields: [typeId], references: [typeId])
   typeId     Int
