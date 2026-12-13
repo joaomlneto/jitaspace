@@ -88,7 +88,6 @@ describe("background-jobs registry", () => {
       "esi-update-alliances",
       "esi-update-wars",
       "everef-fill-insurance-price-gaps",
-      "everef-sync-market-history",
       "watch-sde",
     ]);
   });

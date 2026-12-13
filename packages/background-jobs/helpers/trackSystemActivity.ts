@@ -1,27 +1,23 @@
 import type { Db } from "@jitaspace/db";
 
-import type { JobLogger } from "../core";
-import type { SystemActivityStore } from "./systemActivity.ts";
-import { observedAtFromLastModified } from "./planInsurancePriceUpdates.ts";
-import {
-  importEveRefSystemActivity,
-  parseSystemActivity,
-  recordEsiSystemActivity,
+import type { JobContext, JobLogger } from "../core";
+import type {
+  SystemActivityBulkInsert,
+  SystemActivityRow,
+  SystemActivityStore,
 } from "./systemActivity.ts";
+import { observedAtFromLastModified } from "./planInsurancePriceUpdates.ts";
+import { importEveRefSystemActivity } from "./systemActivity.ts";
 
 /** A hung ESI request fails fast, so a retry runs well before the next poll. */
 export const ESI_TIMEOUT_MS = 30_000;
 
-/** Minutes a run may spend importing from EVE Ref; the next run carries on. */
-const EVEREF_BUDGET_MINUTES = 20;
+const DEFAULT_BUDGET_MINUTES = 45;
 
-/**
- * One run of a system-activity job: stores ESI's current reading, then
- * spends the rest of its budget on EVE Ref's archive.
- */
-export async function trackSystemActivity(
+/** One run of a system-activity job: stores ESI's current reading. */
+export async function trackSystemActivity<Row extends SystemActivityRow>(
   prisma: Db,
-  store: SystemActivityStore,
+  store: SystemActivityStore<Row>,
   response: { data: unknown; headers: Record<string, unknown> },
   logger: JobLogger,
 ) {
@@ -31,25 +27,50 @@ export async function trackSystemActivity(
     response.headers["last-modified"],
     new Date(),
   );
-  const snapshot = parseSystemActivity(store, response.data, observedAt, "esi");
-  if (snapshot === null || snapshot.systemIds.length === 0) {
+  const rows = store.read(response.data, observedAt);
+  if (rows === null || rows.length === 0) {
     // A failed response, not a silent New Eden: retry.
     throw new Error(`ESI returned no ${store.archive}`);
   }
-  const recorded = await recordEsiSystemActivity(prisma, store, snapshot);
-
-  const everef = await importEveRefSystemActivity(
-    prisma,
-    store,
-    Date.now() + EVEREF_BUDGET_MINUTES * 60_000,
-  );
+  // A second poll in the same cache window stores nothing.
+  const { count } = await store.insert(prisma, rows);
 
   const stats = {
     observedAt: observedAt.toISOString(),
-    recorded,
-    systems: snapshot.systemIds.length,
-    everef,
+    systems: rows.length,
+    stored: count,
   };
   logger.info(`${store.archive} run done`, stats);
   return { stats };
+}
+
+export interface BackfillSystemActivityPayload {
+  /**
+   * Minutes of work per run. When it runs out the job triggers itself to
+   * carry on, so a run never nears its time limit. Default 45.
+   */
+  budgetMinutes?: number;
+}
+
+/**
+ * One run of a one-off EVE Ref backfill job: imports for a budget's worth of
+ * time, then triggers `jobId` again until the archive is in.
+ */
+export async function backfillSystemActivity<Row extends SystemActivityRow>(
+  prisma: Db,
+  store: SystemActivityStore<Row>,
+  bulkInsert: SystemActivityBulkInsert<Row>,
+  ctx: JobContext<BackfillSystemActivityPayload>,
+  jobId: string,
+) {
+  const budgetMinutes = ctx.payload.budgetMinutes ?? DEFAULT_BUDGET_MINUTES;
+  const stats = await importEveRefSystemActivity(
+    prisma,
+    store,
+    bulkInsert,
+    Date.now() + budgetMinutes * 60_000,
+  );
+  ctx.logger.info(`${store.archive} backfill run done`, { ...stats });
+  if (stats.remaining > 0) await ctx.send(jobId, ctx.payload);
+  return stats;
 }
