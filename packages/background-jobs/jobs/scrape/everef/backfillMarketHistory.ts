@@ -1,11 +1,15 @@
+import type { UnknownMarketHistoryIds } from "../../../helpers/everefMarketHistory.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
   fetchMarketHistoryFile,
+  keepKnownMarketHistory,
   listMarketHistoryFiles,
-  loadImportedMarketHistoryFiles,
+  loadMarketHistoryParents,
   storeMarketHistoryFile,
 } from "../../../helpers/everefMarketHistory.ts";
+
+const ID = "backfill-everef-market-history";
 
 const DEFAULT_BUDGET_MINUTES = 45;
 
@@ -15,21 +19,28 @@ export interface BackfillEveRefMarketHistoryPayload {
    * carry on, so a run never nears its time limit. Default 45.
    */
   budgetMinutes?: number;
+  /**
+   * Carry on after this day ("2003-10-01"): the last one a run stored in full.
+   * Set by the run that triggers the next; leave it out to start from 2003.
+   */
+  after?: string;
 }
+
+const sorted = (ids: Set<number>) => [...ids].sort((a, b) => a - b);
 
 /**
  * Fills MarketHistory from EVE Ref's archive of GET
- * /markets/{region_id}/history: imports every daily file it has not imported,
- * and again every file EVE Ref has since rewritten, newest first.
+ * /markets/{region_id}/history: every daily file, oldest first.
  *
  * A one-off, triggered by hand: about 8,400 files and 350 million rows back to
- * 2003, taken a budget's worth per run, each run triggering the next until no
- * file is left. Running it again later imports only the files that are new or
- * whose etag changed.
+ * 2003, taken a budget's worth per run, each run triggering the next with the
+ * last day it stored until no file is left. A retried run stores its days
+ * again, which adds nothing. A line naming a type or region the database does
+ * not hold is skipped and logged.
  */
 export const backfillEveRefMarketHistory =
   defineJob<BackfillEveRefMarketHistoryPayload>({
-    id: "backfill-everef-market-history",
+    id: ID,
     name: "Backfill market history from EVE Ref",
     trigger: { type: "event" },
     concurrencyLimit: 1,
@@ -37,39 +48,61 @@ export const backfillEveRefMarketHistory =
     maxDurationSeconds: 3600,
     machine: "medium-1x",
     description:
-      "Import EVE Ref's daily market history files (2003 onwards) that are new or have changed",
+      "Import EVE Ref's daily market history files (2003 onwards), oldest first",
     handler: async (ctx) => {
       const budgetMinutes = ctx.payload.budgetMinutes ?? DEFAULT_BUDGET_MINUTES;
       const deadline = Date.now() + budgetMinutes * 60_000;
+      const { after } = ctx.payload;
 
       const files = await listMarketHistoryFiles();
-      const imported = await loadImportedMarketHistoryFiles(prisma);
-      const pending = files.filter(
-        (file) => imported.get(file.url) !== file.etag,
-      );
+      const pending = after ? files.filter((file) => file.date > after) : files;
+      const parents = await loadMarketHistoryParents(prisma);
+      const unknown: UnknownMarketHistoryIds = {
+        typeIds: new Set(),
+        regionIds: new Set(),
+      };
 
-      let done = 0;
+      let done = after;
+      let imported = 0;
       let rows = 0;
       let written = 0;
+      let skipped = 0;
       for (const file of pending) {
         if (Date.now() > deadline) break;
         // One file at a time: EVE Ref answers bursts with 429s.
         const parsed = await fetchMarketHistoryFile(file); // NOSONAR
-        written += await storeMarketHistoryFile(prisma, file, parsed); // NOSONAR
+        const known = keepKnownMarketHistory(parsed, parents, unknown);
+        written += await storeMarketHistoryFile(prisma, known.kept); // NOSONAR
         rows += parsed.typeIds.length;
-        done++;
+        skipped += known.skipped;
+        done = file.date;
+        imported++;
       }
 
       const result = {
         files: files.length,
-        imported: done,
-        remaining: pending.length - done,
+        imported,
+        remaining: pending.length - imported,
+        after: done,
         rows,
         written,
+        skipped,
+        unknownTypeIds: sorted(unknown.typeIds),
+        unknownRegionIds: sorted(unknown.regionIds),
       };
+      if (skipped > 0) {
+        ctx.logger.warn(
+          "Market history: skipped types or regions the database lacks",
+          {
+            skipped,
+            unknownTypeIds: result.unknownTypeIds,
+            unknownRegionIds: result.unknownRegionIds,
+          },
+        );
+      }
       ctx.logger.info("Market history backfill run done", result);
       if (result.remaining > 0) {
-        await ctx.send("backfill-everef-market-history", ctx.payload);
+        await ctx.send(ID, { ...ctx.payload, after: done });
       }
       return result;
     },
