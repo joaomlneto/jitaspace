@@ -213,6 +213,7 @@ model Type {
    */
   contractItems                   ContractItem[]                  @relation("ContractItemType")
   marketHistory                   MarketHistory[]
+  marketPrices                    MarketPrice[]
   createdAt                       DateTime                        @default(now())
   // When was this record last updated
   updatedAt                       DateTime                        @updatedAt()
@@ -4502,4 +4503,32 @@ model SolarSystemKills {
 
   @@id([solarSystemId, observedAt])
   @@index([observedAt])
+}
+
+/// ESI's adjusted and average price of a type (GET /markets/prices), kept as
+/// a change log: a row each time either price changes, holding the prices from
+/// `validFrom` until the type's next row. Kept by `esi-track-market-prices`,
+/// and back to mid-2025 by the one-off `backfill-everef-market-prices`.
+///
+/// The prices at time T are each type's latest row with `validFrom <= T`,
+/// unless that row is `isDeleted`. The current prices are each type's latest
+/// row, unless it is `isDeleted`.
+///
+/// An `isDeleted` row marks the reading from which ESI no longer listed the
+/// type; both prices are null in it. A type listed again gets a normal row. A
+/// row points at its Type; a type the database does not hold gets a
+/// placeholder Type, deleted, in group 0, as MarketHistory does.
+model MarketPrice {
+  type          Type     @relation(fields: [typeId], references: [typeId])
+  typeId        Int
+  /// ESI's Last-Modified for a polled reading. For one imported from EVE Ref,
+  /// when EVE Ref fetched it, which can be up to an hour later.
+  validFrom     DateTime
+  /// What industry job costs are computed from. Null where ESI left it out.
+  adjustedPrice Float?
+  /// Null where ESI left it out.
+  averagePrice  Float?
+  isDeleted     Boolean  @default(false)
+
+  @@id([typeId, validFrom])
 }
