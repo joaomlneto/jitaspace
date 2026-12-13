@@ -1,6 +1,7 @@
 {
   "extends": "@jitaspace/tsconfig/base.json",
   "compilerOptions": {
+    "types": ["jest", "node"],
     "lib": ["es2022", "dom", "dom.iterable"],
     // `@jitaspace/chat` ships its entrypoint as `index.tsx`; set `jsx` so the
     // module (and its inferred `ChatInstance` return type) resolves here instead

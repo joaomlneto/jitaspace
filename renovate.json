@@ -10,6 +10,11 @@
       "schedule": ["* 0-7 * * 1"]
     },
     {
+      "description": "Hold TypeScript below 7. TS 7 drops the JavaScript compiler API: stable typescript-eslint (peer <6.1.0) crashes on load against it, and tsup --dts (rollup-plugin-dts) can't build declarations. Lift this once a stable typescript-eslint release supports TS 7 (see the closed #943).",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
       "description": "Keep the Kubb packages moving together; 4.37.x had codegen bugs.",
       "groupName": "Kubb",
       "matchPackageNames": ["@kubb/**"]

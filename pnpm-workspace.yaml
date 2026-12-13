@@ -55,6 +55,14 @@ publicHoistPattern:
 # Fix a mismatch rather than silencing it. If one ever has to be accepted, scope
 # it in `peerDependencyRules` with the reason, and leave this true.
 strictPeerDependencies: true
+peerDependencyRules:
+  allowedVersions:
+    # tsconfck (unmaintained; pinned at 3.1.3 by @trigger.dev/build, still in
+    # 4.9.7) peers optionally on typescript ^5. It loads TypeScript only for
+    # parseNative/findNative; trigger.dev calls plain `parse`, which reads
+    # tsconfig as JSON, and only from its emitDecoratorMetadata extension,
+    # which we don't use. Drop this once trigger.dev moves off tsconfck.
+    "tsconfck>typescript": "^6.0.0"
 enablePrePostScripts: true
 allowBuilds:
   "@depot/cli": false
