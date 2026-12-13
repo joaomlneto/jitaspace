@@ -51,6 +51,27 @@ const server = z.object({
   TRIGGER_API_URL: z.url().optional(),
   CRON_SECRET: z.string().min(16),
 
+  /**
+   * The Discord bot (`@jitaspace/discord`), all optional. Without
+   * DISCORD_PUBLIC_KEY `/api/discord/interactions` answers 404; without
+   * DISCORD_BOT_TOKEN no notification is posted. DISCORD_ADMIN_USER_IDS is a
+   * comma-separated list of the Discord user ids allowed to run `/notify`;
+   * unset, nobody is.
+   */
+  DISCORD_PUBLIC_KEY: z.string().optional(),
+  DISCORD_BOT_TOKEN: z.string().optional(),
+  DISCORD_ADMIN_USER_IDS: z.string().optional(),
+  /**
+   * "1" makes a server post the `deploy` Discord notification when it first
+   * starts on a new commit. Set it on the one deployment whose updates should
+   * be announced, not on previews or a standby copy.
+   */
+  DISCORD_ANNOUNCE_DEPLOYS: z.string().optional(),
+  /** The commit this build was made from; inlined by next.config.mjs. */
+  DEPLOYED_COMMIT: z.string().optional(),
+  /** Set by Next.js while `next build` runs ("phase-production-build"). */
+  NEXT_PHASE: z.string().optional(),
+
   // Optional: a diagnostic toggle surfaced on /debug that nothing branches
   // on. Requiring it broke the README's one-click Vercel deploy, which
   // does not prompt for it, with an opaque "Invalid environment variables".
@@ -111,6 +132,12 @@ const processEnv = {
   TRIGGER_SECRET_KEY: process.env.TRIGGER_SECRET_KEY,
   TRIGGER_API_URL: process.env.TRIGGER_API_URL,
   CRON_SECRET: process.env.CRON_SECRET,
+  DISCORD_PUBLIC_KEY: process.env.DISCORD_PUBLIC_KEY,
+  DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
+  DISCORD_ADMIN_USER_IDS: process.env.DISCORD_ADMIN_USER_IDS,
+  DISCORD_ANNOUNCE_DEPLOYS: process.env.DISCORD_ANNOUNCE_DEPLOYS,
+  DEPLOYED_COMMIT: process.env.DEPLOYED_COMMIT,
+  NEXT_PHASE: process.env.NEXT_PHASE,
   SKIP_BUILD_STATIC_GENERATION: process.env.SKIP_BUILD_STATIC_GENERATION,
   VERCEL: process.env.VERCEL,
   NEXT_PUBLIC_GOOGLE_TAG_ID: process.env.NEXT_PUBLIC_GOOGLE_TAG_ID,

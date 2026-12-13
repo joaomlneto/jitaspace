@@ -128,6 +128,7 @@ Four GitHub Actions workflows run on pushes to `main` and on pull requests:
 | DB schema                  | `packages/db/prisma/schema.prisma`                                       |
 | ESI API client generation  | `packages/esi-client/kubb.config.ts`, `packages/esi-client/swagger.json` |
 | Auth config                | `packages/auth/index.ts` (SSO flow in `packages/auth/src/oauth/`)        |
+| Discord bot                | `packages/discord/`, `apps/web/app/api/discord/interactions/route.ts`    |
 | Shared ESLint rules        | `tooling/eslint/base.ts`                                                 |
 | Shared Prettier config     | `tooling/prettier/index.mjs`                                             |
 | Shared TypeScript config   | `tooling/tsconfig/base.json`                                             |

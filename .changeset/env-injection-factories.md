@@ -1,7 +1,6 @@
 ---
 "@jitaspace/db": minor
 "@jitaspace/kv": minor
-"@jitaspace/chat": minor
 "@jitaspace/background-jobs": patch
 "@jitaspace/web": patch
 ---

@@ -1,0 +1,254 @@
+import type { DiscordMessage, EmbedField } from "./types";
+
+const Color = {
+  green: 0x2f9e44,
+  red: 0xe03131,
+  yellow: 0xf59f00,
+  grey: 0x868e96,
+  blue: 0x1c7ed6,
+} as const;
+
+/** Cuts text to `max` characters, ending in an ellipsis when it was cut. */
+export const truncate = (text: string, max: number): string =>
+  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+
+/** Escapes the characters Discord would read as markdown. */
+export const escapeMarkdown = (text: string): string =>
+  text.replace(/([\\*_~`|>[\]()#-])/g, "\\$1");
+
+// ---------------------------------------------------------------------------
+// deploy
+// ---------------------------------------------------------------------------
+
+export interface DeployCommit {
+  sha: string;
+  /** First line of the commit message. */
+  title: string;
+}
+
+export interface DeployMessageOptions {
+  siteUrl: string;
+  /** https://github.com/<owner>/<repo> */
+  repoUrl: string;
+  /** The commit now being served. */
+  commit: string;
+  /** The commit served before it, when known. */
+  previousCommit?: string;
+  /** Commits between the two, oldest first, when they could be listed. */
+  commits?: DeployCommit[];
+}
+
+const MAX_LISTED_COMMITS = 15;
+
+export function deployMessage({
+  siteUrl,
+  repoUrl,
+  commit,
+  previousCommit,
+  commits,
+}: DeployMessageOptions): DiscordMessage {
+  const short = commit.slice(0, 7);
+  const lines: string[] = [];
+  if (commits && commits.length > 0) {
+    // Newest first, as people read a changelog.
+    const listed = [...commits].reverse().slice(0, MAX_LISTED_COMMITS);
+    for (const { sha, title } of listed) {
+      // Squash merges end in "(#123)": link the pull request rather than
+      // escaping the number into plain text.
+      const pr = /\s*\(#(\d+)\)$/.exec(title);
+      const text = escapeMarkdown(
+        truncate(pr ? title.slice(0, pr.index) : title, 120),
+      );
+      const prLink = pr ? ` ([#${pr[1]}](${repoUrl}/pull/${pr[1]}))` : "";
+      lines.push(
+        `[\`${sha.slice(0, 7)}\`](${repoUrl}/commit/${sha}) ${text}${prLink}`,
+      );
+    }
+    if (commits.length > listed.length) {
+      lines.push(`…and ${commits.length - listed.length} more`);
+    }
+  }
+  const compare =
+    previousCommit && previousCommit !== commit
+      ? `[Compare changes](${repoUrl}/compare/${previousCommit}...${commit})`
+      : undefined;
+  if (compare) lines.push("", compare);
+
+  return {
+    embeds: [
+      {
+        title: "Website updated",
+        url: siteUrl,
+        description:
+          lines.length > 0
+            ? truncate(lines.join("\n"), 4000)
+            : `Now serving [\`${short}\`](${repoUrl}/commit/${commit}).`,
+        color: Color.green,
+        footer: { text: `Version ${short}` },
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// job-failed
+// ---------------------------------------------------------------------------
+
+export interface JobFailedMessageOptions {
+  taskId: string;
+  runId?: string;
+  attempt?: number;
+  error: unknown;
+}
+
+const describeError = (error: unknown): string => {
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+};
+
+export function jobFailedMessage({
+  taskId,
+  runId,
+  attempt,
+  error,
+}: JobFailedMessageOptions): DiscordMessage {
+  const fields: EmbedField[] = [];
+  if (runId) fields.push({ name: "Run", value: `\`${runId}\``, inline: true });
+  if (attempt !== undefined) {
+    fields.push({ name: "Attempt", value: String(attempt), inline: true });
+  }
+  // A code block shows the error verbatim; only a closing fence could break it.
+  const detail = truncate(describeError(error), 1500).replaceAll("```", "'''");
+  return {
+    embeds: [
+      {
+        title: `Job failed: ${truncate(taskId, 200)}`,
+        description: `\`\`\`\n${detail}\n\`\`\``,
+        color: Color.red,
+        fields,
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// killmail-scrape
+// ---------------------------------------------------------------------------
+
+export type KillmailScrapeStatus =
+  | "success"
+  | "idle"
+  | "rate_limited"
+  | "failed";
+
+export interface KillmailScrapeMessageOptions {
+  status: KillmailScrapeStatus;
+  summary: string;
+  processed?: number;
+  range?: string;
+  lag?: string;
+  latestSequence?: bigint | string | null;
+  nextSequence?: bigint | string | null;
+  attackers?: number;
+  victimItems?: number;
+  throttledUntil?: string | null;
+}
+
+const SCRAPE_STATUS: Record<
+  KillmailScrapeStatus,
+  { label: string; color: number }
+> = {
+  success: { label: "Success", color: Color.green },
+  idle: { label: "Idle", color: Color.grey },
+  rate_limited: { label: "Rate limited", color: Color.yellow },
+  failed: { label: "Failed", color: Color.red },
+};
+
+export function killmailScrapeMessage(
+  options: KillmailScrapeMessageOptions,
+): DiscordMessage {
+  const fields: EmbedField[] = [];
+  const add = (
+    name: string,
+    value: string | number | bigint | null | undefined,
+  ) => {
+    if (value === null || value === undefined) return;
+    fields.push({ name, value: value.toString(), inline: true });
+  };
+  add("Processed", options.processed);
+  add("Range", options.range);
+  add("Lag", options.lag);
+  add("Latest cursor", options.latestSequence);
+  add("Next cursor", options.nextSequence);
+  add("Attackers", options.attackers);
+  add("Victim items", options.victimItems);
+  add("Throttled until", options.throttledUntil);
+
+  const { label, color } = SCRAPE_STATUS[options.status];
+  return {
+    embeds: [
+      {
+        title: `scrapeRecentKills: ${label}`,
+        description: truncate(options.summary, 2000),
+        color,
+        fields,
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// /type
+// ---------------------------------------------------------------------------
+
+export interface TypeMessageOptions {
+  siteUrl: string;
+  type: {
+    typeId: number;
+    name: string;
+    description: string;
+    group: { name: string; category: { name: string } };
+  };
+}
+
+/** Drops EVE's HTML-like markup and collapses whitespace. */
+const plainText = (markup: string): string =>
+  markup
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+export function typeMessage({
+  siteUrl,
+  type,
+}: TypeMessageOptions): DiscordMessage {
+  const description = plainText(type.description);
+  return {
+    embeds: [
+      {
+        title: type.name,
+        url: `${siteUrl}/type/${type.typeId}`,
+        description: description
+          ? escapeMarkdown(truncate(description, 350))
+          : undefined,
+        color: Color.blue,
+        thumbnail: {
+          url: `https://images.evetech.net/types/${type.typeId}/icon?size=64`,
+        },
+        fields: [
+          { name: "Group", value: type.group.name, inline: true },
+          { name: "Category", value: type.group.category.name, inline: true },
+        ],
+      },
+    ],
+  };
+}

@@ -27,6 +27,7 @@
     "@jitaspace/datatable-tanstack": "workspace:*",
     "@jitaspace/db": "workspace:*",
     "@jitaspace/db-builds": "^1.0.0",
+    "@jitaspace/discord": "workspace:*",
     "@jitaspace/esi-client": "workspace:*",
     "@jitaspace/esi-metadata": "workspace:*",
     "@jitaspace/eve-components": "workspace:*",
