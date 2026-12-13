@@ -4465,3 +4465,21 @@ model EveRefArchiveImport {
   etag       String?
   importedAt DateTime @default(now())
 }
+
+/// Ship jumps in a solar system over one hour, from ESI's GET
+/// /universe/system_jumps: kept by `esi-track-system-jumps`, and back to 2017
+/// (with gaps) by the one-off `backfill-everef-system-jumps`. ESI lists only the
+/// systems that had jumps, and every reading lists thousands, so an hour with
+/// rows was read and a system without a row in it had none. No foreign key to
+/// SolarSystem.
+model SolarSystemJumps {
+  /// The end of the hour counted: ESI's Last-Modified. For a reading imported
+  /// from EVE Ref, when EVE Ref fetched it; ESI caches the endpoint for an
+  /// hour, so that hour can have ended up to an hour earlier.
+  observedAt    DateTime
+  solarSystemId Int
+  shipJumps     Int
+
+  @@id([solarSystemId, observedAt])
+  @@index([observedAt])
+}
