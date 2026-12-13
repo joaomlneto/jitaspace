@@ -13,11 +13,11 @@ import {
   trackSystemActivity,
 } from "../../../helpers/trackSystemActivity.ts";
 
-type Row = Prisma.SolarSystemJumpsCreateManyInput & {
+export type SystemJumpsRow = Prisma.SolarSystemJumpsCreateManyInput & {
   observedAt: Date;
 };
 
-export const SYSTEM_JUMPS: SystemActivityStore<Row> = {
+export const SYSTEM_JUMPS: SystemActivityStore<SystemJumpsRow> = {
   archive: "system-jumps",
   read: readSystemActivity(
     getUniverseSystemJumpsQueryResponseSchema,
@@ -30,14 +30,6 @@ export const SYSTEM_JUMPS: SystemActivityStore<Row> = {
   total: (row) => row.shipJumps,
   insert: (db, rows) =>
     db.solarSystemJumps.createMany({ data: rows, skipDuplicates: true }),
-  bulkInsert: (tx, rows) => tx.$executeRaw`
-    INSERT INTO "SolarSystemJumps" ("observedAt", "solarSystemId", "shipJumps")
-    SELECT ${rows[0]?.observedAt}::timestamptz AT TIME ZONE 'UTC', *
-    FROM unnest(
-      ${rows.map((row) => row.solarSystemId)}::int[],
-      ${rows.map((row) => row.shipJumps)}::int[]
-    )
-    ON CONFLICT DO NOTHING`,
   readings: async (db, after, upTo) =>
     (
       await db.solarSystemJumps.groupBy({

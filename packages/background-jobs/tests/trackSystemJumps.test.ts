@@ -54,10 +54,11 @@ jest.mock("../db", () => ({ prisma: db }));
 let job: typeof Jumps.trackSystemJumps;
 let store: typeof Jumps.SYSTEM_JUMPS;
 let backfill: typeof Backfill.backfillEveRefSystemJumps;
+let bulkInsert: typeof Backfill.insertSystemJumps;
 beforeAll(async () => {
   ({ trackSystemJumps: job, SYSTEM_JUMPS: store } =
     await import("../jobs/scrape/esi/trackSystemJumps"));
-  ({ backfillEveRefSystemJumps: backfill } =
+  ({ backfillEveRefSystemJumps: backfill, insertSystemJumps: bulkInsert } =
     await import("../jobs/scrape/everef/backfillSystemJumps"));
 });
 
@@ -108,20 +109,6 @@ describe("esi-track-system-jumps", () => {
 });
 
 describe("the system jumps store", () => {
-  it("bulk-inserts a reading as one statement of arrays", async () => {
-    const executeRaw = jest.fn((..._args: unknown[]) => Promise.resolve(2));
-    await store.bulkInsert({ $executeRaw: executeRaw } as never, [
-      { observedAt, solarSystemId: 30000142, shipJumps: 2526 },
-      { observedAt, solarSystemId: 30002187, shipJumps: 800 },
-    ]);
-    // Tagged template: [strings, ...values].
-    expect(executeRaw.mock.calls[0]?.slice(1)).toEqual([
-      observedAt,
-      [30000142, 30002187],
-      [2526, 800],
-    ]);
-  });
-
   it("sums each stored reading", async () => {
     const after = new Date("2026-12-12T00:00:00Z");
     const upTo = new Date("2026-12-13T00:00:00Z");
@@ -149,7 +136,8 @@ describe("backfill-everef-system-jumps", () => {
   it("imports for its budget and stops once the archive is in", async () => {
     const before = Date.now();
     await expect(run({})).resolves.toMatchObject({ imported: 3 });
-    const deadline = importFromEveRef.mock.calls[0]?.[2] as number;
+    expect(importFromEveRef.mock.calls[0]?.[2]).toBe(bulkInsert);
+    const deadline = importFromEveRef.mock.calls[0]?.[3] as number;
     expect(deadline).toBeGreaterThanOrEqual(before + 45 * 60_000);
     expect(send).not.toHaveBeenCalled();
   });
@@ -160,5 +148,19 @@ describe("backfill-everef-system-jumps", () => {
     expect(send).toHaveBeenCalledWith("backfill-everef-system-jumps", {
       budgetMinutes: 10,
     });
+  });
+
+  it("inserts a reading as one statement of arrays", async () => {
+    const executeRaw = jest.fn((..._args: unknown[]) => Promise.resolve(2));
+    await bulkInsert({ $executeRaw: executeRaw } as never, [
+      { observedAt, solarSystemId: 30000142, shipJumps: 2526 },
+      { observedAt, solarSystemId: 30002187, shipJumps: 800 },
+    ]);
+    // Tagged template: [strings, ...values].
+    expect(executeRaw.mock.calls[0]?.slice(1)).toEqual([
+      observedAt,
+      [30000142, 30002187],
+      [2526, 800],
+    ]);
   });
 });

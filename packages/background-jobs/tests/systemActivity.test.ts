@@ -13,7 +13,10 @@ import {
   getUniverseSystemKillsQueryResponseSchema,
 } from "@jitaspace/esi-client";
 
-import type { SystemActivityStore } from "../helpers/systemActivity";
+import type {
+  SystemActivityBulkInsert,
+  SystemActivityStore,
+} from "../helpers/systemActivity";
 import {
   importEveRefSystemActivity,
   readSystemActivity,
@@ -69,7 +72,6 @@ const store: SystemActivityStore<Row> = {
     stored.push(...fresh);
     return Promise.resolve({ count: fresh.length });
   },
-  bulkInsert: async (_tx, rows) => (await store.insert({} as Db, rows)).count,
   readings: (_db, after, upTo) => {
     const readings = new Map<number, { systems: number; total: number }>();
     for (const row of stored) {
@@ -87,6 +89,8 @@ const store: SystemActivityStore<Row> = {
     );
   },
 };
+const bulkInsert: SystemActivityBulkInsert<Row> = async (_tx, rows) =>
+  (await store.insert({} as Db, rows)).count;
 const prisma = {
   $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn({}),
   eveRefArchiveImport: {
@@ -213,7 +217,7 @@ describe("importEveRefSystemActivity", () => {
   it("imports the day directories, then the yearly tarballs", async () => {
     route = archive(day);
     await expect(
-      importEveRefSystemActivity(prisma, store, FAR),
+      importEveRefSystemActivity(prisma, store, bulkInsert, FAR),
     ).resolves.toEqual({
       imported: 4,
       alreadyHeld: 0,
@@ -265,7 +269,7 @@ describe("importEveRefSystemActivity", () => {
     });
     imports.set(`${HISTORY}/2019.tar.xz`, "t1");
     await expect(
-      importEveRefSystemActivity(prisma, store, FAR),
+      importEveRefSystemActivity(prisma, store, bulkInsert, FAR),
     ).resolves.toEqual({
       imported: 1,
       alreadyHeld: 1,
@@ -277,10 +281,10 @@ describe("importEveRefSystemActivity", () => {
 
   it("asks for nothing it has imported, on the next run", async () => {
     route = archive(day);
-    await importEveRefSystemActivity(prisma, store, FAR);
+    await importEveRefSystemActivity(prisma, store, bulkInsert, FAR);
     fetchMock.mockClear();
     await expect(
-      importEveRefSystemActivity(prisma, store, FAR),
+      importEveRefSystemActivity(prisma, store, bulkInsert, FAR),
     ).resolves.toEqual({
       imported: 0,
       alreadyHeld: 0,
@@ -295,13 +299,13 @@ describe("importEveRefSystemActivity", () => {
 
   it("reads a tarball again when its etag changes, storing only what is new", async () => {
     route = archive(day);
-    await importEveRefSystemActivity(prisma, store, FAR);
+    await importEveRefSystemActivity(prisma, store, bulkInsert, FAR);
     imports.set(`${HISTORY}/2019.tar.xz`, "t0");
     stored = stored.filter(
       (row) => +row.observedAt !== +t("2019-01-01T00:25:02"),
     );
     await expect(
-      importEveRefSystemActivity(prisma, store, FAR),
+      importEveRefSystemActivity(prisma, store, bulkInsert, FAR),
     ).resolves.toMatchObject({ imported: 1 });
     expect(imports.get(`${HISTORY}/2019.tar.xz`)).toBe("t1");
   });
@@ -333,7 +337,7 @@ describe("importEveRefSystemActivity", () => {
       },
     ];
     await expect(
-      importEveRefSystemActivity(prisma, store, FAR),
+      importEveRefSystemActivity(prisma, store, bulkInsert, FAR),
     ).resolves.toEqual({
       imported: 0,
       alreadyHeld: 2,
@@ -360,7 +364,7 @@ describe("importEveRefSystemActivity", () => {
       },
     ];
     await expect(
-      importEveRefSystemActivity(prisma, store, FAR),
+      importEveRefSystemActivity(prisma, store, bulkInsert, FAR),
     ).resolves.toMatchObject({ imported: 1, alreadyHeld: 1 });
     expect(readings()).toEqual([
       "2026-12-10T01:10:00.000Z",
@@ -372,7 +376,7 @@ describe("importEveRefSystemActivity", () => {
     route = archive(day);
     imports.set(`${HISTORY}/2019.tar.xz`, "t1");
     jest.spyOn(Date, "now").mockReturnValue(+t("2026-12-11T01:00:00"));
-    await importEveRefSystemActivity(prisma, store, FAR);
+    await importEveRefSystemActivity(prisma, store, bulkInsert, FAR);
     expect(readings()).toHaveLength(2);
     expect(imports.has(`${HISTORY}/2026/d/index.json`)).toBe(false);
   });
@@ -381,7 +385,7 @@ describe("importEveRefSystemActivity", () => {
     route = archive(day);
     const now = Date.now();
     await expect(
-      importEveRefSystemActivity(prisma, store, now - 1),
+      importEveRefSystemActivity(prisma, store, bulkInsert, now - 1),
     ).resolves.toEqual({
       imported: 0,
       alreadyHeld: 0,
@@ -393,7 +397,7 @@ describe("importEveRefSystemActivity", () => {
     let calls = 0;
     jest.spyOn(Date, "now").mockImplementation(() => now + calls++);
     await expect(
-      importEveRefSystemActivity(prisma, store, now + 1),
+      importEveRefSystemActivity(prisma, store, bulkInsert, now + 1),
     ).resolves.toEqual({
       imported: 1,
       alreadyHeld: 0,
@@ -414,7 +418,7 @@ describe("importEveRefSystemActivity", () => {
       .spyOn(Date, "now")
       .mockImplementation(() => now + (calls++ < 1 ? 0 : 10));
     await expect(
-      importEveRefSystemActivity(prisma, store, now + 5),
+      importEveRefSystemActivity(prisma, store, bulkInsert, now + 5),
     ).resolves.toEqual({
       imported: 0,
       alreadyHeld: 0,

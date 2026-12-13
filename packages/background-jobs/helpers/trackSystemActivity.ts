@@ -2,6 +2,7 @@ import type { Db } from "@jitaspace/db";
 
 import type { JobContext, JobLogger } from "../core";
 import type {
+  SystemActivityBulkInsert,
   SystemActivityRow,
   SystemActivityStore,
 } from "./systemActivity.ts";
@@ -58,6 +59,7 @@ export interface BackfillSystemActivityPayload {
 export async function backfillSystemActivity<Row extends SystemActivityRow>(
   prisma: Db,
   store: SystemActivityStore<Row>,
+  bulkInsert: SystemActivityBulkInsert<Row>,
   ctx: JobContext<BackfillSystemActivityPayload>,
   jobId: string,
 ) {
@@ -65,6 +67,7 @@ export async function backfillSystemActivity<Row extends SystemActivityRow>(
   const stats = await importEveRefSystemActivity(
     prisma,
     store,
+    bulkInsert,
     Date.now() + budgetMinutes * 60_000,
   );
   ctx.logger.info(`${store.archive} backfill run done`, { ...stats });

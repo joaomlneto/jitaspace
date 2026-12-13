@@ -70,14 +70,19 @@ export interface SystemActivityStore<Row extends SystemActivityRow> {
   total(row: Row): number;
   /** Stores a reading's rows; a row already stored is left alone. */
   insert(db: Db, rows: Row[]): Promise<{ count: number }>;
-  /**
-   * `insert`, in raw SQL for the backfill's tens of thousands of readings:
-   * several times faster than createMany.
-   */
-  bulkInsert(tx: SystemActivityTx, rows: Row[]): Promise<number>;
   /** The stored readings observed after `after`, up to `upTo`. */
   readings(db: Db, after: Date, upTo: Date): Promise<SystemActivityReading[]>;
 }
+
+/**
+ * The backfill's `insert`, inside its transaction: a reading's rows, a row
+ * already stored left alone. Raw SQL is several times faster than createMany
+ * over the archive's tens of thousands of readings.
+ */
+export type SystemActivityBulkInsert<Row extends SystemActivityRow> = (
+  tx: SystemActivityTx,
+  rows: Row[],
+) => Promise<number>;
 
 /**
  * `SystemActivityStore.read` for an endpoint: validates a response with the
@@ -189,8 +194,8 @@ async function listParts(archive: string) {
   return {
     history,
     parts: [
-      ...days.sort((a, b) => +b.day - +a.day),
-      ...archives.sort((a, b) => b.year - a.year),
+      ...days.toSorted((a, b) => +b.day - +a.day),
+      ...archives.toSorted((a, b) => b.year - a.year),
     ],
   };
 }
@@ -213,6 +218,7 @@ class Import<Row extends SystemActivityRow> {
   constructor(
     private readonly prisma: Db,
     private readonly store: SystemActivityStore<Row>,
+    private readonly bulkInsert: SystemActivityBulkInsert<Row>,
     private readonly deadline: number,
   ) {}
 
@@ -252,7 +258,7 @@ class Import<Row extends SystemActivityRow> {
     await this.prisma.$transaction(
       async (tx) => {
         for (const rows of readings) {
-          await this.store.bulkInsert(tx, rows); // NOSONAR: one transaction, in order
+          await this.bulkInsert(tx, rows); // NOSONAR: one transaction, in order
         }
       },
       { timeout: 300_000, maxWait: 60_000 },
@@ -370,11 +376,13 @@ class Import<Row extends SystemActivityRow> {
 /**
  * Imports the parts of EVE Ref's archive not imported yet, newest first,
  * until `deadline`. A reading already held is not stored again, so a run
- * after the first ones only fills what the archive gained since.
+ * after the first ones only fills what the archive gained since. Readings are
+ * stored with `bulkInsert`.
  */
 export async function importEveRefSystemActivity<Row extends SystemActivityRow>(
   prisma: Db,
   store: SystemActivityStore<Row>,
+  bulkInsert: SystemActivityBulkInsert<Row>,
   deadline: number,
 ): Promise<SystemActivityImportStats> {
   const { history, parts } = await listParts(store.archive);
@@ -389,7 +397,7 @@ export async function importEveRefSystemActivity<Row extends SystemActivityRow>(
       : !imported.has(part.url),
   );
 
-  const run = new Import(prisma, store, deadline);
+  const run = new Import(prisma, store, bulkInsert, deadline);
   let finished = 0;
   for (const part of pending) {
     if (Date.now() > deadline) break;
