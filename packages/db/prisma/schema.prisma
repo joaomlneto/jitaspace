@@ -212,6 +212,7 @@ model Type {
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   contractItems                   ContractItem[]                  @relation("ContractItemType")
+  marketHistory                   MarketHistory[]
   createdAt                       DateTime                        @default(now())
   // When was this record last updated
   updatedAt                       DateTime                        @updatedAt()
@@ -874,6 +875,7 @@ model Region {
   isDeleted       Boolean         @default(false)
   constellations  Constellation[]
   contracts       Contract[]      @relation("ContractRegion")
+  marketHistory   MarketHistory[]
 
   @@index([name])
   @@index([nebulaGraphicId])
@@ -955,6 +957,7 @@ model SolarSystem {
   Killmail                   Killmail[]                            @relation("KillmailSolarSystem")
   sovereignty                SolarSystemSovereignty?               @relation("SolarSystemSovereigntySolarSystem")
   contracts                  Contract[]                            @relation("ContractSolarSystem")
+  jumps                      SolarSystemJumps[]
 
   @@index([constellationId])
   @@index([factionId])
@@ -4434,4 +4437,46 @@ model NpcCharacterSkill {
 
   @@id([characterId, typeId])
   @@index([typeId])
+}
+
+/// One day of trading of a type in a region, as ESI's GET
+/// /markets/{region_id}/history lists it. Imported from EVE Ref's archive
+/// (data.everef.net/market-history), which reaches back to 2003, by the
+/// one-off `backfill-everef-market-history`. A row points at its Type and
+/// Region. Those are only ever soft-deleted, so a type CCP has since removed
+/// keeps its history; a line naming a type or region the database has never
+/// held is skipped.
+model MarketHistory {
+  type       Type     @relation(fields: [typeId], references: [typeId])
+  typeId     Int
+  region     Region   @relation(fields: [regionId], references: [regionId])
+  regionId   Int
+  date       DateTime @db.Date
+  orderCount Int
+  average    Float
+  highest    Float
+  lowest     Float
+  volume     BigInt
+
+  @@id([typeId, regionId, date])
+}
+
+/// Ship jumps in a solar system over one hour, from ESI's GET
+/// /universe/system_jumps: kept by `esi-track-system-jumps`, and back to 2017
+/// (with gaps) by the one-off `backfill-everef-system-jumps`. ESI lists only the
+/// systems that had jumps, and every reading lists thousands, so an hour with
+/// rows was read and a system without a row in it had none. A row points at
+/// its SolarSystem; a system the database does not hold yet (one ESI lists
+/// before the SDE ingest adds it) is left out of the reading.
+model SolarSystemJumps {
+  /// The end of the hour counted: ESI's Last-Modified. For a reading imported
+  /// from EVE Ref, when EVE Ref fetched it; ESI caches the endpoint for an
+  /// hour, so that hour can have ended up to an hour earlier.
+  observedAt    DateTime
+  solarSystem   SolarSystem @relation(fields: [solarSystemId], references: [solarSystemId])
+  solarSystemId Int
+  shipJumps     Int
+
+  @@id([solarSystemId, observedAt])
+  @@index([observedAt])
 }
