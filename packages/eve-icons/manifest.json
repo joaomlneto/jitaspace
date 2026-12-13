@@ -8072,6 +8072,21 @@
       ]
     },
     {
+      "id": "misc/notifications",
+      "set": "misc",
+      "name": "notifications",
+      "monochrome": true,
+      "files": [
+        {
+          "file": "misc/notifications.32.png",
+          "width": 32,
+          "height": 32,
+          "source": "res:/ui/texture/classes/notifications/widgeticon.png",
+          "md5": "f3e0992f37c2008281f9521824f97086"
+        }
+      ]
+    },
+    {
       "id": "misc/plex",
       "set": "misc",
       "name": "plex",

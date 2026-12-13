@@ -14,7 +14,7 @@ import {
   Text,
 } from "@mantine/core";
 
-import { SystemBellIcon } from "@jitaspace/eve-icons";
+import { MiscNotificationsIcon } from "@jitaspace/eve-icons";
 import { useMultipleCharacterNotifications } from "@jitaspace/hooks";
 
 import { groupNotifications, NotificationList } from "./NotificationList";
@@ -78,7 +78,7 @@ export function NotificationFeedButton() {
             aria-label={label}
             title={label}
           >
-            <SystemBellIcon size={20} color="currentColor" alt="" />
+            <MiscNotificationsIcon size={32} color="currentColor" alt="" />
           </ActionIcon>
         </Indicator>
       </Popover.Target>
