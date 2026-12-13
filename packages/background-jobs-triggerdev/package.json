@@ -8,8 +8,8 @@
   "license": "MIT",
   "scripts": {
     "clean": "rm -rf .turbo node_modules .trigger",
-    "deploy": "pnpm with-env trigger.dev deploy",
-    "dev": "pnpm with-env trigger.dev dev",
+    "deploy": "pnpm with-env trigger deploy",
+    "dev": "pnpm with-env trigger dev",
     "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "lint:fix": "pnpm lint --fix",
     "type-check": "tsc --noEmit",
@@ -31,7 +31,7 @@
     "eslint": "^9.39.4",
     "prettier": "^3.8.3",
     "trigger.dev": "^4.8.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

@@ -4,6 +4,7 @@
   "ui": "tui",
   "globalEnv": [
     "CRON_SECRET",
+    "DATABASE_POOL_MAX",
     "DATABASE_URL",
     "DISCORD_BOT_TOKEN",
     "DISCORD_APPLICATION_ID",
@@ -17,6 +18,7 @@
     "LOGTAIL_SOURCE_TOKEN",
     "NEXTAUTH_SECRET",
     "NEXTAUTH_URL",
+    "NEXT_CACHE_REDIS_URL",
     "NEXT_PUBLIC_DISCORD_INVITE_LINK",
     "NEXT_PUBLIC_GOOGLE_TAG_ID",
     // A NEXT_PUBLIC_* var read only by apps/web does NOT belong here: turbo
@@ -49,6 +51,7 @@
     "VERCEL",
     "VERCEL_URL",
     "TRIGGER_VERSION",
+    "SENTRY_RELEASE",
     // Set by Next.js itself to identify the runtime ("nodejs" | "edge"), not
     // supplied by us — pass it through rather than hashing it. Surfaced by
     // turbo/no-undeclared-env-vars once env.ts came back under lint.

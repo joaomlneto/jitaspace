@@ -13,8 +13,13 @@ import {
   getCurrentBuild,
 } from "../src/index";
 
+// Named through `fetch` and `Response` rather than the DOM lib's RequestInfo
+// and BodyInit, which a Node-only `types`/`lib` setup does not declare.
+type FetchInput = Parameters<typeof fetch>[0];
+type ResponseBody = ConstructorParameters<typeof Response>[0];
+
 /** The URL a `fetch` call was made with. */
-function urlOf(input: RequestInfo | URL): string {
+function urlOf(input: FetchInput): string {
   return typeof input === "string"
     ? input
     : input instanceof URL
@@ -24,9 +29,9 @@ function urlOf(input: RequestInfo | URL): string {
 
 /** A `fetch` stand-in that serves canned responses keyed by URL. */
 function mockFetch(
-  routes: Record<string, { body?: BodyInit; status?: number }>,
+  routes: Record<string, { body?: ResponseBody; status?: number }>,
 ): typeof fetch {
-  return (input: RequestInfo | URL) => {
+  return (input: FetchInput) => {
     const route = routes[urlOf(input)];
     if (!route) {
       return Promise.resolve(new Response("not found", { status: 404 }));
@@ -370,7 +375,7 @@ describe("fetchResourceHead", () => {
   /** Serve `chunks` as a streamed body, recording the request's abort signal. */
   function streaming(chunks: number[][]) {
     let signal: AbortSignal | undefined;
-    const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchImpl = ((input: FetchInput, init?: RequestInit) => {
       expect(urlOf(input)).toBe(URL_);
       signal = init?.signal ?? undefined;
       const body = new ReadableStream<Uint8Array>({
@@ -424,7 +429,7 @@ describe("fetchResourceHead", () => {
 describe("fetchBuildDate", () => {
   /** Answer a HEAD request for the build's app index with `headers`. */
   function head(headers: Record<string, string>) {
-    return ((input: RequestInfo | URL, init?: RequestInit) => {
+    return ((input: FetchInput, init?: RequestInit) => {
       expect(urlOf(input)).toBe(
         "https://binaries.eveonline.com/eveonline_3360489.txt",
       );

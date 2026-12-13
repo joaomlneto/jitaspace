@@ -3,7 +3,6 @@
   "compilerOptions": {
     "lib": ["es2023", "dom", "dom.iterable"],
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
       "~/*": ["../web/*"]
     },

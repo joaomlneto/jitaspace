@@ -36,7 +36,7 @@
     "eslint": "^9.39.4",
     "prettier": "^3.8.3",
     "storybook": "^10.6.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vite": "^8.3.4"
   },
   "prettier": "@jitaspace/prettier-config"
