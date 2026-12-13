@@ -75,6 +75,7 @@ jest.mock(
 // Render past the scope gate; ScopeGuard itself is unit-tested elsewhere.
 jest.mock("~/components/ScopeGuard", () => ({
   ScopeGuard: ({ children }: { children: ReactNode }) => <>{children}</>,
+  scopeGuardFeature: () => undefined,
 }));
 
 // A Rifter (with one fitted module) belonging to one character, and a Tritanium

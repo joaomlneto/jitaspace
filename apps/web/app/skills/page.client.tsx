@@ -5,12 +5,13 @@ import { Container, Grid, Group, Stack, Title } from "@mantine/core";
 import { SkillsIcon } from "@jitaspace/eve-icons";
 import { useSelectedCharacter } from "@jitaspace/hooks";
 
-import { ScopeGuard } from "~/components/ScopeGuard";
+import { ScopeGuard, scopeGuardFeature } from "~/components/ScopeGuard";
 import {
   CharacterAttributesRingProgress,
   SkillQueueTimeline,
   SkillTreeNav,
 } from "~/components/Skills";
+import { characterApps } from "~/config/apps";
 
 export interface SkillsPageProps {
   groups: {
@@ -36,6 +37,7 @@ export default function SkillsPage({ groups }: Readonly<SkillsPageProps>) {
   const character = useSelectedCharacter();
   return (
     <ScopeGuard
+      feature={scopeGuardFeature(characterApps.skills)}
       requiredScopes={[
         "esi-skills.read_skills.v1",
         "esi-skills.read_skillqueue.v1",
