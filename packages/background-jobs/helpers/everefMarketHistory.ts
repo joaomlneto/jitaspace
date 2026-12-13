@@ -1,8 +1,8 @@
 /**
  * Reads EVE Ref's archive of GET /markets/{region_id}/history
  * (https://data.everef.net/market-history/): one bzip2'd CSV per day since
- * 2003-10-01, in a directory per year. EVE Ref keeps rewriting the files of
- * the last year or so as ESI reports more of those days.
+ * 2003-10-01, in a directory per year. Each row points at its Type and
+ * Region; a line naming one the database does not hold is skipped.
  */
 import type { Db } from "@jitaspace/db";
 
@@ -20,7 +20,8 @@ const CHUNK_SIZE = 25_000;
 
 export interface MarketHistoryFile {
   url: string;
-  etag: string;
+  /** The day it covers, e.g. "2003-10-01". */
+  date: string;
 }
 
 /**
@@ -38,7 +39,13 @@ export interface MarketHistoryRows {
   volumes: string[];
 }
 
-/** Every daily file, newest first. */
+/** The ids a row may point at; see loadMarketHistoryParents. */
+export interface MarketHistoryParents {
+  typeIds: ReadonlySet<number>;
+  regionIds: ReadonlySet<number>;
+}
+
+/** Every daily file, oldest first. */
 export async function listMarketHistoryFiles(
   policy = PATIENT_EVEREF_REQUESTS,
 ): Promise<MarketHistoryFile[]> {
@@ -46,20 +53,17 @@ export async function listMarketHistoryFiles(
     `${MARKET_HISTORY_URL}/index.json`,
     policy,
   );
-  const files: (MarketHistoryFile & { name: string })[] = [];
+  const files: MarketHistoryFile[] = [];
   for (const year of root.directories ?? []) {
     const index = await fetchEveRefIndex(year.index_url, policy); // NOSONAR: one request at a time
     for (const file of index.files ?? []) {
-      if (!/^market-history-\d{4}-\d\d-\d\d\.csv\.bz2$/.test(file.name)) {
-        continue;
-      }
-      if (!file.etag) throw new Error(`EVE Ref lists ${file.url} with no etag`);
-      files.push({ name: file.name, url: file.url, etag: file.etag });
+      const date = /^market-history-(\d{4}-\d\d-\d\d)\.csv\.bz2$/.exec(
+        file.name,
+      )?.[1];
+      if (date) files.push({ url: file.url, date });
     }
   }
-  return files
-    .sort((a, b) => b.name.localeCompare(a.name))
-    .map(({ url, etag }) => ({ url, etag }));
+  return files.sort((a, b) => (a.date < b.date ? -1 : +(a.date > b.date)));
 }
 
 const COLUMNS = [
@@ -77,7 +81,7 @@ const COLUMNS = [
  * Parses a daily file. The column order changed over the years, so columns
  * are found by name. A type listed twice for a region and day keeps its last
  * line. Throws on a file that is not the CSV expected, so a damaged download
- * is never recorded as imported.
+ * fails the run rather than being taken for a quiet day.
  */
 export function parseMarketHistoryCsv(csv: string): MarketHistoryRows {
   const lines = csv.split("\n");
@@ -122,58 +126,85 @@ export const fetchMarketHistoryFile = async (
     (await fetchEveRef(file.url, policy, readBz2)).toString("utf8"),
   );
 
-/** The etag each file had when it was last imported, by URL. */
-export async function loadImportedMarketHistoryFiles(prisma: Db) {
-  const imports = await prisma.eveRefArchiveImport.findMany({
-    where: { url: { startsWith: `${MARKET_HISTORY_URL}/` } },
-    select: { url: true, etag: true },
-  });
-  return new Map(imports.map(({ url, etag }) => [url, etag]));
+/**
+ * Every type and region id a row may point at: the whole of both tables, the
+ * ones CCP has removed (soft-deleted) included.
+ */
+export async function loadMarketHistoryParents(
+  prisma: Db,
+): Promise<MarketHistoryParents> {
+  const [types, regions] = await Promise.all([
+    prisma.type.findMany({ select: { typeId: true } }),
+    prisma.region.findMany({ select: { regionId: true } }),
+  ]);
+  return {
+    typeIds: new Set(types.map(({ typeId }) => typeId)),
+    regionIds: new Set(regions.map(({ regionId }) => regionId)),
+  };
+}
+
+/** Ids a file named that the database does not hold. */
+export interface UnknownMarketHistoryIds {
+  typeIds: Set<number>;
+  regionIds: Set<number>;
 }
 
 /**
- * Stores a file's rows and records the file as imported, in one transaction.
- * A day already stored is only rewritten where its figures differ. Returns
- * how many rows were added or changed.
+ * A file's rows less those whose type or region the database does not hold,
+ * which are added to `unknown`. Returns the rows kept and how many were not.
+ */
+export function keepKnownMarketHistory(
+  rows: MarketHistoryRows,
+  parents: MarketHistoryParents,
+  unknown: UnknownMarketHistoryIds,
+) {
+  const keep: number[] = [];
+  rows.typeIds.forEach((value, i) => {
+    const typeId = Number(value);
+    const regionId = Number(rows.regionIds[i]);
+    const knownType = parents.typeIds.has(typeId);
+    const knownRegion = parents.regionIds.has(regionId);
+    if (!knownType) unknown.typeIds.add(typeId);
+    if (!knownRegion) unknown.regionIds.add(regionId);
+    if (knownType && knownRegion) keep.push(i);
+  });
+  const pick = (values: string[]) => keep.map((i) => values[i] ?? "");
+  return {
+    kept: {
+      typeIds: pick(rows.typeIds),
+      regionIds: pick(rows.regionIds),
+      dates: pick(rows.dates),
+      orderCounts: pick(rows.orderCounts),
+      averages: pick(rows.averages),
+      highests: pick(rows.highests),
+      lowests: pick(rows.lowests),
+      volumes: pick(rows.volumes),
+    },
+    skipped: rows.typeIds.length - keep.length,
+  };
+}
+
+/**
+ * Stores a file's rows. A row already stored is left alone, so storing a file
+ * twice, as a retried run does, adds nothing. Returns how many rows were added.
  */
 export async function storeMarketHistoryFile(
   prisma: Db,
-  file: MarketHistoryFile,
   rows: MarketHistoryRows,
 ) {
-  return prisma.$transaction(
-    async (tx) => {
-      let written = 0;
-      for (let from = 0; from < rows.typeIds.length; from += CHUNK_SIZE) {
-        const chunk = <T>(values: T[]) => values.slice(from, from + CHUNK_SIZE);
-        written += await tx.$executeRaw`
-          INSERT INTO "MarketHistory" AS stored
-            ("typeId", "regionId", "date", "orderCount",
-             "average", "highest", "lowest", "volume")
-          SELECT * FROM unnest(
-            ${chunk(rows.typeIds)}::int[], ${chunk(rows.regionIds)}::int[],
-            ${chunk(rows.dates)}::date[], ${chunk(rows.orderCounts)}::int[],
-            ${chunk(rows.averages)}::float8[], ${chunk(rows.highests)}::float8[],
-            ${chunk(rows.lowests)}::float8[], ${chunk(rows.volumes)}::int8[])
-          ON CONFLICT ("typeId", "regionId", "date") DO UPDATE SET
-            "orderCount" = EXCLUDED."orderCount",
-            "average" = EXCLUDED."average",
-            "highest" = EXCLUDED."highest",
-            "lowest" = EXCLUDED."lowest",
-            "volume" = EXCLUDED."volume"
-          WHERE (stored."orderCount", stored."average", stored."highest",
-                 stored."lowest", stored."volume")
-            IS DISTINCT FROM
-                (EXCLUDED."orderCount", EXCLUDED."average", EXCLUDED."highest",
-                 EXCLUDED."lowest", EXCLUDED."volume")`; // NOSONAR: in order, one transaction
-      }
-      await tx.eveRefArchiveImport.upsert({
-        where: { url: file.url },
-        create: { url: file.url, etag: file.etag },
-        update: { etag: file.etag, importedAt: new Date() },
-      });
-      return written;
-    },
-    { timeout: 300_000, maxWait: 60_000 },
-  );
+  let written = 0;
+  for (let from = 0; from < rows.typeIds.length; from += CHUNK_SIZE) {
+    const chunk = <T>(values: T[]) => values.slice(from, from + CHUNK_SIZE);
+    written += await prisma.$executeRaw`
+      INSERT INTO "MarketHistory"
+        ("typeId", "regionId", "date", "orderCount",
+         "average", "highest", "lowest", "volume")
+      SELECT * FROM unnest(
+        ${chunk(rows.typeIds)}::int[], ${chunk(rows.regionIds)}::int[],
+        ${chunk(rows.dates)}::date[], ${chunk(rows.orderCounts)}::int[],
+        ${chunk(rows.averages)}::float8[], ${chunk(rows.highests)}::float8[],
+        ${chunk(rows.lowests)}::float8[], ${chunk(rows.volumes)}::int8[])
+      ON CONFLICT DO NOTHING`; // NOSONAR: in order
+  }
+  return written;
 }

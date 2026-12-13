@@ -9,29 +9,50 @@ import {
 } from "@jest/globals";
 
 import type { JobContext } from "../core";
-import type { MarketHistoryFile } from "../helpers/everefMarketHistory";
+import type * as Helpers from "../helpers/everefMarketHistory";
+import type {
+  MarketHistoryFile,
+  MarketHistoryRows,
+} from "../helpers/everefMarketHistory";
 import type {
   BackfillEveRefMarketHistoryPayload,
   backfillEveRefMarketHistory as Job,
 } from "../jobs/scrape/everef/backfillMarketHistory";
 
 // @swc/jest doesn't hoist jest.mock, so the state the factories close over is
-// declared first and the job is imported lazily in beforeAll.
+// declared first and the job is imported lazily in beforeAll. EVE Ref and the
+// database are stubbed; the filtering of unknown ids is the real one.
 let files: MarketHistoryFile[];
-let imported: Map<string, string | null>;
 const fetched: string[] = [];
-const stored: string[] = [];
+const stored: MarketHistoryRows[] = [];
 jest.mock("../db", () => ({ prisma: {} }));
 jest.mock("../helpers/everefMarketHistory.ts", () => ({
+  ...jest.requireActual<typeof Helpers>("../helpers/everefMarketHistory.ts"),
   listMarketHistoryFiles: () => Promise.resolve(files),
-  loadImportedMarketHistoryFiles: () => Promise.resolve(imported),
+  loadMarketHistoryParents: () =>
+    Promise.resolve({
+      typeIds: new Set([34, 35]),
+      regionIds: new Set([10000002]),
+    }),
+  // Tritanium in The Forge, a type CCP never shipped, and Pyerite in a region
+  // that does not exist.
   fetchMarketHistoryFile: (file: MarketHistoryFile) => {
     fetched.push(file.url);
-    return Promise.resolve({ typeIds: ["34", "35"] });
+    const column = (value: string) => [value, value, value];
+    return Promise.resolve({
+      typeIds: ["34", "99999999", "35"],
+      regionIds: ["10000002", "10000002", "19999999"],
+      dates: column(file.date),
+      orderCounts: column("1"),
+      averages: column("1.00"),
+      highests: column("1.00"),
+      lowests: column("1.00"),
+      volumes: column("5"),
+    });
   },
-  storeMarketHistoryFile: (_prisma: unknown, file: MarketHistoryFile) => {
-    stored.push(file.url);
-    return Promise.resolve(1);
+  storeMarketHistoryFile: (_prisma: unknown, rows: MarketHistoryRows) => {
+    stored.push(rows);
+    return Promise.resolve(rows.typeIds.length);
   },
 }));
 
@@ -42,11 +63,12 @@ beforeAll(async () => {
 });
 
 const info = jest.fn();
+const warn = jest.fn();
 const send = jest.fn((..._args: unknown[]) => Promise.resolve());
 const run = (payload: BackfillEveRefMarketHistoryPayload = {}) =>
   job.handler({
     payload,
-    logger: { info },
+    logger: { info, warn },
     send,
   } as unknown as JobContext<BackfillEveRefMarketHistoryPayload>);
 
@@ -55,46 +77,77 @@ beforeEach(() => {
   fetched.length = 0;
   stored.length = 0;
   files = [
-    { url: "https://e.test/c", etag: "c2" },
-    { url: "https://e.test/b", etag: "b1" },
-    { url: "https://e.test/a", etag: "a1" },
+    { url: "https://e.test/a", date: "2003-10-01" },
+    { url: "https://e.test/b", date: "2003-10-02" },
+    { url: "https://e.test/c", date: "2003-10-03" },
   ];
-  imported = new Map();
 });
 afterEach(() => {
   jest.restoreAllMocks();
 });
 
 describe("backfill-everef-market-history", () => {
-  it("imports every file on its first run, newest first, and stops", async () => {
+  it("imports every file, oldest first, and stops", async () => {
     await expect(run()).resolves.toEqual({
       files: 3,
       imported: 3,
       remaining: 0,
-      rows: 6,
+      after: "2003-10-03",
+      rows: 9,
       written: 3,
+      skipped: 6,
+      unknownTypeIds: [99999999],
+      unknownRegionIds: [19999999],
     });
-    expect(stored).toEqual([
-      "https://e.test/c",
-      "https://e.test/b",
+    expect(fetched).toEqual([
       "https://e.test/a",
+      "https://e.test/b",
+      "https://e.test/c",
     ]);
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("imports only new files and those EVE Ref has rewritten", async () => {
-    imported = new Map([
-      ["https://e.test/c", "c1"],
-      ["https://e.test/b", "b1"],
-    ]);
-    await expect(run()).resolves.toMatchObject({
-      imported: 2,
-      remaining: 0,
+  it("stores only the rows whose type and region the database holds, and logs the rest", async () => {
+    await run();
+    expect(stored[0]).toEqual({
+      typeIds: ["34"],
+      regionIds: ["10000002"],
+      dates: ["2003-10-01"],
+      orderCounts: ["1"],
+      averages: ["1.00"],
+      highests: ["1.00"],
+      lowests: ["1.00"],
+      volumes: ["5"],
     });
-    expect(fetched).toEqual(["https://e.test/c", "https://e.test/a"]);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), {
+      skipped: 6,
+      unknownTypeIds: [99999999],
+      unknownRegionIds: [19999999],
+    });
   });
 
-  it("stops when its budget runs out and triggers itself to carry on", async () => {
+  it("carries on after the day its payload names", async () => {
+    await expect(run({ after: "2003-10-01" })).resolves.toMatchObject({
+      imported: 2,
+      remaining: 0,
+      after: "2003-10-03",
+    });
+    expect(fetched).toEqual(["https://e.test/b", "https://e.test/c"]);
+  });
+
+  it("stores the same days again when retried with the same payload", async () => {
+    await run({ after: "2003-10-01" });
+    await run({ after: "2003-10-01" });
+    // The insert leaves stored rows alone, so the second pass adds nothing.
+    expect(fetched).toEqual([
+      "https://e.test/b",
+      "https://e.test/c",
+      "https://e.test/b",
+      "https://e.test/c",
+    ]);
+  });
+
+  it("stops when its budget runs out and triggers itself after the last day stored", async () => {
     const start = Date.now();
     let calls = 0;
     // The deadline is read first; the budget is spent after one file.
@@ -104,10 +157,12 @@ describe("backfill-everef-market-history", () => {
     await expect(run({ budgetMinutes: 10 })).resolves.toMatchObject({
       imported: 1,
       remaining: 2,
+      after: "2003-10-01",
     });
-    expect(stored).toEqual(["https://e.test/c"]);
+    expect(fetched).toEqual(["https://e.test/a"]);
     expect(send).toHaveBeenCalledWith("backfill-everef-market-history", {
       budgetMinutes: 10,
+      after: "2003-10-01",
     });
   });
 

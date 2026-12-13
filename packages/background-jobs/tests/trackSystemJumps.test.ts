@@ -23,11 +23,15 @@ jest.mock("@jitaspace/esi-client", () => ({
 }));
 
 let remaining = 0;
+let skippedRows = 0;
 const importFromEveRef = jest.fn((..._args: unknown[]) =>
   Promise.resolve({
     imported: 3,
     alreadyHeld: 1,
     archivedErrors: 0,
+    skippedRows,
+    unknownSystemIds: skippedRows > 0 ? [30099999] : [],
+    after: "2019",
     remaining,
   }),
 );
@@ -48,7 +52,14 @@ const groupBy = jest.fn((..._args: unknown[]) =>
     },
   ]),
 );
-const db = { solarSystemJumps: { createMany, groupBy } };
+let solarSystemIds: number[];
+const findMany = jest.fn((..._args: unknown[]) =>
+  Promise.resolve(solarSystemIds.map((solarSystemId) => ({ solarSystemId }))),
+);
+const db = {
+  solarSystem: { findMany },
+  solarSystemJumps: { createMany, groupBy },
+};
 jest.mock("../db", () => ({ prisma: db }));
 
 let job: typeof Jumps.trackSystemJumps;
@@ -62,7 +73,7 @@ beforeAll(async () => {
     await import("../jobs/scrape/everef/backfillSystemJumps"));
 });
 
-const logger = { info: jest.fn() };
+const logger = { info: jest.fn(), warn: jest.fn() };
 const ctx = { payload: {}, logger } as unknown as JobContext<
   Record<string, never>
 >;
@@ -71,6 +82,8 @@ const observedAt = new Date("2026-12-12T11:52:21Z");
 beforeEach(() => {
   jest.clearAllMocks();
   remaining = 0;
+  skippedRows = 0;
+  solarSystemIds = [30000142, 30002187];
   esi = {
     data: [
       { system_id: 30000142, ship_jumps: 2526 },
@@ -87,6 +100,7 @@ describe("esi-track-system-jumps", () => {
         observedAt: "2026-12-12T11:52:21.000Z",
         systems: 2,
         stored: 2,
+        skipped: 0,
       },
     });
     expect(createMany).toHaveBeenCalledWith({
@@ -96,7 +110,23 @@ describe("esi-track-system-jumps", () => {
       ],
       skipDuplicates: true,
     });
+    expect(findMany).toHaveBeenCalledWith({ select: { solarSystemId: true } });
+    expect(logger.warn).not.toHaveBeenCalled();
     expect(importFromEveRef).not.toHaveBeenCalled();
+  });
+
+  it("leaves out a system the database does not hold yet, and names it", async () => {
+    solarSystemIds = [30000142];
+    await expect(job.handler(ctx)).resolves.toMatchObject({
+      stats: { systems: 2, skipped: 1 },
+    });
+    expect(createMany).toHaveBeenCalledWith({
+      data: [{ observedAt, solarSystemId: 30000142, shipJumps: 2526 }],
+      skipDuplicates: true,
+    });
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+      unknownSystemIds: [30002187],
+    });
   });
 
   it("fails on a response that lists no systems, or is not a list", async () => {
@@ -139,14 +169,31 @@ describe("backfill-everef-system-jumps", () => {
     expect(importFromEveRef.mock.calls[0]?.[2]).toBe(bulkInsert);
     const deadline = importFromEveRef.mock.calls[0]?.[3] as number;
     expect(deadline).toBeGreaterThanOrEqual(before + 45 * 60_000);
+    expect(importFromEveRef.mock.calls[0]?.[4]).toBeUndefined();
     expect(send).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("triggers itself to carry on while parts remain", async () => {
+  it("carries on after the part its payload names", async () => {
+    await run({ after: "2018" });
+    expect(importFromEveRef.mock.calls[0]?.[4]).toBe("2018");
+  });
+
+  it("triggers itself to carry on after its last part while parts remain", async () => {
     remaining = 4;
-    await run({ budgetMinutes: 10 });
+    await run({ budgetMinutes: 10, after: "2017" });
     expect(send).toHaveBeenCalledWith("backfill-everef-system-jumps", {
       budgetMinutes: 10,
+      after: "2019",
+    });
+  });
+
+  it("logs the systems it left out", async () => {
+    skippedRows = 2;
+    await run({});
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+      skippedRows: 2,
+      unknownSystemIds: [30099999],
     });
   });
 
