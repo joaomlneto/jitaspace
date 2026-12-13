@@ -3,10 +3,7 @@
   "include": ["."],
   "exclude": ["node_modules", "build", "dist", "coverage"],
   "compilerOptions": {
-    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo.json",
-    "baseUrl": ".",
-    "paths": {
-      "~/*": ["./*"]
-    }
+    "types": ["jest", "node"],
+    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo.json"
   }
 }
