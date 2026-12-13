@@ -28,6 +28,9 @@ const importFromEveRef = jest.fn((..._args: unknown[]) =>
     imported: 3,
     alreadyHeld: 1,
     archivedErrors: 0,
+    skippedRows: 0,
+    unknownSystemIds: [],
+    after: "2019",
     remaining,
   }),
 );
@@ -48,7 +51,14 @@ const groupBy = jest.fn((..._args: unknown[]) =>
     },
   ]),
 );
-const db = { solarSystemKills: { createMany, groupBy } };
+let solarSystemIds: number[];
+const findMany = jest.fn((..._args: unknown[]) =>
+  Promise.resolve(solarSystemIds.map((solarSystemId) => ({ solarSystemId }))),
+);
+const db = {
+  solarSystem: { findMany },
+  solarSystemKills: { createMany, groupBy },
+};
 jest.mock("../db", () => ({ prisma: db }));
 
 let job: typeof Kills.trackSystemKills;
@@ -62,7 +72,7 @@ beforeAll(async () => {
     await import("../jobs/scrape/everef/backfillSystemKills"));
 });
 
-const logger = { info: jest.fn() };
+const logger = { info: jest.fn(), warn: jest.fn() };
 const ctx = { payload: {}, logger } as unknown as JobContext<
   Record<string, never>
 >;
@@ -87,6 +97,7 @@ const rows = [
 beforeEach(() => {
   jest.clearAllMocks();
   remaining = 0;
+  solarSystemIds = [30000142, 30002187];
   esi = {
     data: [
       { system_id: 30000142, ship_kills: 3, npc_kills: 0, pod_kills: 1 },
@@ -103,6 +114,7 @@ describe("esi-track-system-kills", () => {
         observedAt: "2026-12-12T11:52:21.000Z",
         systems: 2,
         stored: 2,
+        skipped: 0,
       },
     });
     expect(createMany).toHaveBeenCalledWith({
@@ -110,6 +122,20 @@ describe("esi-track-system-kills", () => {
       skipDuplicates: true,
     });
     expect(importFromEveRef).not.toHaveBeenCalled();
+  });
+
+  it("leaves out a system the database does not hold yet, and names it", async () => {
+    solarSystemIds = [30002187];
+    await expect(job.handler(ctx)).resolves.toMatchObject({
+      stats: { systems: 2, skipped: 1 },
+    });
+    expect(createMany).toHaveBeenCalledWith({
+      data: [rows[1]],
+      skipDuplicates: true,
+    });
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+      unknownSystemIds: [30000142],
+    });
   });
 
   it("fails on a response that lists no systems, or is not a list", async () => {
@@ -160,11 +186,13 @@ describe("backfill-everef-system-kills", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("triggers itself to carry on while parts remain", async () => {
+  it("triggers itself to carry on after its last part while parts remain", async () => {
     remaining = 4;
-    await run({ budgetMinutes: 10 });
+    await run({ budgetMinutes: 10, after: "2017" });
+    expect(importFromEveRef.mock.calls[0]?.[4]).toBe("2017");
     expect(send).toHaveBeenCalledWith("backfill-everef-system-kills", {
       budgetMinutes: 10,
+      after: "2019",
     });
   });
 
