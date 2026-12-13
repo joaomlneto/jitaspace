@@ -25,6 +25,7 @@ import type {
 let files: MarketHistoryFile[];
 const fetched: string[] = [];
 const stored: MarketHistoryRows[] = [];
+const placeholders: number[][] = [];
 jest.mock("../db", () => ({ prisma: {} }));
 jest.mock("../helpers/everefMarketHistory.ts", () => ({
   ...jest.requireActual<typeof Helpers>("../helpers/everefMarketHistory.ts"),
@@ -49,6 +50,15 @@ jest.mock("../helpers/everefMarketHistory.ts", () => ({
       lowests: column("1.00"),
       volumes: column("5"),
     });
+  },
+  createPlaceholderTypes: (
+    _prisma: unknown,
+    typeIds: number[],
+    parents: { typeIds: Set<number> },
+  ) => {
+    if (typeIds.length > 0) placeholders.push(typeIds);
+    for (const typeId of typeIds) parents.typeIds.add(typeId);
+    return Promise.resolve(typeIds.length);
   },
   storeMarketHistoryFile: (_prisma: unknown, rows: MarketHistoryRows) => {
     stored.push(rows);
@@ -76,6 +86,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   fetched.length = 0;
   stored.length = 0;
+  placeholders.length = 0;
   files = [
     { url: "https://e.test/a", date: "2003-10-01" },
     { url: "https://e.test/b", date: "2003-10-02" },
@@ -94,8 +105,9 @@ describe("backfill-everef-market-history", () => {
       remaining: 0,
       after: "2003-10-03",
       rows: 9,
-      written: 3,
-      skipped: 6,
+      written: 6,
+      skipped: 3,
+      placeholderTypes: 1,
       unknownTypeIds: [99999999],
       unknownRegionIds: [19999999],
     });
@@ -107,21 +119,25 @@ describe("backfill-everef-market-history", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("stores only the rows whose type and region the database holds, and logs the rest", async () => {
+  it("creates a placeholder for an unknown type once and keeps its rows, but skips an unknown region", async () => {
     await run();
+    expect(placeholders).toEqual([[99999999]]);
     expect(stored[0]).toEqual({
-      typeIds: ["34"],
-      regionIds: ["10000002"],
-      dates: ["2003-10-01"],
-      orderCounts: ["1"],
-      averages: ["1.00"],
-      highests: ["1.00"],
-      lowests: ["1.00"],
-      volumes: ["5"],
+      typeIds: ["34", "99999999"],
+      regionIds: ["10000002", "10000002"],
+      dates: ["2003-10-01", "2003-10-01"],
+      orderCounts: ["1", "1"],
+      averages: ["1.00", "1.00"],
+      highests: ["1.00", "1.00"],
+      lowests: ["1.00", "1.00"],
+      volumes: ["5", "5"],
     });
     expect(warn).toHaveBeenCalledWith(expect.any(String), {
-      skipped: 6,
+      placeholderTypes: 1,
       unknownTypeIds: [99999999],
+    });
+    expect(warn).toHaveBeenCalledWith(expect.any(String), {
+      skipped: 3,
       unknownRegionIds: [19999999],
     });
   });
