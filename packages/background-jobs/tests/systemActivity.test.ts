@@ -13,23 +13,21 @@ import {
   getUniverseSystemKillsQueryResponseSchema,
 } from "@jitaspace/esi-client";
 
-import type {
-  SystemActivitySnapshot,
-  SystemActivityStore,
-} from "../helpers/systemActivity";
+import type { SystemActivityStore } from "../helpers/systemActivity";
 import {
   importEveRefSystemActivity,
-  parseSystemActivity,
   readSystemActivity,
-  recordEsiSystemActivity,
 } from "../helpers/systemActivity";
 
 // Generated with Python's bz2/lzma/tarfile. FILE is one /universe/system_jumps
-// response (Jita 5 jumps, Amarr 2); ERROR an ESI error EVE Ref archived
-// instead. TAR holds, out of order: 01:25:01 as .json.bz2 (Jita 7), 00:25:02
-// as .json (FILE's content), 02:25:02 as an HTML error page, and a README.
+// response (Jita 5 jumps, Amarr 2), NEXT the next hour's (Jita 6, Amarr 2);
+// ERROR an ESI error EVE Ref archived instead. TAR holds, out of order:
+// 01:25:01 as .json.bz2 (Jita 7), 00:25:02 as .json (FILE's content),
+// 02:25:02 as an HTML error page, and a README.
 const FILE =
   "QlpoOTFBWSZTWQVj/eoAABTbgEAAUAR+0AAKhnJOKiAASEqnpPUDBMg0yaBKmkNNNDIDCPRVHgnkxLmhB322EBBy54xYRSTNw4bUsVPSZQsIWPxw8eaiiGgohwvi3F3JFOFCQBWP96g=";
+const NEXT =
+  "QlpoOTFBWSZTWcpM25QAABTbgEAAUAR90AAKhnJOKiAAUKAAaAAASpqNNMmjRoGJtRrTUEpMRxclFYM2EItli9kk4w3DnSpYqfEyhYQsXHDx5EUQgKILNfPxdyRThQkMpM25QA==";
 const ERROR =
   "QlpoOTFBWSZTWSiGxbEAABQbgFAAABAEACqntiogACKDIxNGEFMJpoDTEYmGZ1TI6PotKk71KHWEAgBBzw5M/d+LuSKcKEgUQ2LYgA==";
 const TAR =
@@ -39,23 +37,54 @@ const HISTORY = "https://data.everef.net/system-jumps/history";
 const t = (iso: string) => new Date(`${iso}Z`);
 const FAR = Number.MAX_SAFE_INTEGER;
 
+interface Row {
+  observedAt: Date;
+  solarSystemId: number;
+  shipJumps: number;
+}
+
 // A store and database that keep everything in memory.
-let stored: SystemActivitySnapshot[];
+let stored: Row[];
 let imports: Map<string, string | null>;
-const store: SystemActivityStore = {
+const store: SystemActivityStore<Row> = {
   archive: "system-jumps",
-  read: readSystemActivity(getUniverseSystemJumpsQueryResponseSchema, [
-    (entry) => entry.ship_jumps,
-  ]),
-  snapshots: (_db, after, upTo) =>
-    Promise.resolve(
-      stored.filter((s) => s.observedAt > after && s.observedAt <= upTo),
-    ),
-  insert: (_tx, snapshot) => {
-    if (!stored.some((s) => +s.observedAt === +snapshot.observedAt)) {
-      stored.push(snapshot);
+  read: readSystemActivity(
+    getUniverseSystemJumpsQueryResponseSchema,
+    (entry, observedAt) => ({
+      observedAt,
+      solarSystemId: entry.system_id,
+      shipJumps: entry.ship_jumps,
+    }),
+  ),
+  total: (row) => row.shipJumps,
+  insert: (_db, rows) => {
+    const fresh = rows.filter(
+      (row) =>
+        !stored.some(
+          (s) =>
+            +s.observedAt === +row.observedAt &&
+            s.solarSystemId === row.solarSystemId,
+        ),
+    );
+    stored.push(...fresh);
+    return Promise.resolve({ count: fresh.length });
+  },
+  bulkInsert: async (_tx, rows) => (await store.insert({} as Db, rows)).count,
+  readings: (_db, after, upTo) => {
+    const readings = new Map<number, { systems: number; total: number }>();
+    for (const row of stored) {
+      if (row.observedAt <= after || row.observedAt > upTo) continue;
+      const reading = readings.get(+row.observedAt) ?? { systems: 0, total: 0 };
+      reading.systems++;
+      reading.total += row.shipJumps;
+      readings.set(+row.observedAt, reading);
     }
-    return Promise.resolve();
+    return Promise.resolve(
+      [...readings].map(([at, reading]) => ({
+        observedAt: new Date(at),
+        ...reading,
+      })),
+    );
   },
 };
 const prisma = {
@@ -69,6 +98,11 @@ const prisma = {
     },
   },
 } as unknown as Db;
+
+/** The times of the stored readings, in the order they were stored. */
+const readings = () => [
+  ...new Set(stored.map((row) => row.observedAt.toISOString())),
+];
 
 type Route = (url: string) => Response | undefined;
 let route: Route;
@@ -134,79 +168,45 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe("parseSystemActivity", () => {
+describe("readSystemActivity", () => {
   const at = t("2026-12-10T10:52:21");
+  const read = readSystemActivity(
+    getUniverseSystemKillsQueryResponseSchema,
+    (entry, observedAt) => ({
+      observedAt,
+      solarSystemId: entry.system_id,
+      shipKills: entry.ship_kills,
+    }),
+  );
 
-  it("turns a response into columns", () => {
+  it("makes a row of each entry", () => {
     expect(
-      parseSystemActivity(
-        {
-          ...store,
-          read: readSystemActivity(getUniverseSystemKillsQueryResponseSchema, [
-            (entry) => entry.ship_kills,
-            (entry) => entry.npc_kills,
-          ]),
-        },
+      read(
         [
           { system_id: 30000142, ship_kills: 3, npc_kills: 0, pod_kills: 1 },
           { system_id: 30002187, ship_kills: 0, npc_kills: 40, pod_kills: 0 },
         ],
         at,
-        "esi",
       ),
-    ).toEqual({
-      observedAt: at,
-      source: "esi",
-      systemIds: [30000142, 30002187],
-      counts: [
-        [3, 0],
-        [0, 40],
-      ],
-    });
+    ).toEqual([
+      { observedAt: at, solarSystemId: 30000142, shipKills: 3 },
+      { observedAt: at, solarSystemId: 30002187, shipKills: 0 },
+    ]);
   });
 
   it("refuses anything that is not a full response", () => {
-    expect(parseSystemActivity(store, { error: "x" }, at, "esi")).toBeNull();
+    expect(read({ error: "x" }, at)).toBeNull();
+    expect(read([{ system_id: 30000142 }], at)).toBeNull();
     expect(
-      parseSystemActivity(store, [{ system_id: 30000142 }], at, "esi"),
+      store.read([{ system_id: "30000142", ship_jumps: 1 }], at),
     ).toBeNull();
-    expect(
-      parseSystemActivity(
-        store,
-        [{ system_id: "30000142", ship_jumps: 1 }],
-        at,
-        "esi",
-      ),
-    ).toBeNull();
-  });
-});
-
-describe("recordEsiSystemActivity", () => {
-  const snapshot = (iso: string): SystemActivitySnapshot => ({
-    observedAt: t(iso),
-    source: "esi",
-    systemIds: [30000142],
-    counts: [[5]],
-  });
-
-  it("stores a reading once per cache window", async () => {
-    await expect(
-      recordEsiSystemActivity(prisma, store, snapshot("2026-12-10T10:52:21")),
-    ).resolves.toBe(true);
-    await expect(
-      recordEsiSystemActivity(prisma, store, snapshot("2026-12-10T10:52:21")),
-    ).resolves.toBe(false);
-    await expect(
-      recordEsiSystemActivity(prisma, store, snapshot("2026-12-10T11:52:20")),
-    ).resolves.toBe(true);
-    expect(stored).toHaveLength(2);
   });
 });
 
 describe("importEveRefSystemActivity", () => {
   const day = {
     "system-jumps-2026-12-10_00-44-05.json.bz2": FILE,
-    "system-jumps-2026-12-10_01-44-04.json.bz2": FILE,
+    "system-jumps-2026-12-10_01-44-04.json.bz2": NEXT,
     "system-jumps-2026-12-10_02-44-05.json.bz2": ERROR,
   };
 
@@ -214,22 +214,42 @@ describe("importEveRefSystemActivity", () => {
     route = archive(day);
     await expect(
       importEveRefSystemActivity(prisma, store, FAR),
-    ).resolves.toEqual({ imported: 4, archivedErrors: 2, remaining: 0 });
+    ).resolves.toEqual({
+      imported: 4,
+      alreadyHeld: 0,
+      archivedErrors: 2,
+      remaining: 0,
+    });
 
-    // Two files under an hour apart are still two readings.
-    expect(stored.map((s) => s.observedAt.toISOString())).toEqual([
+    // Two files under an hour apart are two readings when they differ.
+    expect(readings()).toEqual([
       "2026-12-10T00:44:05.000Z",
       "2026-12-10T01:44:04.000Z",
       "2019-01-01T01:25:01.000Z",
       "2019-01-01T00:25:02.000Z",
     ]);
-    expect(stored[0]).toMatchObject({
-      source: "everef",
-      systemIds: [30000142, 30002187],
-      counts: [[5, 2]],
-    });
+    expect(stored.slice(0, 2)).toEqual([
+      {
+        observedAt: t("2026-12-10T00:44:05"),
+        solarSystemId: 30000142,
+        shipJumps: 5,
+      },
+      {
+        observedAt: t("2026-12-10T00:44:05"),
+        solarSystemId: 30002187,
+        shipJumps: 2,
+      },
+    ]);
     // The .json.bz2 entry of the tarball.
-    expect(stored[2]).toMatchObject({ systemIds: [30000142], counts: [[7]] });
+    expect(
+      stored.filter((row) => +row.observedAt === +t("2019-01-01T01:25:01")),
+    ).toEqual([
+      {
+        observedAt: t("2019-01-01T01:25:01"),
+        solarSystemId: 30000142,
+        shipJumps: 7,
+      },
+    ]);
     expect(imports).toEqual(
       new Map([
         [`${HISTORY}/2026/d/index.json`, null],
@@ -238,13 +258,35 @@ describe("importEveRefSystemActivity", () => {
     );
   });
 
+  it("stores a reading EVE Ref fetched twice in an hour once", async () => {
+    route = archive({
+      ...day,
+      "system-jumps-2026-12-10_01-44-04.json.bz2": FILE,
+    });
+    imports.set(`${HISTORY}/2019.tar.xz`, "t1");
+    await expect(
+      importEveRefSystemActivity(prisma, store, FAR),
+    ).resolves.toEqual({
+      imported: 1,
+      alreadyHeld: 1,
+      archivedErrors: 1,
+      remaining: 0,
+    });
+    expect(readings()).toEqual(["2026-12-10T00:44:05.000Z"]);
+  });
+
   it("asks for nothing it has imported, on the next run", async () => {
     route = archive(day);
     await importEveRefSystemActivity(prisma, store, FAR);
     fetchMock.mockClear();
     await expect(
       importEveRefSystemActivity(prisma, store, FAR),
-    ).resolves.toEqual({ imported: 0, archivedErrors: 0, remaining: 0 });
+    ).resolves.toEqual({
+      imported: 0,
+      alreadyHeld: 0,
+      archivedErrors: 0,
+      remaining: 0,
+    });
     expect(requested()).toEqual([
       `${HISTORY}/index.json`,
       `${HISTORY}/2026/index.json`,
@@ -255,37 +297,75 @@ describe("importEveRefSystemActivity", () => {
     route = archive(day);
     await importEveRefSystemActivity(prisma, store, FAR);
     imports.set(`${HISTORY}/2019.tar.xz`, "t0");
-    stored = stored.filter((s) => +s.observedAt !== +t("2019-01-01T00:25:02"));
+    stored = stored.filter(
+      (row) => +row.observedAt !== +t("2019-01-01T00:25:02"),
+    );
     await expect(
       importEveRefSystemActivity(prisma, store, FAR),
     ).resolves.toMatchObject({ imported: 1 });
     expect(imports.get(`${HISTORY}/2019.tar.xz`)).toBe("t1");
   });
 
-  it("skips the files whose reading ESI already gave us", async () => {
+  it("skips the files whose reading a poll stored in the hour before", async () => {
     route = archive(day);
+    imports.set(`${HISTORY}/2019.tar.xz`, "t1");
     // Polled at 00:10 and 01:10: the readings the 00:44 and 01:44 files hold.
     stored = [
       {
         observedAt: t("2026-12-10T00:10:00"),
-        source: "esi",
-        systemIds: [],
-        counts: [[]],
+        solarSystemId: 30000142,
+        shipJumps: 5,
+      },
+      {
+        observedAt: t("2026-12-10T00:10:00"),
+        solarSystemId: 30002187,
+        shipJumps: 2,
       },
       {
         observedAt: t("2026-12-10T01:10:00"),
-        source: "esi",
-        systemIds: [],
-        counts: [[]],
+        solarSystemId: 30000142,
+        shipJumps: 6,
+      },
+      {
+        observedAt: t("2026-12-10T01:10:00"),
+        solarSystemId: 30002187,
+        shipJumps: 2,
       },
     ];
-    imports.set(`${HISTORY}/2019.tar.xz`, "t1");
     await expect(
       importEveRefSystemActivity(prisma, store, FAR),
-    ).resolves.toEqual({ imported: 0, archivedErrors: 1, remaining: 0 });
-    expect(requested()).not.toContain(
-      `${HISTORY}/2026/d/system-jumps-2026-12-10_00-44-05.json.bz2`,
-    );
+    ).resolves.toEqual({
+      imported: 0,
+      alreadyHeld: 2,
+      archivedErrors: 1,
+      remaining: 0,
+    });
+    expect(stored).toHaveLength(4);
+  });
+
+  it("stores a file whose hour a poll read differently", async () => {
+    route = archive(day);
+    imports.set(`${HISTORY}/2019.tar.xz`, "t1");
+    // Polled at 01:10, the reading the 01:44 file holds; 00:44 holds another.
+    stored = [
+      {
+        observedAt: t("2026-12-10T01:10:00"),
+        solarSystemId: 30000142,
+        shipJumps: 6,
+      },
+      {
+        observedAt: t("2026-12-10T01:10:00"),
+        solarSystemId: 30002187,
+        shipJumps: 2,
+      },
+    ];
+    await expect(
+      importEveRefSystemActivity(prisma, store, FAR),
+    ).resolves.toMatchObject({ imported: 1, alreadyHeld: 1 });
+    expect(readings()).toEqual([
+      "2026-12-10T01:10:00.000Z",
+      "2026-12-10T00:44:05.000Z",
+    ]);
   });
 
   it("leaves a day open until it can get no more files", async () => {
@@ -293,7 +373,7 @@ describe("importEveRefSystemActivity", () => {
     imports.set(`${HISTORY}/2019.tar.xz`, "t1");
     jest.spyOn(Date, "now").mockReturnValue(+t("2026-12-11T01:00:00"));
     await importEveRefSystemActivity(prisma, store, FAR);
-    expect(stored).toHaveLength(2);
+    expect(readings()).toHaveLength(2);
     expect(imports.has(`${HISTORY}/2026/d/index.json`)).toBe(false);
   });
 
@@ -302,15 +382,25 @@ describe("importEveRefSystemActivity", () => {
     const now = Date.now();
     await expect(
       importEveRefSystemActivity(prisma, store, now - 1),
-    ).resolves.toEqual({ imported: 0, archivedErrors: 0, remaining: 2 });
+    ).resolves.toEqual({
+      imported: 0,
+      alreadyHeld: 0,
+      archivedErrors: 0,
+      remaining: 2,
+    });
 
     // Out of time inside a part: nothing is recorded as imported.
     let calls = 0;
     jest.spyOn(Date, "now").mockImplementation(() => now + calls++);
     await expect(
       importEveRefSystemActivity(prisma, store, now + 1),
-    ).resolves.toEqual({ imported: 1, archivedErrors: 0, remaining: 2 });
-    expect(stored).toHaveLength(1);
+    ).resolves.toEqual({
+      imported: 1,
+      alreadyHeld: 0,
+      archivedErrors: 0,
+      remaining: 2,
+    });
+    expect(readings()).toHaveLength(1);
     expect(imports.size).toBe(0);
   });
 
@@ -325,7 +415,12 @@ describe("importEveRefSystemActivity", () => {
       .mockImplementation(() => now + (calls++ < 1 ? 0 : 10));
     await expect(
       importEveRefSystemActivity(prisma, store, now + 5),
-    ).resolves.toEqual({ imported: 0, archivedErrors: 0, remaining: 1 });
+    ).resolves.toEqual({
+      imported: 0,
+      alreadyHeld: 0,
+      archivedErrors: 0,
+      remaining: 1,
+    });
     expect(imports.has(`${HISTORY}/2019.tar.xz`)).toBe(false);
   });
 });

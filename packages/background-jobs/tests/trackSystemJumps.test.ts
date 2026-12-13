@@ -9,63 +9,67 @@ import {
 
 import type { JobContext } from "../core";
 import type * as SystemActivity from "../helpers/systemActivity";
-import type {
-  SystemActivitySnapshot,
-  SystemActivityTx,
-} from "../helpers/systemActivity";
+import type { BackfillSystemActivityPayload } from "../helpers/trackSystemActivity";
 import type * as Jumps from "../jobs/scrape/esi/trackSystemJumps";
+import type * as Backfill from "../jobs/scrape/everef/backfillSystemJumps";
 
 // @swc/jest doesn't hoist jest.mock, so the state the factories close over is
-// declared first and the job is imported lazily in beforeAll. ESI, EVE Ref and
-// the database are stubbed.
+// declared first and the jobs are imported lazily in beforeAll. ESI, EVE Ref
+// and the database are stubbed.
 let esi: { data: unknown; headers: Record<string, unknown> };
 jest.mock("@jitaspace/esi-client", () => ({
   ...jest.requireActual<object>("@jitaspace/esi-client"),
   getUniverseSystemJumps: () => Promise.resolve(esi),
 }));
 
-const recorded: SystemActivitySnapshot[] = [];
+let remaining = 0;
 const importFromEveRef = jest.fn((..._args: unknown[]) =>
-  Promise.resolve({ imported: 3, archivedErrors: 0, remaining: 1 }),
+  Promise.resolve({
+    imported: 3,
+    alreadyHeld: 1,
+    archivedErrors: 0,
+    remaining,
+  }),
 );
-jest.mock("../helpers/systemActivity.ts", () => {
-  const actual = jest.requireActual<typeof SystemActivity>(
-    "../helpers/systemActivity.ts",
-  );
-  return {
-    ...actual,
-    recordEsiSystemActivity: (
-      _prisma: unknown,
-      _store: unknown,
-      snapshot: SystemActivitySnapshot,
-    ) => {
-      recorded.push(snapshot);
-      return Promise.resolve(true);
-    },
-    importEveRefSystemActivity: importFromEveRef,
-  };
-});
-
-const findMany = jest.fn((..._args: unknown[]) => Promise.resolve([]));
-jest.mock("../db", () => ({
-  prisma: { solarSystemJumpsSnapshot: { findMany } },
+jest.mock("../helpers/systemActivity.ts", () => ({
+  ...jest.requireActual<typeof SystemActivity>("../helpers/systemActivity.ts"),
+  importEveRefSystemActivity: importFromEveRef,
 }));
+
+const createMany = jest.fn((..._args: unknown[]) =>
+  Promise.resolve({ count: 2 }),
+);
+const groupBy = jest.fn((..._args: unknown[]) =>
+  Promise.resolve([
+    {
+      observedAt: new Date("2026-12-12T11:52:21Z"),
+      _count: { _all: 2 },
+      _sum: { shipJumps: 3326 },
+    },
+  ]),
+);
+const db = { solarSystemJumps: { createMany, groupBy } };
+jest.mock("../db", () => ({ prisma: db }));
 
 let job: typeof Jumps.trackSystemJumps;
 let store: typeof Jumps.SYSTEM_JUMPS;
+let backfill: typeof Backfill.backfillEveRefSystemJumps;
 beforeAll(async () => {
   ({ trackSystemJumps: job, SYSTEM_JUMPS: store } =
     await import("../jobs/scrape/esi/trackSystemJumps"));
+  ({ backfillEveRefSystemJumps: backfill } =
+    await import("../jobs/scrape/everef/backfillSystemJumps"));
 });
 
-const ctx = {
-  payload: {},
-  logger: { info: jest.fn() },
-} as unknown as JobContext<Record<string, never>>;
+const logger = { info: jest.fn() };
+const ctx = { payload: {}, logger } as unknown as JobContext<
+  Record<string, never>
+>;
+const observedAt = new Date("2026-12-12T11:52:21Z");
 
 beforeEach(() => {
   jest.clearAllMocks();
-  recorded.length = 0;
+  remaining = 0;
   esi = {
     data: [
       { system_id: 30000142, ship_jumps: 2526 },
@@ -76,26 +80,22 @@ beforeEach(() => {
 });
 
 describe("esi-track-system-jumps", () => {
-  it("records ESI's reading at its Last-Modified, then imports from EVE Ref", async () => {
-    const before = Date.now();
+  it("stores ESI's reading at its Last-Modified", async () => {
     await expect(job.handler(ctx)).resolves.toEqual({
       stats: {
         observedAt: "2026-12-12T11:52:21.000Z",
-        recorded: true,
         systems: 2,
-        everef: { imported: 3, archivedErrors: 0, remaining: 1 },
+        stored: 2,
       },
     });
-    expect(recorded).toEqual([
-      {
-        observedAt: new Date("2026-12-12T11:52:21Z"),
-        source: "esi",
-        systemIds: [30000142, 30002187],
-        counts: [[2526, 800]],
-      },
-    ]);
-    const deadline = importFromEveRef.mock.calls[0]?.[2] as number;
-    expect(deadline).toBeGreaterThanOrEqual(before + 20 * 60_000);
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        { observedAt, solarSystemId: 30000142, shipJumps: 2526 },
+        { observedAt, solarSystemId: 30002187, shipJumps: 800 },
+      ],
+      skipDuplicates: true,
+    });
+    expect(importFromEveRef).not.toHaveBeenCalled();
   });
 
   it("fails on a response that lists no systems, or is not a list", async () => {
@@ -103,51 +103,62 @@ describe("esi-track-system-jumps", () => {
     await expect(job.handler(ctx)).rejects.toThrow(/no system-jumps/);
     esi.data = { error: "Timeout contacting tranquility" };
     await expect(job.handler(ctx)).rejects.toThrow(/no system-jumps/);
-    expect(recorded).toHaveLength(0);
-    expect(importFromEveRef).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
   });
 });
 
 describe("the system jumps store", () => {
-  it("reads the snapshots of a stretch of time", async () => {
-    const after = new Date("2026-12-12T00:00:00Z");
-    const upTo = new Date("2026-12-13T00:00:00Z");
-    await store.snapshots(
-      { solarSystemJumpsSnapshot: { findMany } } as never,
-      after,
-      upTo,
-    );
-    expect(findMany).toHaveBeenCalledWith({
-      where: { observedAt: { gt: after, lte: upTo } },
-      select: { observedAt: true, source: true },
-    });
-  });
-
-  it("writes a snapshot's rows and the snapshot itself", async () => {
+  it("bulk-inserts a reading as one statement of arrays", async () => {
     const executeRaw = jest.fn((..._args: unknown[]) => Promise.resolve(2));
-    const createMany = jest.fn((..._args: unknown[]) => Promise.resolve({}));
-    const observedAt = new Date("2026-12-12T11:52:21Z");
-    await store.insert(
-      {
-        $executeRaw: executeRaw,
-        solarSystemJumpsSnapshot: { createMany },
-      } as unknown as SystemActivityTx,
-      {
-        observedAt,
-        source: "everef",
-        systemIds: [30000142, 30002187],
-        counts: [[2526, 800]],
-      },
-    );
+    await store.bulkInsert({ $executeRaw: executeRaw } as never, [
+      { observedAt, solarSystemId: 30000142, shipJumps: 2526 },
+      { observedAt, solarSystemId: 30002187, shipJumps: 800 },
+    ]);
     // Tagged template: [strings, ...values].
     expect(executeRaw.mock.calls[0]?.slice(1)).toEqual([
       observedAt,
       [30000142, 30002187],
       [2526, 800],
     ]);
-    expect(createMany).toHaveBeenCalledWith({
-      data: [{ observedAt, source: "everef", systemCount: 2 }],
-      skipDuplicates: true,
+  });
+
+  it("sums each stored reading", async () => {
+    const after = new Date("2026-12-12T00:00:00Z");
+    const upTo = new Date("2026-12-13T00:00:00Z");
+    await expect(store.readings(db as never, after, upTo)).resolves.toEqual([
+      { observedAt, systems: 2, total: 3326 },
+    ]);
+    expect(groupBy).toHaveBeenCalledWith({
+      by: ["observedAt"],
+      where: { observedAt: { gt: after, lte: upTo } },
+      _count: { _all: true },
+      _sum: { shipJumps: true },
+    });
+  });
+});
+
+describe("backfill-everef-system-jumps", () => {
+  const send = jest.fn((..._args: unknown[]) => Promise.resolve());
+  const run = (payload: BackfillSystemActivityPayload) =>
+    backfill.handler({
+      payload,
+      logger,
+      send,
+    } as unknown as JobContext<BackfillSystemActivityPayload>);
+
+  it("imports for its budget and stops once the archive is in", async () => {
+    const before = Date.now();
+    await expect(run({})).resolves.toMatchObject({ imported: 3 });
+    const deadline = importFromEveRef.mock.calls[0]?.[2] as number;
+    expect(deadline).toBeGreaterThanOrEqual(before + 45 * 60_000);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("triggers itself to carry on while parts remain", async () => {
+    remaining = 4;
+    await run({ budgetMinutes: 10 });
+    expect(send).toHaveBeenCalledWith("backfill-everef-system-jumps", {
+      budgetMinutes: 10,
     });
   });
 });
