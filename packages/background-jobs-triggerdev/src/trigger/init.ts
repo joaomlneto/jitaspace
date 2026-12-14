@@ -5,6 +5,8 @@
 import * as Sentry from "@sentry/node";
 import { tasks } from "@trigger.dev/sdk";
 
+import { notifyJobFailed } from "@jitaspace/background-jobs";
+
 Sentry.init({
   // Reuses the web app's Sentry project: NEXT_PUBLIC_SENTRY_DSN (and, at build
   // time, SENTRY_ORG / SENTRY_PROJECT / SENTRY_AUTH_TOKEN) are set in Vercel and
@@ -16,8 +18,21 @@ Sentry.init({
   environment: process.env.NODE_ENV ?? "development",
 });
 
-// Global hook: capture every task failure (after retries are exhausted) in Sentry.
+// Global hook: capture every task failure (after retries are exhausted) in
+// Sentry, and post it to the Discord channels routed to `job-failed` (at most
+// once an hour per task; a no-op without a bot token). Like Sentry, only from
+// real deploys: a local `trigger.dev dev` failure is not news.
 tasks.onFailure(async ({ payload, error, ctx }) => {
   Sentry.captureException(error, { extra: { payload, ctx } });
-  await Sentry.flush(2000);
+  await Promise.all([
+    Sentry.flush(2000),
+    process.env.NODE_ENV === "production"
+      ? notifyJobFailed({
+          taskId: ctx.task.id,
+          runId: ctx.run.id,
+          attempt: ctx.attempt.number,
+          error,
+        })
+      : undefined,
+  ]);
 });

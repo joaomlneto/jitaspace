@@ -10,7 +10,7 @@ import type { jobs as Jobs, registry as Registry } from "../jobs";
 // already lazy, so it has no import-time side effects, but we stub it anyway.)
 jest.mock("../kv", () => ({ getKv: jest.fn(), getRedis: jest.fn() }));
 jest.mock("../db", () => ({ prisma: {}, Prisma: {} }));
-jest.mock("../chat", () => ({ postUpdateCard: jest.fn() }));
+jest.mock("../discord", () => ({ postUpdateCard: jest.fn() }));
 jest.mock("@jitaspace/esi-client", () => ({}));
 // sde-utils' barrel re-exports with `.js` extensions (NodeNext ESM), which the
 // Jest resolver can't map back to the `.ts` source. The handlers only need it at

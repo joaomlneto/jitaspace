@@ -189,6 +189,7 @@ const config = {
     "@jitaspace/datatable-mantine",
     "@jitaspace/datatable-tanstack",
     "@jitaspace/db",
+    "@jitaspace/discord",
     "@jitaspace/esi-metadata",
     "@jitaspace/esi-client",
     "@jitaspace/eve-components",
@@ -217,8 +218,6 @@ const config = {
   ],
 
   /** Avoid bundling server-only worker dependencies */
-  // The discord.js entries left with @jitaspace/chat: apps/web no longer depends
-  // on it, so listing them would claim a bundling relationship that cannot exist.
   serverExternalPackages: ["bull"],
 
   /** We already do typechecking as separate tasks in CI */
@@ -353,6 +352,7 @@ const config = {
 
   env: {
     NEXT_PUBLIC_MODIFIED_DATE: getModifiedDate(),
+    DEPLOYED_COMMIT: getDeployedCommit(),
   },
 };
 
@@ -378,6 +378,33 @@ function getModifiedDate() {
     // git unavailable or not a checkout — fall back below.
   }
   return new Date().toISOString();
+}
+
+/**
+ * The commit this build was made from, announced to Discord when a server
+ * first starts on it (`lib/announceDeploy.ts`). Taken from the release id the
+ * Docker build passes in, else Vercel's, else git; empty when none is a commit.
+ *
+ * Inlined at build time, so a build restored from the turbo cache carries the
+ * commit it was first built from, as NEXT_PUBLIC_MODIFIED_DATE does. If that
+ * commit was already announced, the new deploy is not.
+ */
+function getDeployedCommit() {
+  const candidates = [
+    process.env.SENTRY_RELEASE,
+    process.env.VERCEL_GIT_COMMIT_SHA,
+  ];
+  try {
+    candidates.push(
+      execSync("git rev-parse HEAD", {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim(),
+    );
+  } catch {
+    // git unavailable or not a checkout.
+  }
+  return candidates.find((sha) => /^[\da-f]{40}$/.test(sha ?? "")) ?? "";
 }
 
 /**

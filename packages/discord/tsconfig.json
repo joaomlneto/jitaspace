@@ -2,9 +2,7 @@
   "extends": "@jitaspace/tsconfig/base.json",
   "compilerOptions": {
     "types": ["jest", "node"],
-    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo.json",
-    "jsx": "react-jsx",
-    "jsxImportSource": "chat"
+    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo.json"
   },
   "include": ["."],
   "exclude": ["node_modules", "build", "dist", "coverage"]
