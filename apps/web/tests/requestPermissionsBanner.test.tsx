@@ -34,7 +34,10 @@ jest.mock("@jitaspace/ui", () => ({
   ),
 }));
 
-jest.mock("@mantine/modals", () => ({ openContextModal: jest.fn() }));
+const mockOpenContextModal = jest.fn();
+jest.mock("@mantine/modals", () => ({
+  openContextModal: (...args: unknown[]) => mockOpenContextModal(...args),
+}));
 
 jest.mock("~/components/ScopeGuard/ScopesTable", () => ({
   ScopesTable: ({ scopes }: { scopes: string[] }) => (
@@ -63,6 +66,7 @@ describe("RequestPermissionsBanner", () => {
   beforeEach(() => {
     mockUseSelectedCharacter.mockReset();
     mockLoginWithEveOnline.mockReset();
+    mockOpenContextModal.mockReset();
   });
 
   it("introduces the feature to a logged-out visitor", async () => {
@@ -87,6 +91,19 @@ describe("RequestPermissionsBanner", () => {
       screen.getByRole("button", { name: "Log in with EVE Online" }),
     );
     expect(mockLoginWithEveOnline).toHaveBeenCalledWith(SCOPES);
+  });
+
+  it("opens the login modal with the page's scopes from Customize", async () => {
+    mockUseSelectedCharacter.mockReturnValue(undefined);
+    renderBanner();
+
+    await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+    expect(mockOpenContextModal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modal: "login",
+        innerProps: { scopes: SCOPES },
+      }),
+    );
   });
 
   it("asks a logged-out visitor to log in when the page names no feature", () => {
