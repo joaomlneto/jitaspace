@@ -4,7 +4,10 @@ import { describe, expect, it } from "@jest/globals";
 import { verifyDiscordRequest } from "../verify";
 
 /** A request signed the way Discord signs one: timestamp + body, Ed25519. */
-function signed(body: string, timestamp = "1700000000") {
+function signed(
+  body: string,
+  timestamp = String(Math.floor(Date.now() / 1000)),
+) {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   // The raw 32-byte key is the tail of its DER (SPKI) encoding.
   const rawPublicKey = publicKey
@@ -35,7 +38,22 @@ describe("verifyDiscordRequest", () => {
   it("rejects a different timestamp", async () => {
     const request = signed('{"type":1}');
     expect(
-      await verifyDiscordRequest({ ...request, timestamp: "1700000001" }),
+      await verifyDiscordRequest({
+        ...request,
+        timestamp: String(Number(request.timestamp) + 1),
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects a correctly signed request that is too old to be new", async () => {
+    const request = signed('{"type":1}', "1700000000");
+    expect(await verifyDiscordRequest(request)).toBe(false);
+    // The same request, checked within five minutes of its timestamp.
+    expect(
+      await verifyDiscordRequest({ ...request, now: 1_700_000_299_000 }),
+    ).toBe(true);
+    expect(
+      await verifyDiscordRequest({ ...request, now: 1_700_000_301_000 }),
     ).toBe(false);
   });
 

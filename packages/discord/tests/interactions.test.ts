@@ -32,6 +32,7 @@ const setup = () => {
   };
   const routes = {
     findMany: jest.fn((_args: unknown) => Promise.resolve([] as unknown[])),
+    findUnique: jest.fn((_args: unknown) => Promise.resolve(null as unknown)),
     upsert: jest.fn((_args: unknown) => Promise.resolve({})),
     deleteMany: jest.fn((_args: unknown) => Promise.resolve({ count: 1 })),
   };
@@ -39,7 +40,7 @@ const setup = () => {
     Promise.resolve({ id: "m" }),
   );
   const notify = jest.fn((_event: string, _message: unknown) =>
-    Promise.resolve({ sent: 2, failed: 0, removed: 0 }),
+    Promise.resolve({ sent: 2, failed: 0, removed: 0, lookupFailed: false }),
   );
   const deps = {
     db: { type, discordNotificationRoute: routes },
@@ -237,7 +238,7 @@ describe("handleInteraction", () => {
       expect(content(response)).toContain("not allowed");
     });
 
-    it("subscribes the current channel after checking it can post there", async () => {
+    it("saves the route, then confirms in the channel", async () => {
       const { deps, routes, createMessage } = setup();
       const response = await handleInteraction(
         notifyCommand("subscribe", { event: "deploy" }),
@@ -254,11 +255,14 @@ describe("handleInteraction", () => {
         },
         update: {},
       });
+      expect(routes.upsert.mock.invocationCallOrder[0]).toBeLessThan(
+        createMessage.mock.invocationCallOrder[0] ?? 0,
+      );
       expect(content(response)).toBe("Posting **deploy** to <#c-here>.");
       expect(response).toMatchObject({ data: { flags: EPHEMERAL } });
     });
 
-    it("does not save a channel the bot cannot post to", async () => {
+    it("does not keep a channel the bot cannot post to", async () => {
       const { deps, routes, createMessage } = setup();
       createMessage.mockRejectedValue(
         new DiscordApiError(403, 50001, "Missing Access"),
@@ -267,8 +271,23 @@ describe("handleInteraction", () => {
         notifyCommand("subscribe", { event: "deploy", channel: "c-other" }),
         deps,
       );
-      expect(routes.upsert).not.toHaveBeenCalled();
+      expect(routes.deleteMany).toHaveBeenCalledWith({
+        where: { channelId: "c-other", event: "deploy" },
+      });
       expect(content(response)).toContain("I can't post in <#c-other>");
+    });
+
+    it("keeps a route that already existed when the confirmation fails", async () => {
+      const { deps, routes, createMessage } = setup();
+      routes.findUnique.mockResolvedValue({ channelId: "c-other" });
+      createMessage.mockRejectedValue(
+        new DiscordApiError(403, 50001, "Missing Access"),
+      );
+      await handleInteraction(
+        notifyCommand("subscribe", { event: "deploy", channel: "c-other" }),
+        deps,
+      );
+      expect(routes.deleteMany).not.toHaveBeenCalled();
     });
 
     it("rejects an unknown event", async () => {

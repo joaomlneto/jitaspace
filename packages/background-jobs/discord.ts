@@ -4,10 +4,12 @@ import type {
   KillmailScrapeMessageOptions,
   NotificationEvent,
   Notify,
+  NotifyResult,
 } from "@jitaspace/discord";
 import {
   createDiscordRest,
   createNotifier,
+  deliveredNowhere,
   jobFailedMessage,
   killmailScrapeMessage,
 } from "@jitaspace/discord";
@@ -33,12 +35,15 @@ const getNotifier = (): Notify | null => {
   return notifier;
 };
 
-/** Posts to every channel routed to the event. Never throws. */
+/**
+ * Posts to every channel routed to the event. Never throws. `null` when no
+ * bot token is set.
+ */
 export async function notifyDiscord(
   event: NotificationEvent,
   message: DiscordMessage,
-): Promise<void> {
-  await getNotifier()?.(event, message);
+): Promise<NotifyResult | null> {
+  return (await getNotifier()?.(event, message)) ?? null;
 }
 
 /** Status card from the zKillboard scraper (`killmail-scrape`). */
@@ -56,20 +61,22 @@ export async function notifyJobFailed(
   options: JobFailedMessageOptions,
 ): Promise<void> {
   if (!getNotifier()) return;
+  const key = `discord:job-failed:${options.taskId}`;
+  let redis: Awaited<ReturnType<typeof getRedis>> | undefined;
   try {
-    const redis = await getRedis();
-    const claimed = await redis.set(
-      `discord:job-failed:${options.taskId}`,
-      new Date().toISOString(),
-      {
-        condition: "NX",
-        expiration: { type: "EX", value: JOB_FAILED_QUIET_SECONDS },
-      },
-    );
+    redis = await getRedis();
+    const claimed = await redis.set(key, new Date().toISOString(), {
+      condition: "NX",
+      expiration: { type: "EX", value: JOB_FAILED_QUIET_SECONDS },
+    });
     if (claimed !== "OK") return;
   } catch (error) {
     // Without Redis there is no throttle; post rather than stay silent.
     console.warn("Discord job-failed throttle unavailable", error);
   }
-  await notifyDiscord("job-failed", jobFailedMessage(options));
+  const result = await notifyDiscord("job-failed", jobFailedMessage(options));
+  if (result && deliveredNowhere(result)) {
+    // Nobody heard about it: let the task's next failure try again.
+    await redis?.del(key).catch(() => undefined);
+  }
 }

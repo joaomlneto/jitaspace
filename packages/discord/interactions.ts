@@ -191,22 +191,26 @@ async function handleNotify(
       if (!isNotificationEvent(event) || !channelId) {
         return privateReply("Pick an event and a channel.");
       }
-      // Post first: a channel the bot cannot write to is refused here, rather
-      // than saved and failing on every event.
+      const where = { channelId_event: { channelId, event } };
+      const existed = (await routes.findUnique({ where })) !== null;
+      await routes.upsert({
+        where,
+        create: { guildId, channelId, event, createdBy: userId },
+        update: {},
+      });
+      // Saved first, so the channel is only told once it is true. A channel
+      // the bot cannot write to is then refused, rather than kept and failing
+      // on every event.
       try {
         await deps.rest.createMessage(channelId, {
           content: `This channel will now receive **${event}** notifications.`,
         });
       } catch (error) {
+        if (!existed) await routes.deleteMany({ where: { channelId, event } });
         return privateReply(
           `I can't post in <#${channelId}>: ${error instanceof Error ? error.message : String(error)}. Check that I can see the channel and send messages there.`,
         );
       }
-      await routes.upsert({
-        where: { channelId_event: { channelId, event } },
-        create: { guildId, channelId, event, createdBy: userId },
-        update: {},
-      });
       return privateReply(`Posting **${event}** to <#${channelId}>.`);
     }
 

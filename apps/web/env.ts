@@ -52,9 +52,9 @@ const server = z.object({
   CRON_SECRET: z.string().min(16),
 
   /**
-   * The Discord bot (`@jitaspace/discord`), all optional. Without
-   * DISCORD_PUBLIC_KEY `/api/discord/interactions` answers 404; without
-   * DISCORD_BOT_TOKEN no notification is posted. DISCORD_ADMIN_USER_IDS is a
+   * The Discord bot (`@jitaspace/discord`), all optional. Without both
+   * DISCORD_PUBLIC_KEY and DISCORD_BOT_TOKEN, `/api/discord/interactions`
+   * answers 404; without DISCORD_BOT_TOKEN no notification is posted either. DISCORD_ADMIN_USER_IDS is a
    * comma-separated list of the Discord user ids allowed to run `/notify`;
    * unset, nobody is.
    */

@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 import type { RoutesDb } from "../notify";
 import type { DiscordRest } from "../rest";
-import { createNotifier } from "../notify";
+import { createNotifier, deliveredNowhere } from "../notify";
 import { DiscordApiError } from "../rest";
 
 const setup = (channelIds: string[]) => {
@@ -36,7 +36,12 @@ describe("createNotifier", () => {
       select: { channelId: true },
     });
     expect(createMessage).toHaveBeenCalledTimes(2);
-    expect(result).toEqual({ sent: 2, failed: 0, removed: 0 });
+    expect(result).toEqual({
+      sent: 2,
+      failed: 0,
+      removed: 0,
+      lookupFailed: false,
+    });
   });
 
   it("drops a route whose channel was deleted, and keeps going", async () => {
@@ -50,7 +55,12 @@ describe("createNotifier", () => {
         : Promise.resolve({ id: "m" }),
     );
     const result = await notify("job-failed", { content: "x" });
-    expect(result).toEqual({ sent: 1, failed: 1, removed: 1 });
+    expect(result).toEqual({
+      sent: 1,
+      failed: 1,
+      removed: 1,
+      lookupFailed: false,
+    });
     expect(deleteMany).toHaveBeenCalledWith({ where: { channelId: "gone" } });
     expect(onError).toHaveBeenCalledTimes(1);
   });
@@ -61,8 +71,31 @@ describe("createNotifier", () => {
       new DiscordApiError(500, undefined, "boom"),
     );
     const result = await notify("deploy", { content: "x" });
-    expect(result).toEqual({ sent: 0, failed: 1, removed: 0 });
+    expect(result).toEqual({
+      sent: 0,
+      failed: 1,
+      removed: 0,
+      lookupFailed: false,
+    });
     expect(deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps a route the bot has lost access to, which can be temporary", async () => {
+    const { notify, createMessage, deleteMany } = setup(["1"]);
+    createMessage.mockRejectedValue(
+      new DiscordApiError(403, 50001, "Missing Access"),
+    );
+    const result = await notify("deploy", { content: "x" });
+    expect(result).toMatchObject({ sent: 0, failed: 1, removed: 0 });
+    expect(deliveredNowhere(result)).toBe(true);
+    expect(deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("does not count an event nobody subscribed to as a failed delivery", async () => {
+    const { notify } = setup([]);
+    expect(deliveredNowhere(await notify("deploy", { content: "x" }))).toBe(
+      false,
+    );
   });
 
   it("never throws, even when the routes cannot be read", async () => {
@@ -72,6 +105,7 @@ describe("createNotifier", () => {
       sent: 0,
       failed: 0,
       removed: 0,
+      lookupFailed: true,
     });
     expect(onError).toHaveBeenCalled();
   });

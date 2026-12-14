@@ -23,7 +23,10 @@ jest.mock("../db", () => ({
 
 const mockSet =
   jest.fn<(key: string, value: string, options: unknown) => Promise<unknown>>();
-const mockGetRedis = jest.fn(() => Promise.resolve({ set: mockSet }));
+const mockDel = jest.fn<(key: string) => Promise<number>>();
+const mockGetRedis = jest.fn(() =>
+  Promise.resolve({ set: mockSet, del: mockDel }),
+);
 jest.mock("../kv", () => ({ getRedis: mockGetRedis }));
 
 const fetchMock = jest.fn<typeof fetch>();
@@ -46,6 +49,7 @@ beforeEach(() => {
   mockEnv.DISCORD_BOT_TOKEN = "token";
   mockFindMany.mockReset().mockResolvedValue([{ channelId: "c1" }]);
   mockSet.mockReset().mockResolvedValue("OK");
+  mockDel.mockReset().mockResolvedValue(1);
   mockGetRedis.mockClear();
   fetchMock.mockReset();
   fetchMock.mockImplementation(() =>
@@ -78,6 +82,23 @@ describe("notifyJobFailed", () => {
       { condition: "NX", expiration: { type: "EX", value: 3600 } },
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("lets the next failure try again when the post reached nobody", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ message: "boom" }, { status: 500 })),
+    );
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await load().notifyJobFailed(failure);
+    expect(mockDel).toHaveBeenCalledWith("discord:job-failed:esi-update-wars");
+    warn.mockRestore();
+  });
+
+  it("keeps the hour's quiet once the post went out", async () => {
+    await load().notifyJobFailed(failure);
+    expect(mockDel).not.toHaveBeenCalled();
   });
 
   it("still posts when Redis is unavailable", async () => {

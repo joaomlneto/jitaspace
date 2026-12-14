@@ -1,6 +1,7 @@
 import type { DeployCommit } from "@jitaspace/discord";
-import { deployMessage } from "@jitaspace/discord";
+import { deliveredNowhere, deployMessage } from "@jitaspace/discord";
 
+import type { redis as KvRedis } from "~/lib/kv";
 import { env } from "~/env";
 import {
   getDiscordBot,
@@ -16,10 +17,21 @@ const announcedKey = (commit: string) => `discord:deploy:announced:${commit}`;
 const LAST_ANNOUNCED_KEY = "discord:deploy:last";
 const ANNOUNCED_TTL_SECONDS = 90 * 24 * 60 * 60;
 
-/** Commits between two others, oldest first; empty when GitHub can't say. */
-async function listCommits(from: string, to: string): Promise<DeployCommit[]> {
+interface CompareResponse {
+  total_commits?: number;
+  commits?: { sha: string; commit: { message: string } }[];
+}
+
+const COMPARE_PAGE_SIZE = 100;
+
+async function fetchCompare(
+  from: string,
+  to: string,
+  page?: number,
+): Promise<CompareResponse | null> {
+  const query = page ? `?per_page=${COMPARE_PAGE_SIZE}&page=${page}` : "";
   const response = await fetch(
-    `https://api.github.com/repos/${REPO}/compare/${from}...${to}`,
+    `https://api.github.com/repos/${REPO}/compare/${from}...${to}${query}`,
     {
       headers: {
         Accept: "application/vnd.github+json",
@@ -28,14 +40,37 @@ async function listCommits(from: string, to: string): Promise<DeployCommit[]> {
       signal: AbortSignal.timeout(5000),
     },
   );
-  if (!response.ok) return [];
-  const { commits = [] } = (await response.json()) as {
-    commits?: { sha: string; commit: { message: string } }[];
+  return response.ok ? ((await response.json()) as CompareResponse) : null;
+}
+
+/**
+ * The newest commits between two commits, oldest first, and how many there
+ * are in all. GitHub lists them oldest first, at most 250 in one response, so
+ * a longer range takes the last page or two instead.
+ */
+async function listCommits(
+  from: string,
+  to: string,
+): Promise<{ commits: DeployCommit[]; total: number }> {
+  const first = await fetchCompare(from, to);
+  let commits = first?.commits ?? [];
+  const total = first?.total_commits ?? commits.length;
+  if (total > commits.length) {
+    const lastPage = Math.ceil(total / COMPARE_PAGE_SIZE);
+    const pages = await Promise.all(
+      (lastPage > 1 ? [lastPage - 1, lastPage] : [lastPage]).map((page) =>
+        fetchCompare(from, to, page),
+      ),
+    );
+    commits = pages.flatMap((page) => page?.commits ?? []);
+  }
+  return {
+    commits: commits.map(({ sha, commit }) => ({
+      sha,
+      title: commit.message.split("\n", 1)[0] ?? "",
+    })),
+    total,
   };
-  return commits.map(({ sha, commit }) => ({
-    sha,
-    title: commit.message.split("\n", 1)[0] ?? "",
-  }));
 }
 
 /**
@@ -55,28 +90,28 @@ export async function announceDeploy(): Promise<void> {
   ) {
     return;
   }
+  // Imported here: the module connects to Redis as it loads.
+  let redis: typeof KvRedis | undefined;
+  let claimed = false;
   try {
-    // Imported here: the module connects to Redis as it loads.
-    const { redis } = await import("~/lib/kv");
-    const claimed = await redis.set(
-      announcedKey(commit),
-      new Date().toISOString(),
-      {
+    ({ redis } = await import("~/lib/kv"));
+    claimed =
+      (await redis.set(announcedKey(commit), new Date().toISOString(), {
         condition: "NX",
         expiration: { type: "EX", value: ANNOUNCED_TTL_SECONDS },
-      },
-    );
-    if (claimed !== "OK") return;
+      })) === "OK";
+    if (!claimed) return;
 
     const previousCommit = (await redis.get(LAST_ANNOUNCED_KEY)) ?? undefined;
-    await redis.set(LAST_ANNOUNCED_KEY, commit);
-
-    const commits =
+    const { commits, total } =
       previousCommit && previousCommit !== commit
-        ? await listCommits(previousCommit, commit).catch(() => [])
-        : [];
+        ? await listCommits(previousCommit, commit).catch(() => ({
+            commits: [],
+            total: 0,
+          }))
+        : { commits: [], total: 0 };
 
-    await bot.notify(
+    const result = await bot.notify(
       "deploy",
       deployMessage({
         siteUrl,
@@ -84,9 +119,18 @@ export async function announceDeploy(): Promise<void> {
         commit,
         previousCommit,
         commits,
+        totalCommits: total,
       }),
     );
+    if (deliveredNowhere(result)) {
+      // Give the commit back, so the next server to start on it tries again,
+      // and keep the previous commit, so that try lists these changes too.
+      await redis.del(announcedKey(commit));
+      return;
+    }
+    await redis.set(LAST_ANNOUNCED_KEY, commit);
   } catch (error) {
     reportDiscordError(error);
+    if (claimed) await redis?.del(announcedKey(commit)).catch(() => undefined);
   }
 }

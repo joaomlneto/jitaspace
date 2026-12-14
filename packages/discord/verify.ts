@@ -16,11 +16,21 @@ export interface VerifyDiscordRequestOptions {
   timestamp: string | null;
   /** The raw request body, exactly as received. */
   body: string;
+  /** The current time, in milliseconds since the epoch. For tests. */
+  now?: number;
 }
 
 /**
+ * How far the signed timestamp may be from now. A captured request is valid
+ * forever as far as its signature goes, so this is what stops it being
+ * replayed later.
+ */
+export const MAX_TIMESTAMP_SKEW_SECONDS = 5 * 60;
+
+/**
  * Checks that an interaction request really comes from Discord: it signs the
- * timestamp followed by the raw body with the application's Ed25519 key.
+ * timestamp followed by the raw body with the application's Ed25519 key, and
+ * the timestamp must be recent.
  * Discord sends test requests with bad signatures when the endpoint URL is
  * saved, and refuses the URL unless they are rejected.
  */
@@ -29,8 +39,12 @@ export async function verifyDiscordRequest({
   signature,
   timestamp,
   body,
+  now = Date.now(),
 }: VerifyDiscordRequestOptions): Promise<boolean> {
-  if (!signature || !timestamp) return false;
+  if (!signature || !timestamp || !/^\d+$/.test(timestamp)) return false;
+  if (Math.abs(now / 1000 - Number(timestamp)) > MAX_TIMESTAMP_SKEW_SECONDS) {
+    return false;
+  }
   const key = hexToBytes(publicKey);
   const sig = hexToBytes(signature);
   if (!key || !sig) return false;

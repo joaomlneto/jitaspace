@@ -8,18 +8,31 @@ import { DiscordErrorCode } from "./types";
 
 export type RoutesDb = Pick<Db, "discordNotificationRoute">;
 
-/** Errors that mean the bot can never post to the channel again. */
+/**
+ * The channel no longer exists, so the bot can never post to it again.
+ * Missing Access is not on this list: a permission change or the bot being
+ * removed and re-added causes it too, and that is often temporary.
+ */
 const isGoneChannel = (error: unknown): boolean =>
   error instanceof DiscordApiError &&
-  (error.code === DiscordErrorCode.UnknownChannel ||
-    error.code === DiscordErrorCode.MissingAccess);
+  error.code === DiscordErrorCode.UnknownChannel;
 
 export interface NotifyResult {
   sent: number;
   failed: number;
-  /** Routes deleted because their channel is gone or closed to the bot. */
+  /** Routes deleted because their channel no longer exists. */
   removed: number;
+  /** The routes could not be read, so nothing was attempted. */
+  lookupFailed: boolean;
 }
+
+/**
+ * Whether a notification reached nobody because something failed (as opposed
+ * to no channel being routed to its event): such a notification is worth
+ * trying again.
+ */
+export const deliveredNowhere = (result: NotifyResult): boolean =>
+  result.sent === 0 && (result.failed > 0 || result.lookupFailed);
 
 export interface CreateNotifierOptions {
   rest: DiscordRest;
@@ -32,8 +45,8 @@ export interface CreateNotifierOptions {
  * Posts a message to every channel routed to an event.
  *
  * Never throws: a notification is a side effect, and a Discord outage must not
- * fail the deploy or job that sent it. A route whose channel was deleted, or
- * that the bot can no longer see, is removed, so it is not retried forever.
+ * fail the deploy or job that sent it. A route whose channel was deleted is
+ * removed, so it is not retried forever.
  */
 export function createNotifier({
   rest,
@@ -45,7 +58,12 @@ export function createNotifier({
     event: NotificationEvent,
     message: DiscordMessage,
   ): Promise<NotifyResult> {
-    const result: NotifyResult = { sent: 0, failed: 0, removed: 0 };
+    const result: NotifyResult = {
+      sent: 0,
+      failed: 0,
+      removed: 0,
+      lookupFailed: false,
+    };
     let routes: { channelId: string }[];
     try {
       routes = await db.discordNotificationRoute.findMany({
@@ -54,6 +72,7 @@ export function createNotifier({
       });
     } catch (error) {
       onError(error, "(route lookup)");
+      result.lookupFailed = true;
       return result;
     }
     await Promise.all(

@@ -34,8 +34,13 @@ export interface DeployMessageOptions {
   commit: string;
   /** The commit served before it, when known. */
   previousCommit?: string;
-  /** Commits between the two, oldest first, when they could be listed. */
+  /**
+   * The newest commits between the two, oldest first, when they could be
+   * listed. Need not be all of them: see `totalCommits`.
+   */
   commits?: DeployCommit[];
+  /** How many commits there are between the two; defaults to `commits`'s. */
+  totalCommits?: number;
 }
 
 const MAX_LISTED_COMMITS = 15;
@@ -46,6 +51,7 @@ export function deployMessage({
   commit,
   previousCommit,
   commits,
+  totalCommits = commits?.length ?? 0,
 }: DeployMessageOptions): DiscordMessage {
   const short = commit.slice(0, 7);
   const lines: string[] = [];
@@ -64,8 +70,8 @@ export function deployMessage({
         `[\`${sha.slice(0, 7)}\`](${repoUrl}/commit/${sha}) ${text}${prLink}`,
       );
     }
-    if (commits.length > listed.length) {
-      lines.push(`…and ${commits.length - listed.length} more`);
+    if (totalCommits > listed.length) {
+      lines.push(`…and ${totalCommits - listed.length} more`);
     }
   }
   const compare =
@@ -218,14 +224,33 @@ export interface TypeMessageOptions {
   };
 }
 
-/** Drops EVE's HTML-like markup and collapses whitespace. */
-const plainText = (markup: string): string =>
-  markup
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+const ENTITIES: Record<string, string> = {
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  amp: "&",
+};
+
+/** Drops EVE's HTML-like markup, decodes entities and collapses whitespace. */
+const plainText = (markup: string): string => {
+  let text = markup.replace(/<br\s*\/?>/gi, "\n");
+  // Until nothing changes: removing one tag can join the pieces of another.
+  for (let previous = ""; previous !== text; ) {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, "");
+  }
+  return text
+    .replace(/&(lt|gt|quot|apos|nbsp|amp|#\d+);/g, (entity, name: string) =>
+      name.startsWith("#")
+        ? String.fromCodePoint(Number(name.slice(1)))
+        : (ENTITIES[name] ?? entity),
+    )
     .replace(/\r\n?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+};
 
 export function typeMessage({
   siteUrl,

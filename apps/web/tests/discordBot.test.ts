@@ -39,10 +39,20 @@ const mockRedis = {
     },
   ),
   get: jest.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+  del: jest.fn((key: string) => Promise.resolve(store.delete(key) ? 1 : 0)),
 };
 jest.mock("~/lib/kv", () => ({ redis: mockRedis }));
 
 const fetchMock = jest.fn<typeof fetch>();
+
+const DELIVERED = { sent: 1, failed: 0, removed: 0, lookupFailed: false };
+const NOT_DELIVERED = { sent: 0, failed: 1, removed: 0, lookupFailed: false };
+
+const commitsIn = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, i) => ({
+    sha: (from + i).toString(16).padStart(40, "0"),
+    commit: { message: `commit ${from + i}` },
+  }));
 
 const loadAnnounce = () =>
   require("../lib/announceDeploy") as typeof AnnounceModule;
@@ -59,7 +69,8 @@ beforeEach(() => {
   store.clear();
   mockRedis.set.mockClear();
   mockRedis.get.mockClear();
-  mockNotify.mockReset().mockResolvedValue({ sent: 1, failed: 0, removed: 0 });
+  mockRedis.del.mockClear();
+  mockNotify.mockReset().mockResolvedValue(DELIVERED);
   mockBot = { rest: {}, notify: mockNotify };
   mockReport.mockReset();
   fetchMock.mockReset();
@@ -118,6 +129,56 @@ describe("announceDeploy", () => {
     expect(mockNotify).not.toHaveBeenCalled();
   });
 
+  it("tries again on the next start when the announcement reached nobody", async () => {
+    store.set("discord:deploy:last", PREVIOUS);
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ commits: commitsIn(0, 1) })),
+    );
+    const { announceDeploy } = loadAnnounce();
+    mockNotify.mockResolvedValueOnce(NOT_DELIVERED);
+    await announceDeploy();
+    expect(store.get("discord:deploy:last")).toBe(PREVIOUS);
+
+    await announceDeploy();
+    expect(mockNotify).toHaveBeenCalledTimes(2);
+    // The retry still lists the changes since the last announced commit.
+    expect(fetchMock.mock.calls[1]?.[0] as string).toContain(
+      `${PREVIOUS}...${COMMIT}`,
+    );
+    expect(store.get("discord:deploy:last")).toBe(COMMIT);
+  });
+
+  it("does not try again when no channel is subscribed", async () => {
+    mockNotify.mockResolvedValue({ ...DELIVERED, sent: 0 });
+    const { announceDeploy } = loadAnnounce();
+    await announceDeploy();
+    await announceDeploy();
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists the newest commits of a range longer than GitHub's first page", async () => {
+    store.set("discord:deploy:last", PREVIOUS);
+    fetchMock.mockImplementation((input) => {
+      const page = new URL(input as string).searchParams.get("page");
+      const commits =
+        page === null
+          ? commitsIn(0, 250)
+          : commitsIn(
+              (Number(page) - 1) * 100,
+              Math.min(Number(page) * 100, 320),
+            );
+      return Promise.resolve(Response.json({ total_commits: 320, commits }));
+    });
+    await loadAnnounce().announceDeploy();
+    const message = mockNotify.mock.calls[0]?.[1] as {
+      embeds: { description: string }[];
+    };
+    const description = message.embeds[0]?.description ?? "";
+    expect(description).toContain("commit 319");
+    expect(description).not.toContain("commit 249");
+    expect(description).toContain("…and 305 more");
+  });
+
   it("reports rather than throws when Redis fails", async () => {
     mockRedis.set.mockRejectedValueOnce(new Error("redis down"));
     await expect(loadAnnounce().announceDeploy()).resolves.toBeUndefined();
@@ -136,7 +197,7 @@ describe("POST /api/discord/interactions", () => {
     mockEnv.DISCORD_PUBLIC_KEY = toHex(
       await crypto.subtle.exportKey("raw", keys.publicKey),
     );
-    const timestamp = "1700000000";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = toHex(
       await crypto.subtle.sign(
         { name: "Ed25519" },
