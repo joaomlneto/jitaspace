@@ -77,7 +77,7 @@ jest.mock("@jitaspace/eve-icons", () => {
     "VotesIcon",
     "WalletIcon",
     "WarsIcon",
-    "SystemBellIcon",
+    "MiscNotificationsIcon",
   ];
   return Object.fromEntries(
     names.map((name) => {

@@ -1,14 +1,15 @@
 {
-  "name": "@jitaspace/chat",
-  "description": "JitaSpace Chat Client",
+  "name": "@jitaspace/discord",
+  "description": "JitaSpace Discord bot: slash commands and notifications",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "./index.tsx",
-  "types": "./index.tsx",
+  "main": "./index.ts",
+  "types": "./index.ts",
   "license": "MIT",
   "scripts": {
     "clean": "rm -rf .turbo node_modules",
+    "discord:register": "pnpm with-env tsx scripts/register-commands.ts",
     "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "lint:fix": "pnpm lint --fix",
     "test": "jest",
@@ -16,11 +17,7 @@
     "with-env": "dotenv -e ../../.env --"
   },
   "dependencies": {
-    "@chat-adapter/discord": "^4.29.0",
-    "@chat-adapter/state-redis": "^4.29.0",
-    "chat": "^4.29.0",
-    "dotenv": "^17.4.2",
-    "pg": "^8.21.0"
+    "@jitaspace/db": "workspace:*"
   },
   "devDependencies": {
     "@jest/globals": "^30.4.1",
@@ -31,10 +28,10 @@
     "@swc/jest": "^0.2.39",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.12.4",
-    "@types/pg": "^8.20.0",
     "eslint": "^9.39.4",
     "jest": "^30.4.2",
     "prettier": "^3.8.3",
+    "tsx": "^4.22.3",
     "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"

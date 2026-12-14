@@ -473,9 +473,10 @@ export const ICON_SETS: readonly IconSet[] = [
     component: "Misc",
     label: "Miscellaneous",
     description:
-      "Individual icons from elsewhere in the client: PLEX, the unknown-item placeholder, the CCP logo.",
+      "Individual icons from elsewhere in the client: PLEX, the unknown-item placeholder, the CCP logo, the Neocom's notifications button.",
     folder: "res:/ui/texture/",
     name: listed({
+      "classes/notifications/widgeticon.png": "notifications",
       "icons/7_64_15.png": "unknown",
       "icons/notifications/notificationicon_170.png": "ccp-games",
       "plex/plex_12_solid_white.png": "plex",

@@ -15,3 +15,4 @@ export * from "./trackSovereignty.ts";
 export * from "./updateWars.ts";
 export * from "./updateAlliances.ts";
 export * from "./trackSystemJumps";
+export * from "./trackSystemKills";
