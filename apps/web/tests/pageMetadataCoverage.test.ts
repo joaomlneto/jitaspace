@@ -23,14 +23,9 @@ import { describe, expect, it } from "@jest/globals";
 // These routes are auth-gated, private to the authenticated user, or internal
 // tools — they should not appear in search results.
 const EXCLUDED_PAGES = new Set([
-  "app/calendar/[eventId]/page.tsx", // personal calendar event — auth required
+  "app/calendar/[eventId]/page.tsx", // one personal event: inherits /calendar's metadata
   "app/debug/page.tsx", // internal developer tool
-  "app/mail/page.tsx", // personal mail — auth required
   "app/settings/page.tsx", // user settings — auth required
-  "app/ship-scanner/page.tsx", // user feature — auth required
-  "app/skills/page.tsx", // personal skill queue — auth required
-  "app/structure/[structureId]/page.tsx", // player structures may require auth
-  "app/travel/[[...waypoints]]/page.tsx", // personal travel planner — auth required
 ]);
 
 // ---------------------------------------------------------------------------

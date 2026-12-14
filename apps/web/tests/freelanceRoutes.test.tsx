@@ -54,10 +54,11 @@ describe("freelance routes", () => {
     expect(mine.metadata.alternates?.canonical).toBe("/freelance/mine");
   });
 
-  it("let crawlers index the board and jobs, but not the personal list", () => {
+  it("let crawlers index the board, the jobs and the personal list's landing page", () => {
     expect(isCrawlable("/freelance")).toBe(true);
     expect(isCrawlable(`/freelance/${JOB_ID}`)).toBe(true);
-    expect(isCrawlable("/freelance/mine")).toBe(false);
+    // Its heading and intro render without a session; the jobs need one.
+    expect(isCrawlable("/freelance/mine")).toBe(true);
   });
 
   it("gives a job a canonical URL of its own", async () => {
