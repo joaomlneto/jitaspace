@@ -218,11 +218,11 @@ const NotificationRow = memo(function NotificationRow({
                 key={characterId}
                 characterId={characterId}
                 size={16}
-                radius="xs"
+                radius="sm"
               />
             ))}
             {recipients.length > MAX_RECIPIENT_AVATARS && (
-              <Avatar size={16} radius="xs" fz={9}>
+              <Avatar size={16} radius="sm" fz={9}>
                 +{recipients.length - MAX_RECIPIENT_AVATARS}
               </Avatar>
             )}
