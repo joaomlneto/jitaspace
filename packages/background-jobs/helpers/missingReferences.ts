@@ -65,8 +65,8 @@ export function referencedIds(
 ) {
   const ids = new Map<string, Set<ReferenceId>>();
   for (const { column, target } of columns) {
-    let targetIds = ids.get(target);
-    if (!targetIds) ids.set(target, (targetIds = new Set()));
+    const targetIds = ids.get(target) ?? new Set<ReferenceId>();
+    ids.set(target, targetIds);
     for (const row of rows) {
       const id = (row as AnyRow)[column] as ReferenceId | null | undefined;
       if (id != null) targetIds.add(id);

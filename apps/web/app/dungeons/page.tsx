@@ -86,7 +86,7 @@ export default async function Page() {
     const entry = row(dungeon.dungeonId);
     entry.described = true;
     entry.name = dungeon.name;
-    if (dungeon.archetypeId !== null) entry.archetypeId = dungeon.archetypeId;
+    entry.archetypeId = dungeon.archetypeId;
     if (dungeon.factionId !== null) entry.factionId = dungeon.factionId;
     if (dungeon.description !== null || dungeon.gameplayDescription !== null) {
       entry.hasDescription = true;

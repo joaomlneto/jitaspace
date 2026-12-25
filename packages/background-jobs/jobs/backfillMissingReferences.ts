@@ -49,6 +49,18 @@ const findOrphanedIds = async (
   return rows.map((row) => row.id);
 };
 
+/** Creates the rows of `target` with these ids; returns the ids it could not. */
+async function fillOrphans(target: string, ids: ReferenceId[]) {
+  // A job fills its whole table, so its ids go in one call.
+  const batchSize = (await jobFilling(target)) ? ids.length : ESI_BATCH_SIZE;
+  const missing: ReferenceId[] = [];
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const batch = ids.slice(i, i + batchSize);
+    missing.push(...(await fillReferences(target, batch))); // NOSONAR: ESI is asked for one batch at a time
+  }
+  return missing;
+}
+
 /**
  * Creates every row that something in the database points at but that is not
  * there, so that `pnpm db:push` can add the foreign keys. The ingests do this
@@ -86,16 +98,7 @@ export const backfillMissingReferences = defineJob<
           target,
           count: orphaned.length,
         });
-        // A job fills its whole table, so its ids go in one call.
-        const batchSize =
-          (await jobFilling(target)) === undefined
-            ? ESI_BATCH_SIZE
-            : orphaned.length;
-        const missing: ReferenceId[] = [];
-        for (let i = 0; i < orphaned.length; i += batchSize) {
-          const batch = orphaned.slice(i, i + batchSize);
-          missing.push(...(await fillReferences(target, batch))); // NOSONAR: ESI is asked for one batch at a time
-        }
+        const missing = await fillOrphans(target, orphaned); // NOSONAR: each step fills rows the next one checks
         created[name] = orphaned.length - missing.length;
         if (missing.length > 0) unresolved[name] = missing;
       }

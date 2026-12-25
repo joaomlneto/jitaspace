@@ -29,7 +29,7 @@ export interface DungeonIndexRow {
   /** Whether dungeons.yaml describes it, rather than only referring to it. */
   described: boolean;
   name?: string;
-  archetypeId?: number;
+  archetypeId?: number | null;
   factionId?: number;
   hasDescription?: boolean;
   /** Number of ship-restriction type lists. */
@@ -187,7 +187,7 @@ export default function DungeonsPage({
         (dungeon): DungeonTableRow => ({
           ...dungeon,
           archetypeName:
-            dungeon.archetypeId === undefined
+            dungeon.archetypeId == null
               ? null
               : (index.archetypes[dungeon.archetypeId] ?? null),
           factionName:
