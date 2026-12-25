@@ -38,8 +38,8 @@ adapters build their platform functions/tasks from that single list, and
 
 ## Notes
 
-- `kv` (Redis/Bull queues) and `chat` (Discord) are **lazy** (`getKv`,
-  `getRedis`, `postUpdateCard`) so importing a job doesn't open a connection —
+- `kv` (Redis/Bull queues) and `discord` (notifications) are **lazy** (`getKv`,
+  `getRedis`, `notifyDiscord`) so importing a job doesn't open a connection —
   important for the Trigger.dev build, which imports every task module to index it.
 - `ctx.run` is a plain call on Trigger.dev (the whole task body re-runs on
   retry). All jobs here are idempotent.

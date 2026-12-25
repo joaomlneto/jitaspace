@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/datatable-mantine",
   "description": "mantine-datatable implementation of the JitaSpace DataTable contract",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./index.ts",

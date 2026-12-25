@@ -78,7 +78,7 @@ export interface JitaApp {
   };
 }
 
-export const characterApps: Record<string, JitaApp> = {
+const characterAppsDefinition = {
   mail: {
     name: "EveMail",
     description: "Access your correspondence whilst out of the game.",
@@ -319,9 +319,16 @@ export const characterApps: Record<string, JitaApp> = {
       ],
     },
   },
-};
+} satisfies Record<string, JitaApp>;
 
-export const corporationApps: Record<string, JitaApp> = {
+// Keyed by the entries above, so `characterApps.x` is checked, but valued as plain
+// `JitaApp`s, so code reading any entry sees every optional field.
+export const characterApps: Record<
+  keyof typeof characterAppsDefinition,
+  JitaApp
+> = characterAppsDefinition;
+
+const corporationAppsDefinition = {
   contacts: {
     name: "Contacts",
     description: "View and manage your corporation's contacts.",
@@ -401,7 +408,14 @@ export const corporationApps: Record<string, JitaApp> = {
       ],
     },
   },*/
-};
+} satisfies Record<string, JitaApp>;
+
+// Keyed by the entries above, so `corporationApps.x` is checked, but valued as plain
+// `JitaApp`s, so code reading any entry sees every optional field.
+export const corporationApps: Record<
+  keyof typeof corporationAppsDefinition,
+  JitaApp
+> = corporationAppsDefinition;
 
 export const allianceApps: Record<string, JitaApp> = {
   contacts: {

@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/eve-resources",
   "description": "Resolve, browse and fetch EVE Online client resource files from EVE's content CDNs — no game install required",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "type": "module",
   "sideEffects": false,
   "main": "./src/index.ts",

@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/eve-icons",
   "description": "EVE Online UI icons as React components",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",
