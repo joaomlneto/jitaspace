@@ -233,6 +233,9 @@ importers:
       '@jitaspace/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@jitaspace/auth-utils':
+        specifier: workspace:*
+        version: link:../../packages/auth-utils
       '@jitaspace/datatable':
         specifier: workspace:*
         version: link:../../packages/datatable

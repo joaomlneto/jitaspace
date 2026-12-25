@@ -1,0 +1,50 @@
+/*
+ * Secondary text, in place of Mantine's `dimmed`: that is gray.6 in the light
+ * scheme, short of WCAG AA's 4.5:1 on the table's striped rows and on cards.
+ */
+.secondary {
+  @mixin light {
+    color: var(--mantine-color-gray-7);
+  }
+
+  @mixin dark {
+    color: var(--mantine-color-dimmed);
+  }
+}
+
+/* Keep a badge whole: the column would otherwise shrink it to an ellipsis. */
+.whole {
+  min-width: max-content;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* A long message of the day scrolls instead of pushing the fleet off screen. */
+.motd {
+  max-height: 240px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+/* A ship class over its hulls, bracketed as one group. */
+.groupHeading {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  padding-bottom: 4px;
+}
+
+.tile {
+  border-radius: var(--mantine-radius-sm);
+  padding: 4px;
+
+  @mixin hover {
+    background-color: var(--mantine-color-default-hover);
+  }
+}
+
+/* Written by a person: keep their line breaks, and break a long link. */
+.message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
