@@ -2,4 +2,4 @@
 "@jitaspace/db": minor
 ---
 
-Added `MarketPrice`, the history of ESI's adjusted and average price per type as one row per stretch of unchanged prices, and `EsiSnapshot`, the readings of an ESI endpoint that such a history was built from.
+Added `MarketPrice`: ESI's adjusted and average price per type as a change log, a row from each reading that changed them, with `isDeleted` rows for types ESI stopped listing and a foreign key to `Type`.

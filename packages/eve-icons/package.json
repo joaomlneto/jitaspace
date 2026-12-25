@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/eve-icons",
   "description": "EVE Online UI icons as React components",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",
@@ -71,7 +71,7 @@
     "react-dom": "^19.2.6",
     "tsup": "^9.0.0",
     "tsx": "^4.22.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

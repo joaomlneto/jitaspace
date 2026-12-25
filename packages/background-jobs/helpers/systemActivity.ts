@@ -3,184 +3,214 @@
  * /universe/system_kills. Each response counts the hour ending at its
  * Last-Modified and lists only the systems with something to count.
  *
- * ESI is polled for new readings. EVE Ref's archive of the same endpoints
- * (https://data.everef.net/system-jumps/history/ and system-kills): a
- * .tar.xz per past year, then a directory of hourly files per day, supplies
- * the history and whatever a poll missed.
+ * ESI is polled for new readings. The history before the polls began comes
+ * once from EVE Ref's archive of the same endpoints
+ * (https://data.everef.net/system-jumps/history/ and system-kills): a .tar.xz
+ * per past year, then a directory of hourly files per day.
+ *
+ * Each row points at its SolarSystem. A system the database does not hold yet
+ * (ESI can list a new one before the SDE ingest adds it) is left out of the
+ * reading, and counted, rather than failing the whole of it.
  */
+import { Readable } from "node:stream";
+import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+import type * as z from "zod";
+import tar from "tar-stream";
+import * as xz from "xz-decompress";
+
 import type { Db } from "@jitaspace/db";
 
 import {
-  eachTarXzFile,
+  bunzip2,
   EVEREF_ARCHIVE_REQUESTS,
   fetchEveRef,
   fetchEveRefIndex,
-  parseJsonOrNull,
   PATIENT_EVEREF_REQUESTS,
   readBz2,
   snapshotTimeFromName,
 } from "./everef.ts";
 
+// The package is CommonJS with exports Node cannot name statically, so under
+// native ESM they arrive on `default` instead.
+const { XzReadableStream } = ("default" in xz ? xz.default : xz) as typeof xz;
+
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** Snapshots per transaction while reading a yearly tarball. */
+/** Readings per transaction while reading a yearly tarball. */
 const ARCHIVE_FLUSH_EVERY = 50;
 
-/** A day's directory gets no more files this long after the day ended. */
-const DAY_SETTLES_AFTER_MS = 2 * HOUR_MS;
-
-/** One reading: the systems it listed and, per column, their counts. */
-export interface SystemActivitySnapshot {
+/** A system's counts over the hour ending at `observedAt`. */
+export interface SystemActivityRow {
   observedAt: Date;
-  source: "esi" | "everef";
-  systemIds: number[];
-  /** One array per count column, each as long as `systemIds`. */
-  counts: number[][];
+  solarSystemId: number;
+}
+
+/** A stored reading, as much of it as tells it from another hour's. */
+export interface SystemActivityReading {
+  observedAt: Date;
+  /** Systems it listed. */
+  systems: number;
+  /** The sum of all its counts. */
+  total: number;
 }
 
 /** The transaction client `$transaction` hands its callback. */
 export type SystemActivityTx = Parameters<Parameters<Db["$transaction"]>[0]>[0];
 
 /** What sets one of the two endpoints apart. */
-export interface SystemActivityStore {
+export interface SystemActivityStore<Row extends SystemActivityRow> {
   /** EVE Ref's directory, and the prefix of its file names. */
   archive: string;
-  /** The count fields of a response entry, in the order `insert` expects. */
-  fields: string[];
-  /** The stored snapshots observed after `after`, up to `upTo`. */
-  snapshots(
-    db: Db,
-    after: Date,
-    upTo: Date,
-  ): Promise<Pick<SystemActivitySnapshot, "observedAt" | "source">[]>;
-  /** Stores a snapshot and its rows; a snapshot already stored is left alone. */
-  insert(tx: SystemActivityTx, snapshot: SystemActivitySnapshot): Promise<void>;
+  /**
+   * A response's rows, or null when it is not a response ESI sends: EVE Ref
+   * archived the occasional ESI error or proxy page instead.
+   */
+  read(response: unknown, observedAt: Date): Row[] | null;
+  /** The sum of a row's counts. */
+  total(row: Row): number;
+  /** Stores a reading's rows; a row already stored is left alone. */
+  insert(db: Db, rows: Row[]): Promise<{ count: number }>;
+  /** The stored readings observed after `after`, up to `upTo`. */
+  readings(db: Db, after: Date, upTo: Date): Promise<SystemActivityReading[]>;
 }
-
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 /**
- * A response as a snapshot, or null when it is not one: EVE Ref archived the
- * occasional ESI error or proxy page instead.
+ * The backfill's `insert`, inside its transaction: a reading's rows, a row
+ * already stored left alone. Raw SQL is several times faster than createMany
+ * over the archive's tens of thousands of readings.
  */
-export function parseSystemActivity(
-  store: SystemActivityStore,
-  response: unknown,
-  observedAt: Date,
-  source: SystemActivitySnapshot["source"],
-): SystemActivitySnapshot | null {
-  if (!Array.isArray(response)) return null;
-  const systemIds: number[] = [];
-  const counts: number[][] = store.fields.map(() => []);
-  for (const entry of response as Record<string, unknown>[]) {
-    const values = store.fields.map((field) => entry[field]);
-    if (!isCount(entry.system_id) || !values.every(isCount)) return null;
-    systemIds.push(entry.system_id);
-    values.forEach((value, column) => counts[column]?.push(value));
+export type SystemActivityBulkInsert<Row extends SystemActivityRow> = (
+  tx: SystemActivityTx,
+  rows: Row[],
+) => Promise<number>;
+
+/**
+ * `SystemActivityStore.read` for an endpoint: validates a response with the
+ * endpoint's generated schema, then makes a row of each entry.
+ */
+export const readSystemActivity =
+  <Entry, Row extends SystemActivityRow>(
+    schema: z.ZodType<Entry[]>,
+    row: (entry: Entry, observedAt: Date) => Row,
+  ) =>
+  (response: unknown, observedAt: Date): Row[] | null => {
+    const parsed = schema.safeParse(response);
+    return parsed.success
+      ? parsed.data.map((entry) => row(entry, observedAt))
+      : null;
+  };
+
+/**
+ * Every solar system id a row may point at: the whole table, the systems
+ * CCP has removed (soft-deleted) included.
+ */
+export const loadSolarSystemIds = async (db: Db): Promise<Set<number>> =>
+  new Set(
+    (await db.solarSystem.findMany({ select: { solarSystemId: true } })).map(
+      ({ solarSystemId }) => solarSystemId,
+    ),
+  );
+
+/**
+ * A reading's rows split into those of the systems in `known` and the ids of
+ * the rest. ESI lists a system once per reading, so an id is one row.
+ */
+export function keepKnownSystems<Row extends SystemActivityRow>(
+  rows: Row[],
+  known: ReadonlySet<number>,
+) {
+  const kept: Row[] = [];
+  const unknown: number[] = [];
+  for (const row of rows) {
+    if (known.has(row.solarSystemId)) kept.push(row);
+    else unknown.push(row.solarSystemId);
   }
-  return { observedAt, source, systemIds, counts };
+  return { kept, unknown };
 }
+
+const fingerprint = (systems: number, total: number) => `${systems}/${total}`;
+
+const parseJson = (json: Buffer): unknown => {
+  try {
+    return JSON.parse(json.toString("utf8"));
+  } catch {
+    return null;
+  }
+};
 
 /**
  * The readings held over a stretch of time, to tell which EVE Ref files add
- * nothing. A file is held if it was imported itself, or if we polled the
- * reading it holds: ESI caches these endpoints for an hour, so a response
- * EVE Ref fetched at T is the reading whose Last-Modified falls in the hour
- * up to T.
+ * nothing. ESI caches these endpoints for an hour, so a file EVE Ref fetched
+ * at T holds the reading whose Last-Modified falls in the hour up to T, and a
+ * poll, or another file fetched in the same hour, may have stored it already.
+ * Two hours' readings never list the same systems with the same totals.
  */
 class HeldReadings {
-  private readonly everef = new Set<number>();
-  private readonly esi: number[] = [];
+  private readonly times = new Set<number>();
+  private readonly byFingerprint = new Map<string, number[]>();
 
-  constructor(
-    snapshots: Pick<SystemActivitySnapshot, "observedAt" | "source">[],
-  ) {
-    for (const { observedAt, source } of snapshots) {
-      if (source === "esi") this.esi.push(+observedAt);
-      else this.everef.add(+observedAt);
+  constructor(readings: SystemActivityReading[]) {
+    for (const { observedAt, systems, total } of readings) {
+      this.add(observedAt, fingerprint(systems, total));
     }
   }
 
+  /** A reading is stored at exactly this time: a file imported before. */
   has(fetchedAt: Date) {
+    return this.times.has(+fetchedAt);
+  }
+
+  /** The same reading is stored from the hour up to `fetchedAt`. */
+  holds(fetchedAt: Date, print: string) {
     const at = +fetchedAt;
-    return (
-      this.everef.has(at) ||
-      this.esi.some((polled) => polled > at - HOUR_MS && polled <= at)
+    return (this.byFingerprint.get(print) ?? []).some(
+      (stored) => stored > at - HOUR_MS && stored <= at,
     );
   }
 
-  add(fetchedAt: Date) {
-    this.everef.add(+fetchedAt);
+  add(observedAt: Date, print: string) {
+    this.times.add(+observedAt);
+    const times = this.byFingerprint.get(print);
+    if (times) times.push(+observedAt);
+    else this.byFingerprint.set(print, [+observedAt]);
   }
-}
-
-const storeSnapshots = (
-  prisma: Db,
-  store: SystemActivityStore,
-  snapshots: SystemActivitySnapshot[],
-) =>
-  prisma.$transaction(
-    async (tx) => {
-      for (const snapshot of snapshots) {
-        await store.insert(tx, snapshot); // NOSONAR: one transaction, in order
-      }
-    },
-    { timeout: 300_000, maxWait: 60_000 },
-  );
-
-/**
- * Stores ESI's current reading, observed at its Last-Modified. False if it
- * was stored already: a second poll in the same cache window.
- */
-export async function recordEsiSystemActivity(
-  prisma: Db,
-  store: SystemActivityStore,
-  snapshot: SystemActivitySnapshot,
-) {
-  const { observedAt } = snapshot;
-  const stored = await store.snapshots(
-    prisma,
-    new Date(+observedAt - 1),
-    observedAt,
-  );
-  if (stored.length > 0) return false;
-  await storeSnapshots(prisma, store, [snapshot]);
-  return true;
 }
 
 interface ArchivePart {
   kind: "archive";
-  year: number;
+  /** The year, e.g. "2019": sorts before that year's days. */
+  key: string;
   url: string;
-  etag: string | null;
 }
 
 interface DayPart {
   kind: "day";
+  /** The day, e.g. "2026-12-10". */
+  key: string;
   /** UTC midnight. */
   day: Date;
-  /** Its index.json, which is also what records the day as imported. */
+  /** Its index.json. */
   url: string;
 }
 
-/** The archive's parts, newest first: day directories, then yearly tarballs. */
-async function listParts(store: SystemActivityStore) {
-  const history = `https://data.everef.net/${store.archive}/history`;
+type Part = ArchivePart | DayPart;
+
+/**
+ * The archive's parts, oldest first: the yearly tarballs, then the day
+ * directories. A part's `key` sorts the same way.
+ */
+async function listParts(archive: string): Promise<Part[]> {
   const root = await fetchEveRefIndex(
-    `${history}/index.json`,
+    `https://data.everef.net/${archive}/history/index.json`,
     PATIENT_EVEREF_REQUESTS,
   );
 
-  const archives: ArchivePart[] = (root.files ?? []).flatMap((file) => {
-    const year = Number(/-(\d{4})\.tar\.xz$/.exec(file.name)?.[1]);
-    return Number.isInteger(year)
-      ? [{ kind: "archive", year, url: file.url, etag: file.etag ?? null }]
-      : [];
+  const parts: Part[] = (root.files ?? []).flatMap((file) => {
+    const year = /-(\d{4})\.tar\.xz$/.exec(file.name)?.[1];
+    return year ? [{ kind: "archive" as const, key: year, url: file.url }] : [];
   });
 
-  const days: DayPart[] = [];
   for (const year of root.directories ?? []) {
     const index = await fetchEveRefIndex(
       year.index_url,
@@ -188,36 +218,45 @@ async function listParts(store: SystemActivityStore) {
     ); // NOSONAR: one request at a time
     for (const dir of index.directories ?? []) {
       const day = new Date(`${dir.name}T00:00:00Z`);
-      if (!Number.isNaN(+day))
-        days.push({ kind: "day", day, url: dir.index_url });
+      if (!Number.isNaN(+day)) {
+        parts.push({ kind: "day", key: dir.name, day, url: dir.index_url });
+      }
     }
   }
 
-  return {
-    history,
-    parts: [
-      ...days.sort((a, b) => +b.day - +a.day),
-      ...archives.sort((a, b) => b.year - a.year),
-    ],
-  };
+  return parts.sort((a, b) => (a.key < b.key ? -1 : +(a.key > b.key)));
 }
 
 export interface SystemActivityImportStats {
-  /** Snapshots stored. */
+  /** Readings stored. */
   imported: number;
-  /** Files holding an error instead of a response. */
+  /** Readings skipped because a poll or another file had stored them. */
+  alreadyHeld: number;
+  /** Files holding an error, or an empty list, instead of a reading. */
   archivedErrors: number;
+  /** Rows left out because the database holds no such solar system. */
+  skippedRows: number;
+  /** The solar system ids of those rows. */
+  unknownSystemIds: number[];
+  /**
+   * The last part stored in full, oldest first: a year ("2019") or a day
+   * ("2026-12-10"). The next run carries on after it.
+   */
+  after: string | undefined;
   /** Parts not finished when the budget ran out. */
   remaining: number;
 }
 
 /** Imports from EVE Ref until `deadline`; see importEveRefSystemActivity. */
-class Import {
-  readonly stats = { imported: 0, archivedErrors: 0 };
+class Import<Row extends SystemActivityRow> {
+  readonly stats = { imported: 0, alreadyHeld: 0, archivedErrors: 0 };
+  readonly unknown = { rows: 0, ids: new Set<number>() };
 
   constructor(
     private readonly prisma: Db,
-    private readonly store: SystemActivityStore,
+    private readonly store: SystemActivityStore<Row>,
+    private readonly bulkInsert: SystemActivityBulkInsert<Row>,
+    private readonly known: ReadonlySet<number>,
     private readonly deadline: number,
   ) {}
 
@@ -227,7 +266,7 @@ class Import {
 
   private async heldBetween(from: number, to: number) {
     return new HeldReadings(
-      await this.store.snapshots(
+      await this.store.readings(
         this.prisma,
         new Date(from - HOUR_MS),
         new Date(to),
@@ -235,13 +274,39 @@ class Import {
     );
   }
 
-  private markImported(part: ArchivePart | DayPart) {
-    const etag = part.kind === "archive" ? part.etag : null;
-    return this.prisma.eveRefArchiveImport.upsert({
-      where: { url: part.url },
-      create: { url: part.url, etag },
-      update: { etag, importedAt: new Date() },
-    });
+  /** A file's rows to store, or null if it adds nothing. */
+  private take(held: HeldReadings, json: Buffer, fetchedAt: Date) {
+    const rows = this.store.read(parseJson(json), fetchedAt);
+    if (rows === null || rows.length === 0) {
+      this.stats.archivedErrors++;
+      return null;
+    }
+    // Before the fingerprint: a poll stores only the known systems, too.
+    const { kept, unknown } = keepKnownSystems(rows, this.known);
+    this.unknown.rows += unknown.length;
+    for (const id of unknown) this.unknown.ids.add(id);
+    if (kept.length === 0) return null;
+    const total = kept.reduce((sum, row) => sum + this.store.total(row), 0);
+    const print = fingerprint(kept.length, total);
+    if (held.holds(fetchedAt, print)) {
+      this.stats.alreadyHeld++;
+      return null;
+    }
+    held.add(fetchedAt, print);
+    return kept;
+  }
+
+  private async storeReadings(readings: Row[][]) {
+    if (readings.length === 0) return;
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const rows of readings) {
+          await this.bulkInsert(tx, rows); // NOSONAR: one transaction, in order
+        }
+      },
+      { timeout: 300_000, maxWait: 60_000 },
+    );
+    this.stats.imported += readings.length;
   }
 
   /** A day's hourly files; true if it got through all of them. */
@@ -265,98 +330,103 @@ class Import {
         PATIENT_EVEREF_REQUESTS,
         readBz2,
       ); // NOSONAR: one request at a time
-      const snapshot = parseSystemActivity(
-        this.store,
-        parseJsonOrNull(json),
-        file.fetchedAt,
-        "everef",
-      );
-      if (snapshot) {
-        await storeSnapshots(this.prisma, this.store, [snapshot]); // NOSONAR: in order
-        held.add(file.fetchedAt);
-        this.stats.imported++;
-      } else {
-        this.stats.archivedErrors++;
-      }
-    }
-
-    if (Date.now() >= +part.day + DAY_MS + DAY_SETTLES_AFTER_MS) {
-      await this.markImported(part);
+      const rows = this.take(held, json, file.fetchedAt);
+      if (rows) await this.storeReadings([rows]); // NOSONAR: in order
     }
     return true;
   }
 
   /**
    * A yearly tarball; true if it got through all of it. A run that stops
-   * part-way keeps what it stored, and the next one skips those snapshots.
+   * part-way keeps what it stored, and the next one skips those readings.
    */
   async archive(part: ArchivePart) {
-    const from = Date.UTC(part.year, 0, 1);
-    const held = await this.heldBetween(from, Date.UTC(part.year + 1, 0, 1));
+    const year = Number(part.key);
+    const held = await this.heldBetween(
+      Date.UTC(year, 0, 1),
+      Date.UTC(year + 1, 0, 1),
+    );
     const progress = { complete: true };
 
     await fetchEveRef(part.url, EVEREF_ARCHIVE_REQUESTS, async (response) => {
-      let batch: SystemActivitySnapshot[] = [];
+      if (response.body === null) throw new Error("EVE Ref: empty body");
+      const source = Readable.fromWeb(
+        new XzReadableStream(
+          response.body,
+        ) as unknown as NodeWebReadableStream<Uint8Array>,
+      );
+      const extract = tar.extract();
+      let batch: Row[][] = [];
       const flush = async () => {
-        if (batch.length === 0) return;
-        await storeSnapshots(this.prisma, this.store, batch);
-        this.stats.imported += batch.length;
+        await this.storeReadings(batch);
         batch = [];
       };
 
-      await eachTarXzFile(response, (name) => {
-        const fetchedAt = snapshotTimeFromName(name);
-        if (fetchedAt === null || held.has(fetchedAt)) return null;
-        if (this.outOfTime) progress.complete = false;
-        if (!progress.complete) return null;
-        return async (content) => {
-          const snapshot = parseSystemActivity(
-            this.store,
-            parseJsonOrNull(content),
-            fetchedAt,
-            "everef",
-          );
-          if (!snapshot) {
-            this.stats.archivedErrors++;
+      const read = async (name: string, content: Buffer, fetchedAt: Date) => {
+        const json = name.endsWith(".bz2")
+          ? await bunzip2(Readable.from([content]))
+          : content;
+        const rows = this.take(held, json, fetchedAt);
+        if (!rows) return;
+        batch.push(rows);
+        if (batch.length >= ARCHIVE_FLUSH_EVERY) await flush();
+      };
+
+      await new Promise<void>((resolve, reject) => {
+        source.on("error", reject);
+        extract.on("error", reject);
+        extract.on("entry", (header, stream, next) => {
+          const fetchedAt = snapshotTimeFromName(header.name);
+          const skip =
+            header.type !== "file" || fetchedAt === null || held.has(fetchedAt);
+          if (!skip && this.outOfTime) progress.complete = false;
+          if (skip || !progress.complete) {
+            stream.on("end", () => next());
+            stream.resume();
             return;
           }
-          batch.push(snapshot);
-          held.add(fetchedAt);
-          if (batch.length >= ARCHIVE_FLUSH_EVERY) await flush();
-        };
+          const chunks: Buffer[] = [];
+          stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+          stream.on("error", reject);
+          stream.on("end", () => {
+            read(header.name, Buffer.concat(chunks), fetchedAt).then(
+              () => next(),
+              reject,
+            );
+          });
+        });
+        extract.on("finish", resolve);
+        source.pipe(extract);
       });
       await flush();
     });
 
-    if (progress.complete) await this.markImported(part);
     return progress.complete;
   }
 }
 
 /**
- * Imports the parts of EVE Ref's archive not imported yet, newest first,
- * until `deadline`: on the first runs that is the whole history, afterwards
- * only the readings a poll missed. A reading already held is not fetched
- * again, so once the history is in, a run costs a few index requests.
+ * Imports EVE Ref's archive, oldest part first, from the part after `after`
+ * (from the start when it is undefined) until `deadline`. The stats' `after`
+ * is where the next run carries on.
+ *
+ * A run that repeats a part, as a retry does, stores nothing twice: a reading
+ * already held is skipped, and rows are inserted with ON CONFLICT DO NOTHING.
+ * Readings are stored with `bulkInsert`.
  */
-export async function importEveRefSystemActivity(
+export async function importEveRefSystemActivity<Row extends SystemActivityRow>(
   prisma: Db,
-  store: SystemActivityStore,
+  store: SystemActivityStore<Row>,
+  bulkInsert: SystemActivityBulkInsert<Row>,
   deadline: number,
+  after?: string,
 ): Promise<SystemActivityImportStats> {
-  const { history, parts } = await listParts(store);
-  const imports = await prisma.eveRefArchiveImport.findMany({
-    where: { url: { startsWith: `${history}/` } },
-    select: { url: true, etag: true },
-  });
-  const imported = new Map(imports.map(({ url, etag }) => [url, etag]));
-  const pending = parts.filter((part) =>
-    part.kind === "archive"
-      ? imported.get(part.url) !== part.etag
-      : !imported.has(part.url),
-  );
+  const parts = await listParts(store.archive);
+  const pending = after ? parts.filter((part) => part.key > after) : parts;
+  const known = await loadSolarSystemIds(prisma);
 
-  const run = new Import(prisma, store, deadline);
+  const run = new Import(prisma, store, bulkInsert, known, deadline);
+  let done = after;
   let finished = 0;
   for (const part of pending) {
     if (Date.now() > deadline) break;
@@ -366,7 +436,14 @@ export async function importEveRefSystemActivity(
         ? await run.archive(part) // NOSONAR
         : await run.day(part); // NOSONAR
     if (!complete) break;
+    done = part.key;
     finished++;
   }
-  return { ...run.stats, remaining: pending.length - finished };
+  return {
+    ...run.stats,
+    skippedRows: run.unknown.rows,
+    unknownSystemIds: [...run.unknown.ids].sort((a, b) => a - b),
+    after: done,
+    remaining: pending.length - finished,
+  };
 }

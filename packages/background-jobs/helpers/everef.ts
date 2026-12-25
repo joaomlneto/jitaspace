@@ -132,15 +132,65 @@ export const bunzip2 = (source: Readable) =>
     source.pipe(decompress);
   });
 
+/** Reads a bzip2'd response body. */
+export const readBz2 = (response: Response) => bunzip2(toNodeStream(response));
+
+/** "2017-12-27T02:00:02" or "2026-10-09_00-40-05" in a file name, as UTC. */
+export const snapshotTimeFromName = (name: string): Date | null => {
+  const match = /(\d{4}-\d\d-\d\d)[T_](\d\d)[:-](\d\d)[:-](\d\d)/.exec(name);
+  if (!match) return null;
+  const [, day, h, m, s] = match;
+  return new Date(`${day}T${h}:${m}:${s}Z`);
+};
+
+/**
+ * A part of one of EVE Ref's archives of an ESI endpoint
+ * (https://data.everef.net/<archive>/history/): a .tar.xz per past year, then
+ * a directory per day. Its `key`, a year ("2025") or a day ("2026-12-10"),
+ * sorts the parts oldest first.
+ */
+export interface EveRefHistoryPart {
+  kind: "year" | "day";
+  key: string;
+  /** The tarball, or the day's index.json. */
+  url: string;
+}
+
+/** Every part of an EVE Ref history archive, oldest first. */
+export async function listEveRefHistory(
+  archive: string,
+): Promise<EveRefHistoryPart[]> {
+  const root = await fetchEveRefIndex(
+    `https://data.everef.net/${archive}/history/index.json`,
+    PATIENT_EVEREF_REQUESTS,
+  );
+  const parts: EveRefHistoryPart[] = (root.files ?? []).flatMap((file) => {
+    const year = /-(\d{4})\.tar\.xz$/.exec(file.name)?.[1];
+    return year ? [{ kind: "year" as const, key: year, url: file.url }] : [];
+  });
+  for (const year of root.directories ?? []) {
+    const index = await fetchEveRefIndex(
+      year.index_url,
+      PATIENT_EVEREF_REQUESTS,
+    ); // NOSONAR: one request at a time
+    for (const dir of index.directories ?? []) {
+      if (/^\d{4}-\d\d-\d\d$/.test(dir.name)) {
+        parts.push({ kind: "day", key: dir.name, url: dir.index_url });
+      }
+    }
+  }
+  return parts.sort((a, b) => (a.key < b.key ? -1 : +(a.key > b.key)));
+}
+
 // The package is CommonJS with exports Node cannot name statically, so under
 // native ESM they arrive on `default` instead.
 const { XzReadableStream } = ("default" in xz ? xz.default : xz) as typeof xz;
 
 /**
- * Streams a .tar.xz response body, one file at a time, in the tarball's own
- * order. `select` is asked about each file by name and returns what to do
- * with its content, or null to skip it; a file whose name ends in .bz2 is
- * decompressed first. The next file waits for the handler to settle.
+ * Streams a .tar.xz response body one file at a time, in the tarball's order.
+ * `select` is asked about each file by name and returns what to do with its
+ * content, or null to skip it; a file whose name ends in .bz2 is decompressed
+ * first. The next file waits for the handler to settle.
  */
 export function eachTarXzFile(
   response: Response,
@@ -181,22 +231,11 @@ export function eachTarXzFile(
   });
 }
 
-/** Parses JSON, or null for anything else: an archived proxy error page. */
+/** Parses JSON, or null for anything else: an archived error page. */
 export const parseJsonOrNull = (json: Buffer): unknown => {
   try {
     return JSON.parse(json.toString("utf8"));
   } catch {
     return null;
   }
-};
-
-/** Reads a bzip2'd response body. */
-export const readBz2 = (response: Response) => bunzip2(toNodeStream(response));
-
-/** "2017-12-27T02:00:02" or "2026-10-09_00-40-05" in a file name, as UTC. */
-export const snapshotTimeFromName = (name: string): Date | null => {
-  const match = /(\d{4}-\d\d-\d\d)[T_](\d\d)[:-](\d\d)[:-](\d\d)/.exec(name);
-  if (!match) return null;
-  const [, day, h, m, s] = match;
-  return new Date(`${day}T${h}:${m}:${s}Z`);
 };

@@ -1,44 +1,74 @@
 import { getMarketsPrices } from "@jitaspace/esi-client";
 
-import type { ChangeLogStore } from "../../../helpers/changeLog.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
-import { trackChangeLog } from "../../../helpers/changeLog.ts";
-
-/** A hung ESI request fails fast, so a retry runs well before the next poll. */
-const ESI_TIMEOUT_MS = 30_000;
-
-export const MARKET_PRICES: ChangeLogStore = {
-  endpoint: "/markets/prices",
-  archive: "markets-prices",
-  table: "MarketPrice",
-  keys: [{ name: "typeId", type: "int", from: "type_id" }],
-  values: [
-    { name: "adjustedPrice", type: "float8", from: "adjusted_price" },
-    { name: "averagePrice", type: "float8", from: "average_price" },
-  ],
-};
+import { applyReading } from "../../../helpers/changeLog.ts";
+import {
+  createMissingTypes,
+  loadLatestMarketPrices,
+  marketPriceRows,
+  readMarketPrices,
+  samePrices,
+} from "../../../helpers/marketPrices.ts";
+import { observedAtFromLastModified } from "../../../helpers/planInsurancePriceUpdates.ts";
+import { ESI_TIMEOUT_MS } from "../../../helpers/trackSystemActivity.ts";
 
 export const trackMarketPrices = defineJob<Record<string, never>>({
   id: "esi-track-market-prices",
   name: "Track market prices from ESI",
   // ESI caches GET /markets/prices for an hour; the prices themselves change
-  // about once a day.
+  // every few days.
   trigger: { type: "cron", cron: "TZ=UTC 35 * * * *" },
   singleton: true,
-  maxDurationSeconds: 3600,
-  // A year of EVE Ref's archive is held in memory while it is put in order.
-  machine: "medium-1x",
+  maxDurationSeconds: 300,
   description:
-    "Record each change to ESI's adjusted and average price per type, with the history from EVE Ref's archive",
-  handler: (ctx) =>
-    trackChangeLog(
-      prisma,
-      MARKET_PRICES,
-      () =>
-        getMarketsPrices(undefined, {
-          signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
-        }),
-      ctx.logger,
-    ),
+    "Record each change to ESI's adjusted and average price per type, and each type it stops listing",
+  handler: async (ctx) => {
+    const response = await getMarketsPrices(undefined, {
+      signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
+    });
+    // Taken after the response: a poll that itself refreshes ESI's cache gets
+    // a Last-Modified later than any time taken before the request.
+    const observedAt = observedAtFromLastModified(
+      response.headers["last-modified"],
+      new Date(),
+    );
+    const reading = readMarketPrices(response.data);
+    if (reading === null) throw new Error("ESI returned no market prices");
+
+    const { latest, newest } = await loadLatestMarketPrices(prisma);
+    if (newest !== null && observedAt <= newest) {
+      // A stale copy from ESI's cache, or a reading already stored.
+      const stats = {
+        observedAt: observedAt.toISOString(),
+        newest: newest.toISOString(),
+        stored: 0,
+      };
+      ctx.logger.info("Market prices: no newer reading", stats);
+      return { stats };
+    }
+
+    const placeholderTypes = await createMissingTypes(prisma, latest, reading);
+    const rows = marketPriceRows(
+      applyReading(latest, reading, samePrices),
+      observedAt,
+    );
+    const { count } = await prisma.marketPrice.createMany({
+      data: rows,
+      skipDuplicates: true,
+    });
+
+    const stats = {
+      observedAt: observedAt.toISOString(),
+      types: reading.size,
+      stored: count,
+      delisted: rows.filter((row) => row.isDeleted).length,
+      placeholderTypes,
+    };
+    if (placeholderTypes > 0) {
+      ctx.logger.warn("Market prices: created placeholder types", stats);
+    }
+    ctx.logger.info("Market prices run done", stats);
+    return { stats };
+  },
 });

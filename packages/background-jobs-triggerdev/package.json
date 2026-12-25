@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/background-jobs-triggerdev",
   "description": "Trigger.dev adapter that runs @jitaspace/background-jobs on Trigger.dev",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "./src/trigger/index.ts",
@@ -31,7 +31,7 @@
     "eslint": "^9.39.4",
     "prettier": "^3.8.3",
     "trigger.dev": "^4.8.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

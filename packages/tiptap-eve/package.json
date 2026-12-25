@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/tiptap-eve",
   "description": "TipTap editor for EVE Online",
-  "version": "0.1.6",
+  "version": "0.2.3",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",
@@ -75,7 +75,7 @@
     "prettier": "^3.8.3",
     "react": "^19.2.6",
     "tsup": "^9.0.0",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

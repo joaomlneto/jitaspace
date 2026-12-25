@@ -2,9 +2,9 @@ import type { GetKillmailsKillmailIdKillmailHash200 } from "@jitaspace/esi-clien
 
 import type { JobContext } from "../../../core";
 import type { Prisma } from "../../../db";
-import { postUpdateCard } from "../../../chat";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
+import { postUpdateCard } from "../../../discord";
 import { createCorpAndItsRefRecords } from "../../../helpers/createCorpAndItsRefs.ts";
 import { getRedis } from "../../../kv";
 
