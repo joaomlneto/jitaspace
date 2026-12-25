@@ -16,8 +16,9 @@ const mockGetAttribute =
     (id: number) => Promise<{ data: { attribute_id: number; name: string } }>
   >();
 
-jest.mock("../src/sde/client", () => ({
+jest.mock("@jitaspace/sde-client", () => ({
   __esModule: true,
+  ...jest.requireActual<object>("@jitaspace/sde-client"),
   fetchSdeRecord: (_table: string, id: number) => mockGetType(id),
 }));
 jest.mock("../src/hooks/useEsiAcceptLanguage", () => ({

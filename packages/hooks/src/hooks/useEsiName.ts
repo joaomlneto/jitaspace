@@ -17,9 +17,8 @@ import {
   isStationId,
   stargateRanges,
 } from "@jitaspace/esi-metadata";
+import { fetchSdeRecord, stargateName } from "@jitaspace/sde-client";
 
-import { stargateName } from "../sde/celestialNames";
-import { fetchSdeRecord } from "../sde/client";
 import { UNIVERSE_NAMES_MAX_ID } from "./universeNamesLimits";
 import { useEsiAcceptLanguage } from "./useEsiAcceptLanguage";
 

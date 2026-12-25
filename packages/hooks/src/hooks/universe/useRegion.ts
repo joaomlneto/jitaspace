@@ -1,16 +1,18 @@
 "use client";
 
-import type { Localized, SdeHookOptions, SdeRegion } from "../../sde";
-import { useSdeRecord, useSdeTable } from "../../sde";
+import type { LocalizedRecord, MapRegionsRecord } from "@jitaspace/sde-client";
 
-export type Region = Localized<SdeRegion>;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord, useSdeTable } from "../useSde";
+
+export type Region = LocalizedRecord<MapRegionsRecord>;
 
 export const useRegion = (
   regionId: number | undefined,
   options?: SdeHookOptions,
 ) => useSdeRecord("mapRegions", regionId, options);
 
-const regionIdsOf = (regions: SdeRegion[]) =>
+const regionIdsOf = (regions: MapRegionsRecord[]) =>
   regions.map((region) => region.regionID);
 
 /**

@@ -1,13 +1,15 @@
 "use client";
 
-import type { Localized, SdeHookOptions, SdeNpcStation } from "../../sde";
-import { useSdeRecord } from "../../sde";
+import type { LocalizedRecord, NpcStationsRecord } from "@jitaspace/sde-client";
+
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
 
 /**
  * An NPC station from the SDE. It has no name there: resolve that with
  * `useEsiName`, which ESI still serves. Player structures are `useStructure`.
  */
-export type Station = Localized<SdeNpcStation>;
+export type Station = LocalizedRecord<NpcStationsRecord>;
 
 export const useStation = (
   stationId: number | undefined,

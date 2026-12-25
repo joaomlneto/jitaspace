@@ -1,15 +1,18 @@
 "use client";
 
-import type { Localized, SdeHookOptions, SdeStar } from "../../sde";
+import type { LocalizedRecord, MapStarsRecord } from "@jitaspace/sde-client";
+import { starName } from "@jitaspace/sde-client";
+
+import type { SdeHookOptions } from "../useSde";
 import type { NamedCelestial } from "./celestial";
-import { starName } from "../../sde";
 import { useNamedCelestial } from "./celestial";
 
 /** A star, with its physical data under `statistics`. */
 export type Star = NamedCelestial<"mapStars">;
 
-const systemIdOf = (star: Localized<SdeStar>) => star.solarSystemID;
-const nameOf = (_star: Localized<SdeStar>, systemName: string) =>
+const systemIdOf = (star: LocalizedRecord<MapStarsRecord>) =>
+  star.solarSystemID;
+const nameOf = (_star: LocalizedRecord<MapStarsRecord>, systemName: string) =>
   starName(systemName);
 
 /** A star from the SDE, with the name EVE shows for it ("Jita - Star"). */

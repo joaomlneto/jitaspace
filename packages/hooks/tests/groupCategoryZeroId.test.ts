@@ -11,8 +11,9 @@ import type * as UseTypeModule from "../src/hooks/universe/useType";
 const mockFetchSdeRecord = jest.fn((table: string, key: number) =>
   Promise.resolve({ table, key, name: { en: `${table} ${key}` } }),
 );
-jest.mock("../src/sde/client", () => ({
+jest.mock("@jitaspace/sde-client", () => ({
   __esModule: true,
+  ...jest.requireActual<object>("@jitaspace/sde-client"),
   fetchSdeRecord: (table: string, key: number) =>
     mockFetchSdeRecord(table, key),
 }));

@@ -1,15 +1,16 @@
 "use client";
 
 import type {
-  Localized,
-  SdeHookOptions,
-  SdeType,
-  SdeTypeDogma,
-} from "../../sde";
-import { useSdeRecord } from "../../sde";
+  LocalizedRecord,
+  TypeDogmaRecord,
+  TypesRecord,
+} from "@jitaspace/sde-client";
 
-export type Type = Localized<SdeType>;
-export type TypeDogma = SdeTypeDogma;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
+
+export type Type = LocalizedRecord<TypesRecord>;
+export type TypeDogma = TypeDogmaRecord;
 
 /** An item type from the SDE. Pass `undefined` while the id is unknown. */
 export const useType = (typeId: number | undefined, options?: SdeHookOptions) =>

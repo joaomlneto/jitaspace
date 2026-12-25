@@ -1,6 +1,6 @@
 "use client";
 
-import { useSdeRecords } from "../../sde";
+import { useSdeRecords } from "../useSde";
 
 /** Several types at once, keyed by type id. See `useSdeRecords`. */
 export const useTypes = (typeIds: readonly number[]) =>

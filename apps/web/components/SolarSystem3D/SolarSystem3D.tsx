@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { Center, Loader, Text } from "@mantine/core";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
-import type { SdePosition } from "@jitaspace/hooks";
+import type { Position } from "@jitaspace/sde-client";
 import type {
   BodyInput,
   HoverKind,
@@ -64,7 +64,7 @@ const NO_STAR_ID = 0;
 const retryOnce = (failureCount: number, error: unknown) =>
   failureCount < 1 && shouldRetryQuery(failureCount, error);
 
-function toVec(position: SdePosition): Vec3 {
+function toVec(position: Position): Vec3 {
   return [position.x, position.y, position.z];
 }
 

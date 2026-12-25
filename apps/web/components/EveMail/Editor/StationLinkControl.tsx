@@ -9,7 +9,8 @@ import { getUniverseStructuresStructureId } from "@jitaspace/esi-client";
 import { isStationId } from "@jitaspace/esi-metadata";
 import { EsiSearchSelect } from "@jitaspace/eve-components";
 import { StationIcon } from "@jitaspace/eve-icons";
-import { fetchSdeRecord, useAccessToken } from "@jitaspace/hooks";
+import { useAccessToken } from "@jitaspace/hooks";
+import { fetchSdeRecord } from "@jitaspace/sde-client";
 
 import type { RichTextEditorControlBaseProps } from "~/components/EveMail/Editor/ControlBase";
 import { StationAvatar, StructureAvatar } from "~/components/Avatar";

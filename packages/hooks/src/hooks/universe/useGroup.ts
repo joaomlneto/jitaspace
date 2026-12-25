@@ -1,9 +1,11 @@
 "use client";
 
-import type { Localized, SdeGroup, SdeHookOptions } from "../../sde";
-import { useSdeRecord } from "../../sde";
+import type { GroupsRecord, LocalizedRecord } from "@jitaspace/sde-client";
 
-export type Group = Localized<SdeGroup>;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
+
+export type Group = LocalizedRecord<GroupsRecord>;
 
 /**
  * An item group from the SDE.

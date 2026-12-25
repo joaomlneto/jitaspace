@@ -39,8 +39,9 @@ jest.mock("@jitaspace/esi-metadata", () => ({
 }));
 
 // Stargates come from the SDE.
-jest.mock("../src/sde/client", () => ({
+jest.mock("@jitaspace/sde-client", () => ({
   __esModule: true,
+  ...jest.requireActual<object>("@jitaspace/sde-client"),
   fetchSdeRecord: (_table: string, id: number) => mockGetStargate(id),
 }));
 

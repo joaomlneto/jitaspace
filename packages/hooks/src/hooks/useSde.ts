@@ -4,12 +4,21 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 
-import type { Localized } from "./localize";
-import type { SdeRecords, SdeTableName } from "./types";
-import { useEsiAcceptLanguage } from "../hooks/useEsiAcceptLanguage";
-import { REFERENCE_DATA_STALE_TIME_MS } from "../hooks/utils/useEsiQueriesById";
-import { fetchSdeRecord, fetchSdeTable } from "./client";
-import { localizeRecord, sdeLanguage } from "./localize";
+import type {
+  LocalizedRecord,
+  SdeKeys,
+  SdeRecords,
+  SdeTableName,
+} from "@jitaspace/sde-client";
+import {
+  fetchSdeRecord,
+  fetchSdeTable,
+  localizeRecord,
+  sdeLanguage,
+} from "@jitaspace/sde-client";
+
+import { useEsiAcceptLanguage } from "./useEsiAcceptLanguage";
+import { REFERENCE_DATA_STALE_TIME_MS } from "./utils/useEsiQueriesById";
 
 /**
  * Tables whose key 0 is a real record: group 0 is "#System", and the site
@@ -23,14 +32,25 @@ const isFetchableKey = (table: SdeTableName, key: number | undefined) =>
   Number.isSafeInteger(key) &&
   key >= (TABLES_WITH_KEY_ZERO.has(table) ? 0 : 1);
 
+/**
+ * The tables keyed by an integer id, which is every table these hooks read.
+ * The few keyed by a string (`translationLanguages`, …) are left to
+ * `fetchSdeRecord`.
+ */
+export type SdeIdTable = {
+  [K in SdeTableName]: SdeKeys[K] extends number ? K : never;
+}[SdeTableName];
+
 /** The cache entry for one SDE record, shared by every hook that reads it. */
-export const sdeRecordQueryOptions = <T extends SdeTableName>(
+export const sdeRecordQueryOptions = <T extends SdeIdTable>(
   table: T,
   key: number,
 ) =>
   queryOptions({
     queryKey: ["sde", table, key] as const,
-    queryFn: ({ signal }) => fetchSdeRecord(table, key, signal),
+    // T only names integer-keyed tables, which TypeScript cannot see through
+    // the generic index.
+    queryFn: ({ signal }) => fetchSdeRecord(table, key as SdeKeys[T], signal),
     staleTime: REFERENCE_DATA_STALE_TIME_MS,
   });
 
@@ -55,11 +75,11 @@ export const useSdeLanguage = () => sdeLanguage(useEsiAcceptLanguage());
  *
  * Pass `undefined` while the key is still unknown.
  */
-export function useSdeRecord<T extends SdeTableName>(
+export function useSdeRecord<T extends SdeIdTable>(
   table: T,
   key: number | undefined,
   { enabled = true }: SdeHookOptions = {},
-): UseQueryResult<Localized<SdeRecords[T]>> {
+): UseQueryResult<LocalizedRecord<SdeRecords[T]>> {
   const language = useSdeLanguage();
   const select = useCallback(
     (record: SdeRecords[T]) => localizeRecord(record, language),
@@ -89,10 +109,10 @@ export interface SdeRecordsByKey<T> {
  * query, sharing its cache entry with `useSdeRecord`, so one failing key does
  * not take the others with it.
  */
-export function useSdeRecords<T extends SdeTableName>(
+export function useSdeRecords<T extends SdeIdTable>(
   table: T,
   keys: readonly number[],
-): SdeRecordsByKey<Localized<SdeRecords[T]>> {
+): SdeRecordsByKey<LocalizedRecord<SdeRecords[T]>> {
   const language = useSdeLanguage();
   // Keyed by content, so a caller passing a fresh array each render keeps one
   // combine, and so one stable result for its memos.
@@ -104,8 +124,8 @@ export function useSdeRecords<T extends SdeTableName>(
   const combine = useCallback(
     (
       results: UseQueryResult<SdeRecords[T]>[],
-    ): SdeRecordsByKey<Localized<SdeRecords[T]>> => {
-      const data: Record<number, Localized<SdeRecords[T]>> = {};
+    ): SdeRecordsByKey<LocalizedRecord<SdeRecords[T]>> => {
+      const data: Record<number, LocalizedRecord<SdeRecords[T]>> = {};
       const failedIds: number[] = [];
       for (const [index, result] of results.entries()) {
         const key = stableKeys[index];

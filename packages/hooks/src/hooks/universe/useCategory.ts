@@ -1,9 +1,11 @@
 "use client";
 
-import type { Localized, SdeCategory, SdeHookOptions } from "../../sde";
-import { useSdeRecord } from "../../sde";
+import type { CategoriesRecord, LocalizedRecord } from "@jitaspace/sde-client";
 
-export type Category = Localized<SdeCategory>;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
+
+export type Category = LocalizedRecord<CategoriesRecord>;
 
 /**
  * An item category from the SDE.

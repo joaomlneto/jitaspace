@@ -71,8 +71,9 @@ jest.mock("../src/hooks/useEsiAcceptLanguage", () => ({
   useEsiAcceptLanguage: () => "en",
 }));
 // Schematics come from the SDE.
-jest.mock("../src/sde/client", () => ({
+jest.mock("@jitaspace/sde-client", () => ({
   __esModule: true,
+  ...jest.requireActual<object>("@jitaspace/sde-client"),
   fetchSdeRecord: (table: string, key: number) =>
     mockFetchSchematic(table, key),
 }));

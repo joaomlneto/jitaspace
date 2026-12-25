@@ -1,9 +1,11 @@
 "use client";
 
-import type { Localized, SdeHookOptions, SdeRace } from "../../sde";
-import { useSdeRecord } from "../../sde";
+import type { LocalizedRecord, RacesRecord } from "@jitaspace/sde-client";
 
-export type Race = Localized<SdeRace>;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
+
+export type Race = LocalizedRecord<RacesRecord>;
 
 export const useRace = (raceId: number | undefined, options?: SdeHookOptions) =>
   useSdeRecord("races", raceId, options);

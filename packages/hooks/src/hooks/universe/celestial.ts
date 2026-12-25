@@ -2,8 +2,10 @@
 
 import { useMemo } from "react";
 
-import type { Localized, SdeHookOptions, SdeRecords } from "../../sde";
-import { useSdeRecord } from "../../sde";
+import type { LocalizedRecord, SdeRecords } from "@jitaspace/sde-client";
+
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
 
 type CelestialTable =
   | "mapPlanets"
@@ -13,7 +15,7 @@ type CelestialTable =
   | "mapStargates";
 
 /** A celestial with the name EVE shows for it, once its system has loaded. */
-export type NamedCelestial<T extends CelestialTable> = Localized<
+export type NamedCelestial<T extends CelestialTable> = LocalizedRecord<
   SdeRecords[T]
 > & { name?: string };
 
@@ -32,9 +34,11 @@ export function useNamedCelestial<T extends CelestialTable>(
   table: T,
   id: number | undefined,
   options: SdeHookOptions | undefined,
-  namingSystemIdOf: (record: Localized<SdeRecords[T]>) => number | undefined,
+  namingSystemIdOf: (
+    record: LocalizedRecord<SdeRecords[T]>,
+  ) => number | undefined,
   nameOf: (
-    record: Localized<SdeRecords[T]>,
+    record: LocalizedRecord<SdeRecords[T]>,
     systemName: string,
   ) => string | undefined,
 ): NamedCelestialResult<T> {

@@ -1,9 +1,14 @@
 "use client";
 
-import type { Localized, SdeConstellation, SdeHookOptions } from "../../sde";
-import { useSdeRecord } from "../../sde";
+import type {
+  LocalizedRecord,
+  MapConstellationsRecord,
+} from "@jitaspace/sde-client";
 
-export type Constellation = Localized<SdeConstellation>;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
+
+export type Constellation = LocalizedRecord<MapConstellationsRecord>;
 
 export const useConstellation = (
   constellationId: number | undefined,

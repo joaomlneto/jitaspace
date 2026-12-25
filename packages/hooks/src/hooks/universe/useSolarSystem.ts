@@ -1,9 +1,14 @@
 "use client";
 
-import type { Localized, SdeHookOptions, SdeSolarSystem } from "../../sde";
-import { useSdeRecord } from "../../sde";
+import type {
+  LocalizedRecord,
+  MapSolarSystemsRecord,
+} from "@jitaspace/sde-client";
 
-export type SolarSystem = Localized<SdeSolarSystem>;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
+
+export type SolarSystem = LocalizedRecord<MapSolarSystemsRecord>;
 
 export const useSolarSystem = (
   solarSystemId: number | undefined,

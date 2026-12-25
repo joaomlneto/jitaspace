@@ -3,17 +3,22 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { renderHook, waitFor } from "@testing-library/react";
 
 import type * as UniverseModule from "../src/hooks/universe";
-import type * as CelestialNamesModule from "../src/sde/celestialNames";
-import type * as ClientModule from "../src/sde/client";
-import type * as LocalizeModule from "../src/sde/localize";
 
-// The SDE-over-HTTP layer: the axios client is mocked at the module boundary,
-// so these run the real query keys, localisation and name composition.
-// @swc/jest does not hoist jest.mock, so modules are required lazily.
-const mockGet = jest.fn<(url: string, config?: unknown) => Promise<unknown>>();
-jest.mock("axios", () => ({
+// The hooks over @jitaspace/sde-client: its fetchers are mocked, by the URL
+// sde.evetech.net serves each record at, so these run the real query keys,
+// localisation and name composition. The client itself is tested in its own
+// package. @swc/jest does not hoist jest.mock, so modules are required lazily.
+const mockGet = jest.fn<(url: string) => Promise<unknown>>();
+jest.mock("@jitaspace/sde-client", () => ({
   __esModule: true,
-  default: { create: () => ({ get: mockGet }) },
+  ...jest.requireActual<object>("@jitaspace/sde-client"),
+  fetchSdeRecord: (table: string, key: number) =>
+    mockGet(`/${table}/${key}.json`),
+  fetchSdeTable: async (table: string) =>
+    ((await mockGet(`/${table}.jsonl`)) as string)
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line) as unknown),
 }));
 let mockLanguage: string | undefined = "en";
 jest.mock("../src/hooks/useEsiAcceptLanguage", () => ({
@@ -21,12 +26,6 @@ jest.mock("../src/hooks/useEsiAcceptLanguage", () => ({
   useEsiAcceptLanguage: () => mockLanguage,
 }));
 
-const { fetchSdeRecord, fetchSdeTable } =
-  require("../src/sde/client") as typeof ClientModule;
-const { localizeRecord, sdeLanguage } =
-  require("../src/sde/localize") as typeof LocalizeModule;
-const { toRomanNumeral } =
-  require("../src/sde/celestialNames") as typeof CelestialNamesModule;
 const {
   useAsteroidBelt,
   useMoon,
@@ -111,66 +110,12 @@ beforeEach(() => {
   mockGet.mockReset();
   mockGet.mockImplementation((url) =>
     url in RECORDS
-      ? Promise.resolve({ data: RECORDS[url] })
+      ? Promise.resolve(RECORDS[url])
       : Promise.reject(new Error(`404 ${url}`)),
   );
 });
 
-describe("the SDE client", () => {
-  it("fetches one record by table and key", async () => {
-    await expect(fetchSdeRecord("mapSolarSystems", 30000142)).resolves.toBe(
-      JITA,
-    );
-    expect(mockGet).toHaveBeenCalledWith(
-      "/mapSolarSystems/30000142.json",
-      expect.anything(),
-    );
-  });
-
-  it("parses a whole table from JSON Lines, skipping blank lines", async () => {
-    mockGet.mockResolvedValue({
-      data: '{"regionID":10000002}\n\n{"regionID":10000043}\n',
-    });
-    await expect(fetchSdeTable("mapRegions")).resolves.toEqual([
-      { regionID: 10000002 },
-      { regionID: 10000043 },
-    ]);
-    expect(mockGet).toHaveBeenCalledWith("/mapRegions.jsonl", {
-      signal: undefined,
-      responseType: "text",
-    });
-  });
-});
-
 describe("localisation", () => {
-  it("maps ESI's Accept-Language to an SDE language, else English", () => {
-    expect(sdeLanguage("de")).toBe("de");
-    expect(sdeLanguage("fr-FR")).toBe("fr");
-    expect(sdeLanguage("pt")).toBe("en");
-    expect(sdeLanguage(undefined)).toBe("en");
-  });
-
-  it("resolves only localized fields, falling back to English", () => {
-    expect(
-      localizeRecord(
-        {
-          id: 1,
-          name: { en: "Rifter", de: "Rifter (de)" },
-          description: { en: "A frigate" },
-          position: { x: 1, y: 2, z: 3 },
-          ids: [1, 2],
-        },
-        "de",
-      ),
-    ).toEqual({
-      id: 1,
-      name: "Rifter (de)",
-      description: "A frigate",
-      position: { x: 1, y: 2, z: 3 },
-      ids: [1, 2],
-    });
-  });
-
   it("answers in the reader's language", async () => {
     mockLanguage = "de";
     const { result } = renderHook(() => useSolarSystem(30000142), {
@@ -181,17 +126,6 @@ describe("localisation", () => {
 });
 
 describe("celestial names", () => {
-  it("writes celestial indices in Roman numerals", () => {
-    expect([1, 4, 9, 11, 14, 40].map(toRomanNumeral)).toEqual([
-      "I",
-      "IV",
-      "IX",
-      "XI",
-      "XIV",
-      "XL",
-    ]);
-  });
-
   it.each([
     ["planet", () => usePlanet(40009082), "Jita IV"],
     ["moon", () => useMoon(40009087), "Jita IV - Moon 4"],
@@ -216,17 +150,14 @@ describe("celestial names", () => {
     await waitFor(() =>
       expect(result.current.data?.name).toBe("Uplingur IV (Ndoria)"),
     );
-    expect(mockGet).not.toHaveBeenCalledWith(
-      "/mapSolarSystems/30000142.json",
-      expect.anything(),
-    );
+    expect(mockGet).not.toHaveBeenCalledWith("/mapSolarSystems/30000142.json");
   });
 
   it("returns the celestial before its system has loaded", async () => {
     mockGet.mockImplementation((url) =>
       url.startsWith("/mapSolarSystems/")
         ? new Promise(() => undefined)
-        : Promise.resolve({ data: RECORDS[url] }),
+        : Promise.resolve(RECORDS[url]),
     );
     const { result } = renderHook(() => usePlanet(40009082), { wrapper });
     await waitFor(() => expect(result.current.data?.typeID).toBe(13));
@@ -236,9 +167,7 @@ describe("celestial names", () => {
 
 describe("useRegionIds", () => {
   it("lists every region's id", async () => {
-    mockGet.mockResolvedValue({
-      data: '{"regionID":10000002}\n{"regionID":11000001}\n',
-    });
+    mockGet.mockResolvedValue('{"regionID":10000002}\n{"regionID":11000001}\n');
     const { result } = renderHook(() => useRegionIds(), { wrapper });
     await waitFor(() =>
       expect(result.current.data).toEqual([10000002, 11000001]),

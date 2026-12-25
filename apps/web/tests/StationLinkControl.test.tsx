@@ -44,8 +44,11 @@ jest.mock("@jitaspace/esi-client", () => ({
     mockGetUniverseStructure(...args),
 }));
 
-jest.mock("@jitaspace/hooks", () => ({
+jest.mock("@jitaspace/sde-client", () => ({
   fetchSdeRecord: (_table: string, id: number) => mockGetUniverseStation(id),
+}));
+
+jest.mock("@jitaspace/hooks", () => ({
   useAccessToken: () => ({
     authHeaders: { Authorization: "Bearer test-token" },
   }),

@@ -1,15 +1,20 @@
 "use client";
 
-import type { Localized, SdeHookOptions, SdePlanet } from "../../sde";
+import type { LocalizedRecord, MapPlanetsRecord } from "@jitaspace/sde-client";
+import { planetName } from "@jitaspace/sde-client";
+
+import type { SdeHookOptions } from "../useSde";
 import type { NamedCelestial } from "./celestial";
-import { planetName } from "../../sde";
 import { useNamedCelestial } from "./celestial";
 
 export type Planet = NamedCelestial<"mapPlanets">;
 
-const systemIdOf = (planet: Localized<SdePlanet>) => planet.solarSystemID;
-const nameOf = (planet: Localized<SdePlanet>, systemName: string) =>
-  planetName(systemName, planet.celestialIndex);
+const systemIdOf = (planet: LocalizedRecord<MapPlanetsRecord>) =>
+  planet.solarSystemID;
+const nameOf = (
+  planet: LocalizedRecord<MapPlanetsRecord>,
+  systemName: string,
+) => planetName(systemName, planet.celestialIndex);
 
 /** A planet from the SDE, with the name EVE shows for it ("Jita IV"). */
 export const usePlanet = (
