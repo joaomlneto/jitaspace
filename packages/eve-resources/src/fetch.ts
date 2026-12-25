@@ -67,7 +67,10 @@ export async function fetchResourceHead(
     return all.subarray(0, limit);
   }
 
-  const reader = response.body.getReader();
+  // Annotated because Node's `Response` types its body as `ReadableStream<any>`
+  // (the DOM lib says `Uint8Array`); fetch bodies are always byte streams.
+  const reader: ReadableStreamDefaultReader<Uint8Array> =
+    response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {

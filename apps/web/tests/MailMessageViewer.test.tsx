@@ -29,8 +29,11 @@ const mockGetHTML = jest.fn(
     ' and <a href="bookmarkFolder:7102471">MC Deputy Training</a></p>',
 );
 
+// TipTap has no editor on the server or on the first render.
+let mockEditorReady = true;
+
 jest.mock("@jitaspace/tiptap-eve", () => ({
-  useEveEditor: () => ({ getHTML: mockGetHTML }),
+  useEveEditor: () => (mockEditorReady ? { getHTML: mockGetHTML } : null),
   convertEveMailLineBreaks: (s: string) => s,
   convertEveColorTags: (s: string) => s,
   convertEveUrlTags: (s: string) => s,
@@ -46,6 +49,19 @@ const { MailMessageViewer } =
   require("~/components/EveMail/MailMessageViewer") as typeof import("~/components/EveMail/MailMessageViewer");
 
 describe("MailMessageViewer", () => {
+  it("shows the plain text until the editor exists, as in the server's HTML", () => {
+    mockEditorReady = false;
+    try {
+      const { container } = render(
+        <MailMessageViewer content='A <b>common</b> mineral.<br>Found in <a href="showinfo:5//30000142">Jita</a>.' />,
+      );
+      expect(container).toHaveTextContent("A common mineral. Found in Jita.");
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    } finally {
+      mockEditorReady = true;
+    }
+  });
+
   describe("link styling", () => {
     it("renders internal EVE links with the internal link color", () => {
       render(<MailMessageViewer content="" />);

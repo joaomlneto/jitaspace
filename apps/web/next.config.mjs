@@ -26,7 +26,7 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  *
  * Reports go to Sentry's Security ("CSP") endpoint, derived from the browser
  * DSN in `instrumentation-client.ts`. NOTE: this is deliberately NOT the
- * `/monitoring` route. That route is Sentry's envelope *tunnel* (`tunnelRoute`
+ * tunnel route. That route is Sentry's envelope *tunnel* (`tunnelRoute`
  * below) — it only understands the SDK's envelope transport format and would
  * reject `application/csp-report` payloads, so browser CSP reports must be sent
  * to the Security endpoint directly. It is cross-origin, so ad-blockers may drop
@@ -49,7 +49,7 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  * browser:
  *   - img:     EVE image CDNs (`images.evetech.net`, `web.ccpgamescdn.com`) and
  *              the item-icon host (`icons.jita.space`).
- *   - script:  Google Tag Manager.
+ *   - script:  Google Tag Manager, Cloudflare Web Analytics.
  *   - font:    none — the app loads no web fonts.
  *   - worker:  `blob:` for Sentry Session Replay's compression Web Worker.
  *   - connect: data the client-side hooks (React Query / SWR) fetch directly —
@@ -57,7 +57,7 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  *              Tycoon / Fuzzwork market APIs, and the zKillboard killmail API),
  *              `images.evetech.net` (also fetched as JSON to choose an image
  *              variant, so it's in `connect-src` as well as `img-src`), Google
- *              Analytics. The same-origin Sentry (`/monitoring`) and PostHog
+ *              Analytics. The same-origin Sentry (tunnel route) and PostHog
  *              (`/ingest`) proxies are covered by `'self'` — a CSP source can't
  *              be a bare path (browsers ignore it with a console error), so
  *              they aren't listed. (`report-uri` is exempt from `connect-src`,
@@ -76,7 +76,7 @@ const contentSecurityPolicy = [
   // per-request nonce (Next.js injects inline bootstrap scripts; GTM is loaded
   // from googletagmanager.com). Removing it is the goal of the nonce migration
   // described above.
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://static.cloudflareinsights.com",
   // Mantine emits inline styles; same per-request-nonce caveat as script-src.
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
@@ -92,15 +92,15 @@ const contentSecurityPolicy = [
   // (incl. regional `*.google-analytics.com` collectors, plus the Google tag's
   // `www.googletagmanager.com/td` requests, sent as fetch/beacon calls and so
   // needing connect-src as well as img-src). The same-origin Sentry
-  // (`/monitoring`) and PostHog (`/ingest`) proxies are covered by 'self'; don't
+  // (tunnel route) and PostHog (`/ingest`) proxies are covered by 'self'; don't
   // list them as bare paths, which aren't valid CSP sources and are ignored with
   // a console error on every page load. Static EVE reference data is no longer fetched from
   // the self-hosted SDE service: it is resolved from our own database, on the
   // server or through same-origin server actions, both covered by 'self'.
-  "connect-src 'self' https://esi.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com",
+  "connect-src 'self' https://esi.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com https://cloudflareinsights.com",
   "frame-ancestors 'none'",
   // Sentry Security (CSP) endpoint derived from the browser DSN — see the note
-  // above on why this is NOT the `/monitoring` tunnel. TODO: `report-uri` is
+  // above on why this is NOT the Sentry tunnel. TODO: `report-uri` is
   // deprecated in favour of the Reporting API (`Reporting-Endpoints` +
   // `report-to`); migrate when we move to an enforced policy.
   "report-uri https://o4507086334001152.ingest.de.sentry.io/api/4507086337540176/security/?sentry_key=8ce4a77ec56a1b9fa5c8081b394c3636",
@@ -189,6 +189,7 @@ const config = {
     "@jitaspace/datatable-mantine",
     "@jitaspace/datatable-tanstack",
     "@jitaspace/db",
+    "@jitaspace/discord",
     "@jitaspace/esi-metadata",
     "@jitaspace/esi-client",
     "@jitaspace/eve-components",
@@ -217,8 +218,6 @@ const config = {
   ],
 
   /** Avoid bundling server-only worker dependencies */
-  // The discord.js entries left with @jitaspace/chat: apps/web no longer depends
-  // on it, so listing them would claim a bundling relationship that cannot exist.
   serverExternalPackages: ["bull"],
 
   /** We already do typechecking as separate tasks in CI */
@@ -353,6 +352,7 @@ const config = {
 
   env: {
     NEXT_PUBLIC_MODIFIED_DATE: getModifiedDate(),
+    DEPLOYED_COMMIT: getDeployedCommit(),
   },
 };
 
@@ -378,6 +378,33 @@ function getModifiedDate() {
     // git unavailable or not a checkout — fall back below.
   }
   return new Date().toISOString();
+}
+
+/**
+ * The commit this build was made from, announced to Discord when a server
+ * first starts on it (`lib/announceDeploy.ts`). Taken from the release id the
+ * Docker build passes in, else Vercel's, else git; empty when none is a commit.
+ *
+ * Inlined at build time, so a build restored from the turbo cache carries the
+ * commit it was first built from, as NEXT_PUBLIC_MODIFIED_DATE does. If that
+ * commit was already announced, the new deploy is not.
+ */
+function getDeployedCommit() {
+  const candidates = [
+    process.env.SENTRY_RELEASE,
+    process.env.VERCEL_GIT_COMMIT_SHA,
+  ];
+  try {
+    candidates.push(
+      execSync("git rev-parse HEAD", {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim(),
+    );
+  } catch {
+    // git unavailable or not a checkout.
+  }
+  return candidates.find((sha) => /^[\da-f]{40}$/.test(sha ?? "")) ?? "";
 }
 
 /**
@@ -433,9 +460,10 @@ export default withBotId(
 
     // Route browser requests to Sentry through a Next.js rewrite to circumvent ad-blockers.
     // This can increase your server load as well as your hosting bill.
-    // Note: Check that the configured route will not match with your Next.js middleware, otherwise reporting of client-
-    // side errors will fail.
-    tunnelRoute: "/monitoring",
+    // `true` gives the route a random path on every build: a fixed one
+    // (`/monitoring`) is recognised by content blockers, which then drop the
+    // error reports of everyone who uses them.
+    tunnelRoute: true,
 
     webpack: {
       // Enables automatic instrumentation of Vercel Cron Monitors. (Does not yet work with App Router route handlers.)

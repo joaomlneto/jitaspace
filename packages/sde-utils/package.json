@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/sde-utils",
   "description": "Utilities for downloading, verifying, extracting and converting the EVE Online SDE",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -34,7 +34,7 @@
     "eslint": "^9.39.4",
     "jest": "^30.4.2",
     "prettier": "^3.8.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

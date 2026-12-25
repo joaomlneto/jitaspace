@@ -9,7 +9,6 @@ const server = z.object({
   DATABASE_URL: z.url(),
   REDIS_URL: z.string(),
   DISCORD_BOT_TOKEN: z.string().optional(),
-  DISCORD_UPDATES_CHANNEL_ID: z.string().optional(),
   /**
    * The web app's `CRON_SECRET`: `revalidate-sde-cache` sends it to
    * `/api/revalidate/sde`. Optional so every other job still starts without
@@ -40,7 +39,6 @@ const processEnv = {
   DATABASE_URL: process.env.DATABASE_URL,
   REDIS_URL: process.env.REDIS_URL,
   DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
-  DISCORD_UPDATES_CHANNEL_ID: process.env.DISCORD_UPDATES_CHANNEL_ID,
   CRON_SECRET: process.env.CRON_SECRET,
   NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
 };

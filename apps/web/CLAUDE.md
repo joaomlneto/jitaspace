@@ -45,6 +45,7 @@ Diagnosing a suspected instance: check `x-nextjs-prerender` / `x-vercel-cache` /
   - **Locate the data with `findPackageJSON`, never `require.resolve`.** Turbopack turns a templated `require.resolve` into a glob over `data/generated/*` and fails the build trying to bundle each `.jsonl` as a module (`server.ts` explains).
   - **`apps/web/postcss.config.cjs` loads `@jitaspace/ship-tree/postcss`, and removing it breaks the build.** The library's `styles.css` ships four empty `url("")` values that Turbopack refuses to resolve (`Can't resolve ''`). The plugin drops them, for that file only.
   - **The library's footer defaults are decorative.** `Grid` defaults to an in-game-style client version (`V1.569.496`) and flavour text. They mean nothing, but the version could be read as the version of our data, so `ShipTreeView` suppresses them. A version bump fails type-check if a table or faction is added or dropped (`data.ts`, `factions.ts`).
+- **Static entity facts come from our database, on the server.** `esi.evetech.net/robots.txt` disallows everything, so whatever a page fetches from ESI in the browser is missing from what search engines index: thousands of item, market and system pages looked alike to Google and were dropped as duplicates. Read names, descriptions and relations in the page's cached server read and pass them down as props, as `app/type/[typeId]`, `app/market/[typeId]` and `app/system/[systemId]` do. Keep the hooks for live data (prices, jumps, sovereignty).
 
 ## Several copies of the server share their cache through Redis
 

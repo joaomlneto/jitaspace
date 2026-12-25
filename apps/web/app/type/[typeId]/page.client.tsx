@@ -8,10 +8,8 @@ import {
   Container,
   Group,
   Image,
-  Loader,
   Paper,
   SimpleGrid,
-  Skeleton,
   Stack,
   Table,
   Tabs,
@@ -22,7 +20,6 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
-import { useGetUniverseGroupsGroupId } from "@jitaspace/esi-client";
 import { TypeName } from "@jitaspace/eve-components";
 import {
   CategoryCombatIcon,
@@ -46,16 +43,11 @@ import {
   useFuzzworkTypeMarketStats,
   useMarketPrices,
   useSelectedCharacter,
-  useType,
 } from "@jitaspace/hooks";
 import { sanitizeFormattedEveString } from "@jitaspace/tiptap-eve";
 import { DogmaAttributeValue, EveIconAvatar, ISKAmount } from "@jitaspace/ui";
 
-import type {
-  TypeDogmaAttributeMeta,
-  TypeDogmaEffectMeta,
-  TypeDogmaMeta,
-} from "./types";
+import type { TypeDogmaEffectMeta, TypeDogmaMeta, TypeSdeInfo } from "./types";
 import type { ItemVariation } from "~/components/Compare/ItemVariations";
 import type { InsurancePricePeriod } from "~/lib/insurance";
 import type { NpcStats } from "~/lib/npcStats";
@@ -71,10 +63,8 @@ import {
   MarketGroupAnchor,
   TypeAnchor,
 } from "~/components/Anchor";
-import {
-  TypeInventoryBreadcrumbs,
-  TypeMarketBreadcrumbs,
-} from "~/components/Breadcrumbs";
+import { TypeMarketBreadcrumbs } from "~/components/Breadcrumbs";
+import { TypeInventoryBreadcrumbsDisplay } from "~/components/Breadcrumbs/TypeInventoryBreadcrumbsDisplay";
 import { COMPARABLE_CATEGORY_IDS } from "~/components/Compare/catalog";
 import { ItemVariations } from "~/components/Compare/ItemVariations";
 import { EffectCategoryHeading } from "~/components/Dogma";
@@ -92,11 +82,9 @@ import {
   NpcEwarTable,
 } from "~/components/NpcCombatStats";
 import {
-  CategoryName,
   DogmaAttributeName,
   DogmaEffectName,
   GroupName,
-  MarketGroupName,
 } from "~/components/Text";
 import { TypeListMatchTable } from "~/components/TypeLists";
 import { groupByEffectCategory } from "~/lib/dogmaEffectCategory";
@@ -112,15 +100,6 @@ import {
   resolveTypePageTab,
   TYPE_PAGE_TABS,
 } from "./tabs";
-
-export interface PageProps {
-  typeId: number;
-  ogImageUrl?: string;
-  typeName?: string;
-  typeDescription?: string;
-}
-
-const notAvailableText = "Not available";
 
 /** The Forge — the region containing Jita, EVE's main trade hub. */
 const THE_FORGE_REGION_ID = 10000002;
@@ -147,26 +126,11 @@ interface MarketPriceEntry {
   adjusted_price?: number;
 }
 
-const booleanBadge = (value: boolean | null | undefined) => {
-  const isUnknown = value === undefined || value === null;
-  let color: string;
-  if (isUnknown) {
-    color = "gray";
-  } else {
-    color = value ? "teal" : "red";
-  }
-  let label: string;
-  if (isUnknown) {
-    label = "Unknown";
-  } else {
-    label = value ? "Yes" : "No";
-  }
-  return (
-    <Badge color={color} variant="light">
-      {label}
-    </Badge>
-  );
-};
+const booleanBadge = (value: boolean) => (
+  <Badge color={value ? "teal" : "red"} variant="light">
+    {value ? "Yes" : "No"}
+  </Badge>
+);
 
 /** Locale-format a number, keeping useful precision for small fractions. */
 const formatNumber = (value: number): string => {
@@ -225,21 +189,20 @@ function AttributeValue({
 
 /**
  * An effect's name, linked to its page, with its description underneath: CCP's
- * own, else our AI-generated one, labelled as such. Falls back to ESI's name
- * when our database has no row for the effect.
+ * own, else our AI-generated one, labelled as such.
  */
 function TypeEffectCell({
   effectId,
   meta,
 }: Readonly<{
   effectId: number;
-  meta: TypeDogmaEffectMeta | undefined;
+  meta: TypeDogmaEffectMeta;
 }>) {
-  const description = meta?.description;
+  const { description } = meta;
   return (
     <Stack gap={2}>
       <DogmaEffectAnchor effectId={effectId}>
-        {meta?.name ?? <DogmaEffectName span effectId={effectId} />}
+        {meta.name ?? <DogmaEffectName span effectId={effectId} />}
       </DogmaEffectAnchor>
       {description && (
         <Group gap={6} align="flex-start" wrap="nowrap">
@@ -270,28 +233,27 @@ function TypeEffectCell({
 }
 
 export default function TypePage({
-  typeId,
-  typeName,
-  typeDescription,
+  type,
   dogmaMeta,
   variations = [],
   typeLists = [],
   npcStats = null,
   insurance = null,
   synchronizer = emptyTypeSynchronizer,
-}: Readonly<
-  PageProps & {
-    dogmaMeta: TypeDogmaMeta;
-    variations?: ItemVariation[];
-    typeLists?: NamedTypeListMatch[];
-    /** An NPC's combat figures; null for anything else. */
-    npcStats?: NpcStats | null;
-    /** A ship's latest insurance prices; null for anything never insured. */
-    insurance?: InsurancePricePeriod | null;
-    /** A Synchronizer rig's scaling, or the rigs a module powers. */
-    synchronizer?: TypeSynchronizer;
-  }
->) {
+}: Readonly<{
+  type: TypeSdeInfo;
+  dogmaMeta: TypeDogmaMeta;
+  variations?: ItemVariation[];
+  typeLists?: NamedTypeListMatch[];
+  /** An NPC's combat figures; null for anything else. */
+  npcStats?: NpcStats | null;
+  /** A ship's latest insurance prices; null for anything never insured. */
+  insurance?: InsurancePricePeriod | null;
+  /** A Synchronizer rig's scaling, or the rigs a module powers. */
+  synchronizer?: TypeSynchronizer;
+}>) {
+  const { typeId, name, description, group, category, marketGroup } = type;
+  const categoryId = category.id;
   const character = useSelectedCharacter();
   // Deep-link support: `/type/{typeId}/{tab}` redirects here with `?tab=` set.
   // The param was previously read once into <Tabs defaultValue>, so switching
@@ -303,29 +265,15 @@ export default function TypePage({
       .withDefault(DEFAULT_TYPE_PAGE_TAB)
       .withOptions({ history: "replace" }),
   );
-  const { data: type } = useType(typeId);
   const { data: marketPrices } = useMarketPrices();
   const [regionId] = useState(THE_FORGE_REGION_ID);
   const { data: marketStats } = useFuzzworkTypeMarketStats(
     typeId,
     regionId,
   ) as { data: MarketAggregateStats | null };
-  const typeData = type?.data;
   const marketPrice = marketPrices[typeId] as MarketPriceEntry | undefined;
-  const { data: group } = useGetUniverseGroupsGroupId(
-    typeData?.group_id ?? 0,
-    {},
-    {
-      query: { enabled: typeData?.group_id !== undefined },
-    },
-  );
-
-  const name = typeData?.name ?? typeName;
-  const description = typeData?.description ?? typeDescription;
-  const categoryId = group?.data.category_id;
   // Ships, modules and the like: comparable, and the items with variations.
-  const isComparable =
-    categoryId !== undefined && COMPARABLE_CATEGORY_IDS.includes(categoryId);
+  const isComparable = COMPARABLE_CATEGORY_IDS.includes(categoryId);
   // The item and at least one other version of it.
   const hasVariations = variations.length > 1;
   const memberTypeLists = useMemo(
@@ -354,7 +302,6 @@ export default function TypePage({
         res.ok ? (res.json() as Promise<string[]>) : [],
       ),
     staleTime: Infinity,
-    enabled: !!typeId,
   });
 
   const heroVariation = useMemo(() => {
@@ -369,56 +316,11 @@ export default function TypePage({
 
   const sortedDogmaAttributes = useMemo(
     () =>
-      [...(typeData?.dogma_attributes ?? [])].sort(
-        (a, b) => a.attribute_id - b.attribute_id,
-      ),
-    [typeData?.dogma_attributes],
+      Object.entries(dogmaMeta.attributes)
+        .map(([id, meta]) => ({ attributeId: Number(id), ...meta }))
+        .sort((a, b) => a.attributeId - b.attributeId),
+    [dogmaMeta.attributes],
   );
-
-  // Per-attribute SDE metadata (display name, icon, unit, category), keyed by
-  // id. Resolved on the server from our database and passed in as `dogmaMeta`.
-  const attributeMetaById = useMemo(() => {
-    const metaById = new Map<number, TypeDogmaAttributeMeta>();
-    for (const attribute of sortedDogmaAttributes) {
-      const meta = dogmaMeta.attributes[attribute.attribute_id];
-      if (meta) metaById.set(attribute.attribute_id, meta);
-    }
-    return metaById;
-  }, [dogmaMeta.attributes, sortedDogmaAttributes]);
-
-  // Resolve unit symbols once per unique unit id used by this type.
-  const unitIds = useMemo(() => {
-    const ids = new Set<number>();
-    for (const meta of attributeMetaById.values()) {
-      if (meta.unitId) ids.add(meta.unitId);
-    }
-    return Array.from(ids).sort((a, b) => a - b);
-  }, [attributeMetaById]);
-
-  const unitById = useMemo(() => {
-    const units = new Map<number, UnitInfo>();
-    for (const unitId of unitIds) {
-      units.set(unitId, { unitId, symbol: dogmaMeta.unitSymbols[unitId] });
-    }
-    return units;
-  }, [unitIds, dogmaMeta.unitSymbols]);
-
-  const dogmaAttributeCategoryIds = useMemo(() => {
-    const categoryIds = new Set<number>();
-    for (const meta of attributeMetaById.values()) {
-      if (meta.categoryId !== undefined) categoryIds.add(meta.categoryId);
-    }
-    return Array.from(categoryIds).sort((a, b) => a - b);
-  }, [attributeMetaById]);
-
-  const dogmaAttributeCategoryNamesById = useMemo(() => {
-    const categoryNamesById = new Map<number, string>();
-    for (const categoryId of dogmaAttributeCategoryIds) {
-      const categoryName = dogmaMeta.categoryNames[categoryId];
-      if (categoryName) categoryNamesById.set(categoryId, categoryName);
-    }
-    return categoryNamesById;
-  }, [dogmaAttributeCategoryIds, dogmaMeta.categoryNames]);
 
   const categorizedDogmaAttributes = useMemo(() => {
     const grouped = new Map<
@@ -431,15 +333,12 @@ export default function TypePage({
     >();
 
     for (const attribute of sortedDogmaAttributes) {
-      const categoryId = attributeMetaById.get(
-        attribute.attribute_id,
-      )?.categoryId;
+      const { categoryId } = attribute;
       const key = categoryId === undefined ? "uncategorized" : `${categoryId}`;
       const categoryLabel =
         categoryId === undefined
           ? "Other"
-          : (dogmaAttributeCategoryNamesById.get(categoryId) ??
-            `Category ${categoryId}`);
+          : (dogmaMeta.categoryNames[categoryId] ?? `Category ${categoryId}`);
 
       const existingGroup = grouped.get(key);
       if (existingGroup) {
@@ -458,18 +357,14 @@ export default function TypePage({
       if (b.categoryId === undefined) return -1;
       return a.categoryId - b.categoryId;
     });
-  }, [
-    attributeMetaById,
-    dogmaAttributeCategoryNamesById,
-    sortedDogmaAttributes,
-  ]);
+  }, [dogmaMeta.categoryNames, sortedDogmaAttributes]);
 
   const sortedDogmaEffects = useMemo(
     () =>
-      [...(typeData?.dogma_effects ?? [])].sort(
-        (a, b) => a.effect_id - b.effect_id,
-      ),
-    [typeData?.dogma_effects],
+      Object.entries(dogmaMeta.effects)
+        .map(([id, meta]) => ({ effectId: Number(id), meta }))
+        .sort((a, b) => a.effectId - b.effectId),
+    [dogmaMeta.effects],
   );
 
   // By when they apply (Passive, Activated, Online, …), as the attributes are
@@ -478,30 +373,30 @@ export default function TypePage({
     () =>
       groupByEffectCategory(
         sortedDogmaEffects,
-        (effect) => dogmaMeta.effects[effect.effect_id]?.categoryId,
+        (effect) => effect.meta.categoryId,
         dogmaMeta.effectCategories,
       ),
-    [sortedDogmaEffects, dogmaMeta.effects, dogmaMeta.effectCategories],
+    [sortedDogmaEffects, dogmaMeta.effectCategories],
   );
 
   // Physical properties — only render the ones this type actually defines.
   const propertyItems = useMemo(() => {
     const items: { label: string; value: string }[] = [];
-    const push = (label: string, value: number | undefined, unit?: string) => {
-      if (value === undefined) return;
+    const push = (label: string, value: number | null, unit?: string) => {
+      if (value === null) return;
       items.push({
         label,
         value: unit ? `${formatNumber(value)} ${unit}` : formatNumber(value),
       });
     };
-    push("Volume", typeData?.volume, "m³");
-    push("Packaged Volume", typeData?.packaged_volume, "m³");
-    push("Capacity", typeData?.capacity, "m³");
-    push("Mass", typeData?.mass, "kg");
-    push("Radius", typeData?.radius, "m");
-    push("Portion Size", typeData?.portion_size);
+    push("Volume", type.volume, "m³");
+    push("Packaged Volume", type.packagedVolume, "m³");
+    push("Capacity", type.capacity, "m³");
+    push("Mass", type.mass, "kg");
+    push("Radius", type.radius, "m");
+    push("Portion Size", type.portionSize);
     return items;
-  }, [typeData]);
+  }, [type]);
 
   const jitaSellPrice = marketStats?.sell.percentile;
   const heroPrice = jitaSellPrice ?? marketPrice?.average_price;
@@ -509,20 +404,7 @@ export default function TypePage({
   const hasAttributes =
     sortedDogmaAttributes.length > 0 || sortedDogmaEffects.length > 0;
   const hasMarket =
-    typeData?.market_group_id !== undefined ||
-    marketPrice !== undefined ||
-    marketStats != null;
-
-  if (!typeId) {
-    return (
-      <Container size="sm">
-        <Group>
-          <Loader />
-          <Text>Loading type information...</Text>
-        </Group>
-      </Container>
-    );
-  }
+    marketGroup !== null || marketPrice !== undefined || marketStats != null;
 
   return (
     <Container size="lg" py="md">
@@ -534,19 +416,25 @@ export default function TypePage({
               src={`https://images.evetech.net/types/${typeId}/${heroVariation}?size=${
                 isLargeImage ? 512 : 128
               }`}
-              alt={name ?? `Type ${typeId}`}
+              alt={name}
               w={isLargeImage ? 150 : 72}
               h={isLargeImage ? 150 : 72}
               fit="contain"
             />
           }
         >
-          <TypeInventoryBreadcrumbs typeId={typeId} fz="sm" />
+          <TypeInventoryBreadcrumbsDisplay
+            groupId={group.id}
+            groupName={group.name}
+            categoryId={categoryId}
+            categoryName={category.name}
+            fz="sm"
+          />
           <Group gap="sm" align="center">
             <Title order={1} size="h2">
-              {name ?? notAvailableText}
+              {name}
             </Title>
-            {typeData?.published === false && (
+            {!type.published && (
               <Badge color="red" variant="light">
                 Unpublished
               </Badge>
@@ -560,24 +448,18 @@ export default function TypePage({
           </Group>
 
           <Group gap="xs" align="center">
-            <GroupAnchor groupId={typeData?.group_id}>
-              <GroupName groupId={typeData?.group_id} />
-            </GroupAnchor>
-            {categoryId !== undefined && (
-              <>
-                <Text c="dimmed">·</Text>
-                <CategoryAnchor categoryId={categoryId}>
-                  <CategoryName categoryId={categoryId} />
-                </CategoryAnchor>
-              </>
-            )}
+            <GroupAnchor groupId={group.id}>{group.name}</GroupAnchor>
+            <Text c="dimmed">·</Text>
+            <CategoryAnchor categoryId={categoryId}>
+              {category.name}
+            </CategoryAnchor>
           </Group>
 
           <Group gap="xl">
-            {typeData?.volume !== undefined && (
+            {type.volume !== null && (
               <HeroStat
                 label="Volume"
-                value={`${formatNumber(typeData.volume)} m³`}
+                value={`${formatNumber(type.volume)} m³`}
               />
             )}
             {heroPrice !== undefined && (
@@ -723,14 +605,6 @@ export default function TypePage({
                 Insurance
               </Tabs.Tab>
             )}
-            {description && (
-              <Tabs.Tab
-                value="description"
-                leftSection={<WindowNoteIcon size={16} alt="" />}
-              >
-                Description
-              </Tabs.Tab>
-            )}
             {typeLists.length > 0 && (
               <Tabs.Tab
                 value="type-lists"
@@ -762,6 +636,19 @@ export default function TypePage({
           {/* Overview */}
           <Tabs.Panel value="overview" pt="lg">
             <Stack gap="lg">
+              {description && (
+                <Stack gap="sm">
+                  <SectionHeading icon={<WindowNoteIcon size={18} alt="" />}>
+                    Description
+                  </SectionHeading>
+                  <Paper withBorder radius="md" p="md">
+                    <MailMessageViewer
+                      content={sanitizeFormattedEveString(description)}
+                    />
+                  </Paper>
+                </Stack>
+              )}
+
               <Stack gap="sm">
                 <SectionHeading icon={<WindowInfoIcon size={18} alt="" />}>
                   Identity &amp; Classification
@@ -771,49 +658,33 @@ export default function TypePage({
                   <StatCard
                     label="Group"
                     value={
-                      <GroupAnchor groupId={typeData?.group_id}>
-                        <GroupName groupId={typeData?.group_id} />
-                      </GroupAnchor>
+                      <GroupAnchor groupId={group.id}>{group.name}</GroupAnchor>
                     }
-                    sub={
-                      typeData?.group_id === undefined
-                        ? undefined
-                        : `ID ${typeData.group_id}`
-                    }
+                    sub={`ID ${group.id}`}
                   />
                   <StatCard
                     label="Category"
                     value={
-                      categoryId === undefined ? (
-                        notAvailableText
-                      ) : (
-                        <CategoryAnchor categoryId={categoryId}>
-                          <CategoryName categoryId={categoryId} />
-                        </CategoryAnchor>
-                      )
+                      <CategoryAnchor categoryId={categoryId}>
+                        {category.name}
+                      </CategoryAnchor>
                     }
-                    sub={
-                      categoryId === undefined ? undefined : `ID ${categoryId}`
-                    }
+                    sub={`ID ${categoryId}`}
                   />
-                  {typeData?.market_group_id !== undefined && (
+                  {marketGroup && (
                     <StatCard
                       label="Market Group"
                       value={
-                        <MarketGroupAnchor
-                          marketGroupId={typeData.market_group_id}
-                        >
-                          <MarketGroupName
-                            marketGroupId={typeData.market_group_id}
-                          />
+                        <MarketGroupAnchor marketGroupId={marketGroup.id}>
+                          {marketGroup.name}
                         </MarketGroupAnchor>
                       }
-                      sub={`ID ${typeData.market_group_id}`}
+                      sub={`ID ${marketGroup.id}`}
                     />
                   )}
                   <StatCard
                     label="Published"
-                    value={booleanBadge(typeData?.published)}
+                    value={booleanBadge(type.published)}
                   />
                 </SimpleGrid>
               </Stack>
@@ -920,19 +791,22 @@ export default function TypePage({
                           <Table highlightOnHover verticalSpacing="xs">
                             <Table.Tbody>
                               {category.attributes.map((attribute) => {
-                                const meta = attributeMetaById.get(
-                                  attribute.attribute_id,
-                                );
-                                const unit = meta?.unitId
-                                  ? unitById.get(meta.unitId)
+                                const { attributeId, iconId, unitId } =
+                                  attribute;
+                                const unit = unitId
+                                  ? {
+                                      unitId,
+                                      symbol: dogmaMeta.unitSymbols[unitId],
+                                    }
                                   : undefined;
-                                const label = meta?.displayName ?? meta?.name;
+                                const label =
+                                  attribute.displayName ?? attribute.name;
                                 return (
-                                  <Table.Tr key={attribute.attribute_id}>
+                                  <Table.Tr key={attributeId}>
                                     <Table.Td style={{ width: 36 }}>
-                                      {meta?.iconId ? (
+                                      {iconId ? (
                                         <EveIconAvatar
-                                          iconId={meta.iconId}
+                                          iconId={iconId}
                                           size="sm"
                                           alt={label}
                                         />
@@ -940,11 +814,9 @@ export default function TypePage({
                                     </Table.Td>
                                     <Table.Td>
                                       <DogmaAttributeAnchor
-                                        attributeId={attribute.attribute_id}
+                                        attributeId={attributeId}
                                       >
-                                        {label ?? (
-                                          <Skeleton height="1em" width="10ch" />
-                                        )}
+                                        {label ?? `Attribute ${attributeId}`}
                                       </DogmaAttributeAnchor>
                                     </Table.Td>
                                     <Table.Td ta="right">
@@ -999,15 +871,15 @@ export default function TypePage({
                             </Table.Thead>
                             <Table.Tbody>
                               {group.items.map((effect) => (
-                                <Table.Tr key={effect.effect_id}>
+                                <Table.Tr key={effect.effectId}>
                                   <Table.Td>
                                     <TypeEffectCell
-                                      effectId={effect.effect_id}
-                                      meta={dogmaMeta.effects[effect.effect_id]}
+                                      effectId={effect.effectId}
+                                      meta={effect.meta}
                                     />
                                   </Table.Td>
                                   <Table.Td ta="right">
-                                    {booleanBadge(effect.is_default)}
+                                    {booleanBadge(effect.meta.isDefault)}
                                   </Table.Td>
                                 </Table.Tr>
                               ))}
@@ -1121,17 +993,6 @@ export default function TypePage({
           {insurance && (
             <Tabs.Panel value="insurance" pt="lg">
               <InsuranceTab typeId={typeId} latest={insurance} />
-            </Tabs.Panel>
-          )}
-
-          {/* Description */}
-          {description && (
-            <Tabs.Panel value="description" pt="lg">
-              <Paper withBorder radius="md" p="md">
-                <MailMessageViewer
-                  content={sanitizeFormattedEveString(description)}
-                />
-              </Paper>
             </Tabs.Panel>
           )}
 

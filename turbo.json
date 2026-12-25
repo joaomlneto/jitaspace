@@ -9,7 +9,9 @@
     "DISCORD_BOT_TOKEN",
     "DISCORD_APPLICATION_ID",
     "DISCORD_PUBLIC_KEY",
-    "DISCORD_UPDATES_CHANNEL_ID",
+    "DISCORD_ADMIN_USER_IDS",
+    "DISCORD_ANNOUNCE_DEPLOYS",
+    "DISCORD_GUILD_ID",
     "ENABLE_EXPERIMENTAL_COREPACK",
     "EVE_BUILDS_DATABASE_SCHEMA",
     "EVE_BUILDS_DATABASE_URL",
@@ -51,10 +53,17 @@
     "VERCEL",
     "VERCEL_URL",
     "TRIGGER_VERSION",
+    "SENTRY_RELEASE",
     // Set by Next.js itself to identify the runtime ("nodejs" | "edge"), not
     // supplied by us — pass it through rather than hashing it. Surfaced by
     // turbo/no-undeclared-env-vars once env.ts came back under lint.
     "NEXT_RUNTIME",
+    // Set by `next build` while it runs, and by the build itself (the commit,
+    // inlined by next.config.mjs): read by apps/web to skip its startup hook
+    // during the build, and to know which commit it serves.
+    "NEXT_PHASE",
+    "DEPLOYED_COMMIT",
+    "VERCEL_GIT_COMMIT_SHA",
     "npm_lifecycle_event"
   ],
   "tasks": {
