@@ -53,25 +53,3 @@ export function base64UrlToUtf8(input: string): string {
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   return new TextDecoder().decode(bytes);
 }
-
-/**
- * Decode unpadded base64url to bytes, or return `null` if it is not exactly
- * what `jose` would have written.
- *
- * `jose`'s decoder is lenient: it accepts padding, whitespace, any value for the
- * unused low bits of the final character and, on some runtimes, the standard
- * alphabet.
- * Several different strings would then decode to the same bytes, and a proof
- * could be altered and still verify, so the round trip has to match.
- */
-export async function base64UrlToBytes(
-  input: string,
-): Promise<Uint8Array | null> {
-  const { base64url } = await import("jose");
-  try {
-    const bytes = base64url.decode(input);
-    return input !== "" && base64url.encode(bytes) === input ? bytes : null;
-  } catch {
-    return null;
-  }
-}

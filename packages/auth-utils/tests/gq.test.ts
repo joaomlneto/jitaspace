@@ -5,7 +5,7 @@ import { shake256 } from "@noble/hashes/sha3.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { base64url } from "jose";
 
-import { gqRandomness, gqSign, gqVerify, randomBelow } from "../utils/gq";
+import { gqRandomness, gqSign, gqVerify } from "../utils/gq";
 import {
   VECTOR_N as n,
   VECTOR,
@@ -32,26 +32,24 @@ const withResponse = (proof: Uint8Array, index: number, value: bigint) => {
 const responseOf = (proof: Uint8Array, index: number) =>
   bytesToNumberBE(proof.subarray(32 + index * K, 32 + (index + 1) * K));
 
-describe("randomBelow", () => {
-  it("draws again on 0 and on values of at least n", async () => {
-    const draws = [0n, n, n + 1n, (1n << 2048n) - 1n, n - 1n];
-    const spy = jest
-      .spyOn(crypto, "getRandomValues")
-      .mockImplementation((array) => {
-        (array as Uint8Array).set(numberToBytesBE(draws.shift() ?? 0n, K));
-        return array;
-      });
+describe("gqRandomness", () => {
+  /** Make the platform draw `draws` in turn, and then 2 for ever. */
+  const mockDraws = (...draws: bigint[]) =>
+    jest.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+      (array as Uint8Array).set(numberToBytesBE(draws.shift() ?? 2n, K));
+      return array;
+    });
 
-    await expect(randomBelow(n)).resolves.toBe(n - 1n);
-    expect(spy).toHaveBeenCalledTimes(5);
+  it("draws again on 0 and on values of at least n", async () => {
+    const spy = mockDraws(0n, n, n + 1n, (1n << 2048n) - 1n, n - 1n);
+    const values = await gqRandomness(n);
+    expect(values).toEqual([n - 1n, ...Array<bigint>(15).fill(2n)]);
+    expect(spy).toHaveBeenCalledTimes(20);
   });
 
   it("accepts 1, the smallest allowed value", async () => {
-    jest.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
-      (array as Uint8Array).set(numberToBytesBE(1n, K));
-      return array;
-    });
-    await expect(randomBelow(n)).resolves.toBe(1n);
+    mockDraws(1n);
+    expect((await gqRandomness(n))[0]).toBe(1n);
   });
 
   it("gives every round its own value", async () => {

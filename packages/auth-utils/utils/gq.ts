@@ -44,6 +44,19 @@ function challengeAt(challenges: Uint8Array, index: number): Uint8Array {
   return challenges.subarray(start, start + CHALLENGE_BYTES);
 }
 
+/** Loaded on use: these ship ES modules only, and most callers never need them. */
+async function loadLibraries() {
+  const [modular, bytes, { sha256 }, { shake256 }] = await Promise.all([
+    import("@noble/curves/abstract/modular.js"),
+    import("@noble/curves/utils.js"),
+    import("@noble/hashes/sha2.js"),
+    import("@noble/hashes/sha3.js"),
+  ]);
+  return { ...modular, ...bytes, sha256, shake256 };
+}
+
+type Libraries = Awaited<ReturnType<typeof loadLibraries>>;
+
 /**
  * A uniform random integer in `[1, n)`.
  *
@@ -51,38 +64,28 @@ function challengeAt(challenges: Uint8Array, index: number): Uint8Array {
  * a bias in the per-round randomness leaks the signature over many proofs.
  * Noble's `mapHashToField` reduces, which is why it is not used here.
  */
-export async function randomBelow(n: bigint): Promise<bigint> {
-  const { getFieldBytesLength } =
-    await import("@noble/curves/abstract/modular.js");
-  const { bytesToNumberBE, inRange, randomBytes } =
-    await import("@noble/curves/utils.js");
-  const k = getFieldBytesLength(n);
+function randomBelow(lib: Libraries, n: bigint): bigint {
+  const k = lib.getFieldBytesLength(n);
   for (;;) {
-    const candidate = bytesToNumberBE(randomBytes(k));
-    if (inRange(candidate, 1n, n)) return candidate;
+    const candidate = lib.bytesToNumberBE(lib.randomBytes(k));
+    if (lib.inRange(candidate, 1n, n)) return candidate;
   }
 }
 
 /** Fresh randomness for one {@link gqSign} call. Never use a result twice. */
 export async function gqRandomness(n: bigint): Promise<bigint[]> {
-  const values: bigint[] = [];
-  while (values.length < GQ_ROUNDS) {
-    values.push(await randomBelow(n));
-  }
-  return values;
+  const lib = await loadLibraries();
+  return Array.from({ length: GQ_ROUNDS }, () => randomBelow(lib, n));
 }
 
 /** The PKCS#1 v1.5 SHA-256 encoding of `text` for a `k`-byte modulus. */
-async function encodeIdentity(text: string, k: number): Promise<bigint> {
-  const { bytesToNumberBE, concatBytes } =
-    await import("@noble/curves/utils.js");
-  const { sha256 } = await import("@noble/hashes/sha2.js");
-  const digestInfo = concatBytes(
+function encodeIdentity(lib: Libraries, text: string, k: number): bigint {
+  const digestInfo = lib.concatBytes(
     SHA256_DIGEST_INFO,
-    sha256(new TextEncoder().encode(text)),
+    lib.sha256(new TextEncoder().encode(text)),
   );
-  return bytesToNumberBE(
-    concatBytes(
+  return lib.bytesToNumberBE(
+    lib.concatBytes(
       Uint8Array.of(0x00, 0x01),
       new Uint8Array(k - digestInfo.length - 3).fill(0xff),
       Uint8Array.of(0x00),
@@ -92,17 +95,15 @@ async function encodeIdentity(text: string, k: number): Promise<bigint> {
 }
 
 /** `SHAKE256(W || message)`, the challenges for every round back to back. */
-async function hashChallenges(
+function hashChallenges(
+  lib: Libraries,
   commitments: bigint[],
   message: string,
   k: number,
-): Promise<Uint8Array> {
-  const { concatBytes, numberToBytesBE } =
-    await import("@noble/curves/utils.js");
-  const { shake256 } = await import("@noble/hashes/sha3.js");
-  return shake256(
-    concatBytes(
-      ...commitments.map((w) => numberToBytesBE(w, k)),
+): Uint8Array {
+  return lib.shake256(
+    lib.concatBytes(
+      ...commitments.map((w) => lib.numberToBytesBE(w, k)),
       new TextEncoder().encode(message),
     ),
     { dkLen: CHALLENGES_BYTES },
@@ -127,10 +128,8 @@ export async function gqSign(params: {
   randomness: bigint[];
 }): Promise<Uint8Array> {
   const { signature, message, n, randomness } = params;
-  const { getFieldBytesLength, invert, pow } =
-    await import("@noble/curves/abstract/modular.js");
-  const { bytesToNumberBE, concatBytes, inRange, numberToBytesBE } =
-    await import("@noble/curves/utils.js");
+  const lib = await loadLibraries();
+  const { bytesToNumberBE, inRange, invert, numberToBytesBE, pow } = lib;
   if (
     randomness.length !== GQ_ROUNDS ||
     !randomness.every((r) => inRange(r, 1n, n))
@@ -140,20 +139,20 @@ export async function gqSign(params: {
 
   // Invert a blinded value: the running time of the Euclidean algorithm depends
   // on its input, and must not depend on the signature.
-  const blinding = await randomBelow(n);
+  const blinding = randomBelow(lib, n);
   const blinded = (bytesToNumberBE(signature) * blinding) % n;
   const q = (blinding * invert(blinded, n)) % n;
 
-  const k = getFieldBytesLength(n);
+  const k = lib.getFieldBytesLength(n);
   const commitments = randomness.map((r) => pow(r, GQ_PUBLIC_EXPONENT, n));
-  const challenges = await hashChallenges(commitments, message, k);
+  const challenges = hashChallenges(lib, commitments, message, k);
   const responses = randomness.map((r, i) =>
     numberToBytesBE(
       (r * pow(q, bytesToNumberBE(challengeAt(challenges, i)), n)) % n,
       k,
     ),
   );
-  return concatBytes(challenges, ...responses);
+  return lib.concatBytes(challenges, ...responses);
 }
 
 /**
@@ -167,11 +166,9 @@ export async function gqVerify(params: {
   n: bigint;
 }): Promise<boolean> {
   const { proof, identity, message, n } = params;
-  const { getFieldBytesLength, pow } =
-    await import("@noble/curves/abstract/modular.js");
-  const { bytesToNumberBE, equalBytes, inRange } =
-    await import("@noble/curves/utils.js");
-  const k = getFieldBytesLength(n);
+  const lib = await loadLibraries();
+  const { bytesToNumberBE, inRange, pow } = lib;
+  const k = lib.getFieldBytesLength(n);
   if (proof.length !== CHALLENGES_BYTES + GQ_ROUNDS * k) return false;
 
   const challenges = proof.subarray(0, CHALLENGES_BYTES);
@@ -181,12 +178,15 @@ export async function gqVerify(params: {
   });
   if (!responses.every((s) => inRange(s, 1n, n))) return false;
 
-  const g = await encodeIdentity(identity, k);
+  const g = encodeIdentity(lib, identity, k);
   const commitments = responses.map(
     (s, i) =>
       (pow(s, GQ_PUBLIC_EXPONENT, n) *
         pow(g, bytesToNumberBE(challengeAt(challenges, i)), n)) %
       n,
   );
-  return equalBytes(await hashChallenges(commitments, message, k), challenges);
+  return lib.equalBytes(
+    hashChallenges(lib, commitments, message, k),
+    challenges,
+  );
 }

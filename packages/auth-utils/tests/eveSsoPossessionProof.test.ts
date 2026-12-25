@@ -234,6 +234,8 @@ describe("createEveSsoPossessionProof", () => {
     ["has four segments", () => `${token}.AAAA`],
     ["has an empty segment", () => `${splitJwt(token)[0]}..AAAA`],
     ["is not base64url", () => token.replace(".", ".=")],
+    ["has padding", () => `${token}==`],
+    ["has whitespace", () => `${token}\n`],
     ["has a header that is not JSON", () => `${encodeText("{")}.AAAA.AAAA`],
     ["has a header that is not an object", () => `${encodeJson([])}.AAAA.AAAA`],
     [
@@ -348,6 +350,19 @@ describe("verifyEveSsoPossessionProof", () => {
         () => splitJwt(proof).slice(0, 2).join(".") + ".",
       ],
       ["is not base64url", () => `${proof}=`],
+      ["has whitespace", () => `${proof}\n`],
+      [
+        "uses the standard alphabet",
+        () => `${splitJwt(proof).slice(0, 2).join(".")}.+/+/`,
+      ],
+      [
+        "has non-zero unused bits",
+        () => `${splitJwt(proof).slice(0, 2).join(".")}.AB`,
+      ],
+      [
+        "has a segment of impossible length",
+        () => `${splitJwt(proof).slice(0, 2).join(".")}.AAAAA`,
+      ],
       ["has a header that is not JSON", () => `${encodeText("x")}.AAAA.AAAA`],
       [
         "has a header that is not an object",
