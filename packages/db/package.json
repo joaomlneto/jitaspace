@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/db",
   "description": "JitaSpace Database",
-  "version": "0.1.0",
+  "version": "3.8.0",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",
@@ -65,7 +65,7 @@
     "prettier": "^3.8.3",
     "prisma": "^7.8.0",
     "tsup": "^9.0.0",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

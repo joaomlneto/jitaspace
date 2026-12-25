@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   Anchor,
   Badge,
+  Breadcrumbs,
   Button,
   Container,
   Group,
@@ -24,9 +25,7 @@ import {
   AllianceName,
   CorporationName,
   FactionName,
-  SolarSystemName,
   SolarSystemSovereigntyAvatar,
-  StationName,
 } from "@jitaspace/eve-components";
 import {
   CategoryDestroyCapsuleerIcon,
@@ -49,26 +48,26 @@ import {
   FactionAvatar,
   formatSecurityStatus,
   isLightSecurityStatus,
+  PlanetAvatar,
   Position3DText,
   securityStatusBand,
   securityStatusColor,
-} from "@jitaspace/ui";
-
-import type { SolarSystemContents, SolarSystemSdeInfo } from "./types";
-import { SetAutopilotDestinationActionIcon } from "~/components/ActionIcon";
-import { StationAnchor } from "~/components/Anchor";
-import {
-  PlanetAvatar,
+  SolarSystemSecurityStatusBadge,
   SolarSystemStarAvatar,
   StarAvatar,
   StargateAvatar,
   StationAvatar,
-} from "~/components/Avatar";
-import { SolarSystemSecurityStatusBadge } from "~/components/Badge";
-import { SolarSystemBreadcrumbs } from "~/components/Breadcrumbs";
+} from "@jitaspace/ui";
+
+import type { SolarSystemSdeInfo, SystemPlanet, SystemStargate } from "./types";
+import { SetAutopilotDestinationActionIcon } from "~/components/ActionIcon";
+import {
+  ConstellationAnchor,
+  RegionAnchor,
+  StationAnchor,
+} from "~/components/Anchor";
 import { SectionHeader } from "~/components/Home";
 import { SolarSystem3D } from "~/components/SolarSystem3D";
-import { PlanetName, StarName } from "~/components/Text";
 import classes from "./page.module.css";
 
 interface SovereigntyEntry {
@@ -165,12 +164,9 @@ function FlagChip({
   );
 }
 
-/** The star, then every planet with its moon / belt tally. */
-function PlanetRow({
-  planetId,
-  moons,
-  belts,
-}: Readonly<{ planetId: number; moons: number; belts: number }>) {
+/** A planet with its moon / belt tally. */
+function PlanetRow({ planet }: Readonly<{ planet: SystemPlanet }>) {
+  const { planetId, moonCount: moons, beltCount: belts } = planet;
   return (
     <Anchor
       component={Link}
@@ -179,13 +175,10 @@ function PlanetRow({
       c="inherit"
       className={classes.row}
     >
-      <PlanetAvatar planetId={planetId} size="md" radius={999} />
-      <PlanetName
-        span
-        planetId={planetId}
-        fw={500}
-        style={{ flex: 1, minWidth: 0 }}
-      />
+      <PlanetAvatar typeId={planet.typeId} size="md" radius={999} />
+      <Text span fw={500} style={{ flex: 1, minWidth: 0 }}>
+        {planet.name}
+      </Text>
       <Group gap={6} wrap="nowrap">
         {moons > 0 && (
           <Badge
@@ -214,25 +207,25 @@ function PlanetRow({
 
 /** A stargate rendered as a jump to its destination system. */
 function StargateConnection({
-  stargateId,
-  destinationSystemId,
-}: Readonly<{ stargateId: number; destinationSystemId: number | null }>) {
-  const destination = destinationSystemId ?? undefined;
+  stargate: { typeId, destination },
+}: Readonly<{ stargate: SystemStargate }>) {
+  if (!destination) return null;
   return (
     <Anchor
       component={Link}
-      href={destinationSystemId ? `/system/${destinationSystemId}` : "#"}
+      href={`/system/${destination.id}`}
       underline="never"
       c="inherit"
       className={classes.row}
     >
-      <StargateAvatar stargateId={stargateId} size="sm" radius={999} />
-      <SolarSystemSecurityStatusBadge solarSystemId={destination} size="sm" />
-      <SolarSystemName
-        span
-        solarSystemId={destination}
-        style={{ flex: 1, minWidth: 0 }}
+      <StargateAvatar typeId={typeId} size="sm" radius={999} />
+      <SolarSystemSecurityStatusBadge
+        securityStatus={destination.securityStatus}
+        size="sm"
       />
+      <Text span style={{ flex: 1, minWidth: 0 }}>
+        {destination.name}
+      </Text>
       <IconChevronRight size={16} color="var(--mantine-color-dimmed)" />
     </Anchor>
   );
@@ -388,17 +381,7 @@ function SystemControlPanels({
 }
 
 /** The "System Information" panel: physical data, faction owner and traits. */
-function SystemInfoSection({
-  securityStatus,
-  securityClass,
-  star,
-  sde,
-}: Readonly<{
-  securityStatus?: number;
-  securityClass?: string;
-  star?: SolarSystemContents["star"];
-  sde?: SolarSystemSdeInfo | null;
-}>) {
+function SystemInfoSection({ sde }: Readonly<{ sde: SolarSystemSdeInfo }>) {
   return (
     <section>
       <SectionHeader title="System Information" />
@@ -406,17 +389,17 @@ function SystemInfoSection({
         <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="lg">
           <InfoItem
             label="Security Status"
-            value={securityStatus?.toFixed(2) ?? "—"}
+            value={sde.securityStatus.toFixed(2)}
           />
-          <InfoItem label="Security Class" value={securityClass ?? "—"} />
-          <InfoItem label="Star Type" value={star?.spectralClass ?? "—"} />
+          <InfoItem label="Security Class" value={sde.securityClass ?? "—"} />
+          <InfoItem label="Star Type" value={sde.star?.spectralClass ?? "—"} />
           <InfoItem
             label="Temperature"
-            value={withUnit(star?.temperature, "K")}
+            value={withUnit(sde.star?.temperature, "K")}
           />
-          <InfoItem label="Luminosity" value={formatNumber(sde?.luminosity)} />
-          <InfoItem label="Radius" value={withUnit(sde?.radius, "m")} />
-          {sde?.wormholeClassId != null && (
+          <InfoItem label="Luminosity" value={formatNumber(sde.luminosity)} />
+          <InfoItem label="Radius" value={withUnit(sde.radius, "m")} />
+          {sde.wormholeClassId !== null && (
             <InfoItem
               label="Wormhole Class"
               value={String(sde.wormholeClassId)}
@@ -428,7 +411,7 @@ function SystemInfoSection({
               <Position3DText
                 size="xs"
                 position={
-                  sde?.position
+                  sde.position
                     ? [sde.position.x, sde.position.y, sde.position.z]
                     : undefined
                 }
@@ -437,30 +420,28 @@ function SystemInfoSection({
           />
         </SimpleGrid>
 
-        {sde?.factionId != null && (
+        {sde.faction && (
           <Group gap="sm" mt="lg">
-            <FactionAvatar factionId={sde.factionId} size={28} radius={999} />
+            <FactionAvatar factionId={sde.faction.id} size={28} radius={999} />
             <div>
               <Text size="xs" c="dimmed" className={classes.statLabel}>
                 Faction
               </Text>
               <Text size="sm" fw={500}>
-                <FactionName span factionId={sde.factionId} />
+                {sde.faction.name}
               </Text>
             </div>
           </Group>
         )}
 
-        {sde && (
-          <Group gap="xs" mt="lg">
-            <FlagChip label="Trade Hub" active={sde.isHub} />
-            <FlagChip label="Border" active={sde.isBorder} />
-            <FlagChip label="Fringe" active={sde.isFringe} />
-            <FlagChip label="Corridor" active={sde.isCorridor} />
-            <FlagChip label="International" active={sde.isInternational} />
-            <FlagChip label="Regional" active={sde.isRegional} />
-          </Group>
-        )}
+        <Group gap="xs" mt="lg">
+          <FlagChip label="Trade Hub" active={sde.isHub} />
+          <FlagChip label="Border" active={sde.isBorder} />
+          <FlagChip label="Fringe" active={sde.isFringe} />
+          <FlagChip label="Corridor" active={sde.isCorridor} />
+          <FlagChip label="International" active={sde.isInternational} />
+          <FlagChip label="Regional" active={sde.isRegional} />
+        </Group>
       </Paper>
     </section>
   );
@@ -486,15 +467,12 @@ export default function Page({
   systemId,
   systemName,
   sde,
-  contents,
 }: Readonly<{
   systemId: number;
   systemName: string;
-  sde: SolarSystemSdeInfo | null;
-  contents: SolarSystemContents;
+  sde: SolarSystemSdeInfo;
 }>) {
   const character = useSelectedCharacter();
-  const { starId, star, planets, stargates, stationIds: stations } = contents;
   const sov = useSolarSystemSovereignty(systemId) as
     | SovereigntyEntry
     | undefined;
@@ -505,17 +483,12 @@ export default function Page({
   const { data: fwSystems } = useGetFwSystems();
   const [show3D, setShow3D] = useState(false);
 
-  if (!Number.isFinite(systemId)) {
-    return null;
-  }
-
-  const { securityStatus } = contents;
+  const { securityStatus, star, planets, stargates, stations } = sde;
   const secColor = securityStatusColor(securityStatus);
   const isWormhole = securityStatus < -0.9;
   const band = getSecurityBand(securityStatus, isWormhole);
   const secColorStyle = { "--sec-color": secColor } as CSSProperties;
 
-  const planetCount = planets.length;
   const moonCount = planets.reduce((sum, p) => sum + p.moonCount, 0);
   const beltCount = planets.reduce((sum, p) => sum + p.beltCount, 0);
 
@@ -551,17 +524,25 @@ export default function Page({
           >
             <div className={classes.starWrap} style={secColorStyle}>
               <SolarSystemStarAvatar
-                solarSystemId={systemId}
+                typeId={star?.typeId}
                 size={112}
                 radius={999}
               />
             </div>
             <Stack gap="sm" style={{ flex: "1 1 320px", minWidth: 0 }}>
-              <SolarSystemBreadcrumbs
-                solarSystemId={systemId}
-                hideSolarSystem
-                textProps={{ size: "sm" }}
-              />
+              <Breadcrumbs>
+                {sde.region && (
+                  <RegionAnchor regionId={sde.region.id} size="sm">
+                    {sde.region.name}
+                  </RegionAnchor>
+                )}
+                <ConstellationAnchor
+                  constellationId={sde.constellation.id}
+                  size="sm"
+                >
+                  {sde.constellation.name}
+                </ConstellationAnchor>
+              </Breadcrumbs>
               <Group gap="sm" align="center">
                 <Title order={1} className={classes.title}>
                   {systemName}
@@ -586,11 +567,9 @@ export default function Page({
                 >
                   {formatSecurityStatus(securityStatus)}
                 </span>
-                {band && (
-                  <Text fw={600} className={classes.band}>
-                    {band}
-                  </Text>
-                )}
+                <Text fw={600} className={classes.band}>
+                  {band}
+                </Text>
                 {hasSovereignty && sov && (
                   <div className={classes.holderChip}>
                     <SolarSystemSovereigntyAvatar
@@ -606,8 +585,8 @@ export default function Page({
               </Group>
 
               <Text size="sm" c="dimmed">
-                {planetCount} planets · {moonCount} moons · {beltCount} belts ·{" "}
-                {stations.length} stations · {stargates.length} gates
+                {planets.length} planets · {moonCount} moons · {beltCount} belts
+                · {stations.length} stations · {stargates.length} gates
               </Text>
 
               <Group gap="xs" mt={4}>
@@ -704,51 +683,53 @@ export default function Page({
         {/* ---- Celestials + connections ---- */}
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
           <div>
-            <SectionHeader title="Celestials" count={planetCount} />
+            <SectionHeader title="Celestials" count={planets.length} />
             <Stack gap={2}>
-              {starId && (
+              {star && (
                 <div className={classes.row}>
-                  <StarAvatar starId={starId} size="md" radius={999} />
+                  <StarAvatar typeId={star.typeId} size="md" radius={999} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <StarName span starId={starId} fw={500} />
+                    <Text span fw={500}>
+                      {star.name}
+                    </Text>
                     <Text size="xs" c="dimmed">
-                      {star?.spectralClass ?? "Star"}
-                      {star && ` · ${star.temperature.toLocaleString()} K`}
+                      {star.spectralClass} · {withUnit(star.temperature, "K")}
                     </Text>
                   </div>
                 </div>
               )}
               {planets.map((planet) => (
-                <PlanetRow
-                  key={planet.planetId}
-                  planetId={planet.planetId}
-                  moons={planet.moonCount}
-                  belts={planet.beltCount}
-                />
+                <PlanetRow key={planet.planetId} planet={planet} />
               ))}
+              {!star && planets.length === 0 && (
+                <Text size="sm" c="dimmed">
+                  No star or planets in this system.
+                </Text>
+              )}
             </Stack>
           </div>
 
           <div>
             <SectionHeader title="Stargates" count={stargates.length} />
             <Stack gap={2} mb="lg">
-              {stargates.map(({ stargateId, destinationSystemId }) => (
+              {stargates.map((stargate) => (
                 <StargateConnection
-                  key={stargateId}
-                  stargateId={stargateId}
-                  destinationSystemId={destinationSystemId}
+                  key={stargate.stargateId}
+                  stargate={stargate}
                 />
               ))}
               {stargates.length === 0 && (
                 <Text size="sm" c="dimmed">
-                  No stargates — this system is only reachable by wormhole.
+                  {isWormhole
+                    ? "No stargates — this system is only reachable by wormhole."
+                    : "No stargates in this system."}
                 </Text>
               )}
             </Stack>
 
             <SectionHeader title="Stations" count={stations.length} />
             <Stack gap={2}>
-              {stations.map((stationId) => (
+              {stations.map(({ stationId, name, typeId }) => (
                 <StationAnchor
                   key={stationId}
                   stationId={stationId}
@@ -756,12 +737,10 @@ export default function Page({
                   c="inherit"
                   className={classes.row}
                 >
-                  <StationAvatar stationId={stationId} size="sm" radius={999} />
-                  <StationName
-                    span
-                    stationId={stationId}
-                    style={{ flex: 1, minWidth: 0 }}
-                  />
+                  <StationAvatar typeId={typeId} size="sm" radius={999} />
+                  <Text span style={{ flex: 1, minWidth: 0 }}>
+                    {name}
+                  </Text>
                 </StationAnchor>
               ))}
               {stations.length === 0 && (
@@ -793,12 +772,7 @@ export default function Page({
         )}
 
         {/* ---- System information ---- */}
-        <SystemInfoSection
-          securityStatus={securityStatus}
-          securityClass={contents.securityClass ?? undefined}
-          star={star}
-          sde={sde}
-        />
+        <SystemInfoSection sde={sde} />
 
         {/* ---- 3D system map (loaded on demand — pulls in three.js) ---- */}
         <section>

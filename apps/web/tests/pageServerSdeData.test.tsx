@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 type Row = Record<string, unknown> | null;
 
 const solarSystemFindUnique = jest.fn<(args?: unknown) => Promise<Row>>();
+const factionFindUnique = jest.fn<(args?: unknown) => Promise<Row>>();
 const typeFindUnique = jest.fn<(args?: unknown) => Promise<Row>>();
 const typeAttributeFindMany =
   jest.fn<(args?: unknown) => Promise<Record<string, unknown>[]>>();
@@ -35,6 +36,7 @@ const insurancePriceFindFirst = jest.fn<(args?: unknown) => Promise<Row>>();
 jest.mock("~/lib/db", () => ({
   prisma: {
     solarSystem: { findUnique: (a?: unknown) => solarSystemFindUnique(a) },
+    faction: { findUnique: (a?: unknown) => factionFindUnique(a) },
     type: {
       findUnique: (a?: unknown) => typeFindUnique(a),
       findMany: (a?: unknown) => typeFindMany(a),
@@ -115,6 +117,7 @@ async function runRoute(
 
 beforeEach(() => {
   solarSystemFindUnique.mockReset();
+  factionFindUnique.mockReset().mockResolvedValue({ name: "Caldari State" });
   typeFindUnique.mockReset();
   typeAttributeFindMany.mockReset().mockResolvedValue([]);
   typeFindMany.mockReset().mockResolvedValue([]);
@@ -135,6 +138,40 @@ beforeEach(() => {
 describe("system route server data", () => {
   const columns = {
     name: "Jita",
+    securityStatus: "0.945913",
+    securityClass: "B",
+    star: {
+      starId: 40009076,
+      name: "Jita",
+      typeId: 3796,
+      spectralClass: "K2 V",
+      temperature: "3953",
+    },
+    Planet: [
+      {
+        planetId: 40009077,
+        name: "Jita I",
+        typeId: 2016,
+        _count: { moons: 2, asteroidBelts: 1 },
+      },
+    ],
+    stargates: [
+      {
+        stargateId: 50001248,
+        typeId: 16,
+        DestinationStargate: {
+          solarSystem: {
+            solarSystemId: 30000144,
+            name: "Perimeter",
+            securityStatus: "0.9531",
+          },
+        },
+      },
+      { stargateId: 50001249, typeId: 16, DestinationStargate: null },
+    ],
+    stations: [
+      { stationId: 60003760, name: "Jita IV - Moon 4", typeId: 52678 },
+    ],
     luminosity: 1.5,
     radius: 100,
     wormholeClassId: null,
@@ -142,29 +179,18 @@ describe("system route server data", () => {
     positionY: 2,
     positionZ: 3,
     factionId: 500001,
-    constellation: { factionId: null, region: { factionId: null } },
+    constellation: {
+      constellationId: 20000020,
+      name: "Kimotoro",
+      factionId: null,
+      region: { regionId: 10000002, name: "The Forge", factionId: null },
+    },
     isHub: true,
     isBorder: null,
     isFringe: false,
     isCorridor: null,
     isInternational: true,
     isRegional: null,
-    securityStatus: "0.945913",
-    securityClass: "B",
-    starId: 40009076,
-    star: { spectralClass: "F1 V", temperature: BigInt(7305) },
-    Planet: [
-      { planetId: 40009077, _count: { moons: 0, asteroidBelts: 1 } },
-      { planetId: 40009082, _count: { moons: 12, asteroidBelts: 0 } },
-    ],
-    stargates: [
-      {
-        stargateId: 50001248,
-        DestinationStargate: { solarSystemId: 30000140 },
-      },
-      { stargateId: 50001249, DestinationStargate: null },
-    ],
-    stations: [{ stationId: 60003760 }],
   };
 
   it("maps the SDE columns onto the client prop, folding position into one object", async () => {
@@ -176,11 +202,48 @@ describe("system route server data", () => {
 
     expect(props.systemName).toBe("Jita");
     expect(props.sde).toEqual({
+      // Decimal columns become plain numbers: a Decimal cannot cross to the
+      // client page.
+      securityStatus: 0.945913,
+      securityClass: "B",
+      constellation: { id: 20000020, name: "Kimotoro" },
+      region: { id: 10000002, name: "The Forge" },
+      star: {
+        starId: 40009076,
+        name: "Jita",
+        typeId: 3796,
+        spectralClass: "K2 V",
+        temperature: 3953,
+      },
+      planets: [
+        {
+          planetId: 40009077,
+          name: "Jita I",
+          typeId: 2016,
+          moonCount: 2,
+          beltCount: 1,
+        },
+      ],
+      stargates: [
+        {
+          stargateId: 50001248,
+          typeId: 16,
+          destination: {
+            id: 30000144,
+            name: "Perimeter",
+            securityStatus: 0.9531,
+          },
+        },
+        { stargateId: 50001249, typeId: 16, destination: null },
+      ],
+      stations: [
+        { stationId: 60003760, name: "Jita IV - Moon 4", typeId: 52678 },
+      ],
       luminosity: 1.5,
       radius: 100,
       wormholeClassId: null,
       position: { x: 1, y: 2, z: 3 },
-      factionId: 500001,
+      faction: { id: 500001, name: "Caldari State" },
       // Null flags normalize to false — FlagChip takes a plain boolean.
       isHub: true,
       isBorder: false,
@@ -188,30 +251,6 @@ describe("system route server data", () => {
       isCorridor: false,
       isInternational: true,
       isRegional: false,
-    });
-  });
-
-  it("lists the system's contents, as ESI's system record used to", async () => {
-    solarSystemFindUnique.mockResolvedValue(columns);
-
-    const props = await runRoute("~/app/system/[systemId]/page", {
-      systemId: "30000142",
-    });
-
-    expect(props.contents).toEqual({
-      securityStatus: 0.945913,
-      securityClass: "B",
-      starId: 40009076,
-      star: { spectralClass: "F1 V", temperature: 7305 },
-      planets: [
-        { planetId: 40009077, moonCount: 0, beltCount: 1 },
-        { planetId: 40009082, moonCount: 12, beltCount: 0 },
-      ],
-      stargates: [
-        { stargateId: 50001248, destinationSystemId: 30000140 },
-        { stargateId: 50001249, destinationSystemId: null },
-      ],
-      stationIds: [60003760],
     });
   });
 
@@ -235,10 +274,19 @@ describe("system route server data", () => {
       systemId: "30000142",
     });
 
-    expect((fromConstellation.sde as { factionId: unknown }).factionId).toBe(
-      500001,
-    );
-    expect((fromRegion.sde as { factionId: unknown }).factionId).toBe(500004);
+    expect(fromConstellation.sde).toMatchObject({ faction: { id: 500001 } });
+    expect(fromRegion.sde).toMatchObject({ faction: { id: 500004 } });
+  });
+
+  it("looks up no faction for a system that has none", async () => {
+    solarSystemFindUnique.mockResolvedValue({ ...columns, factionId: null });
+
+    const props = await runRoute("~/app/system/[systemId]/page", {
+      systemId: "30000142",
+    });
+
+    expect(props.sde).toMatchObject({ faction: null });
+    expect(factionFindUnique).not.toHaveBeenCalled();
   });
 
   it("reports a null position when a coordinate is missing", async () => {
@@ -292,6 +340,8 @@ describe("type route dogma metadata", () => {
     typeAttributeFindMany.mockResolvedValue([
       {
         attributeId: 9,
+        value: 350,
+        type: { radius: 31 },
         attribute: {
           displayName: "Structure Hitpoints",
           name: "hp",
@@ -311,6 +361,7 @@ describe("type route dogma metadata", () => {
     expect(props.dogmaMeta).toEqual({
       attributes: {
         9: {
+          value: 350,
           displayName: "Structure Hitpoints",
           name: "hp",
           iconId: 1389,
@@ -325,10 +376,38 @@ describe("type route dogma metadata", () => {
     });
   });
 
+  it("takes the radius from the type, whose dogma copy can be stale", async () => {
+    const attribute = {
+      displayName: "Radius",
+      name: "radius",
+      iconId: null,
+      unitId: null,
+      attributeCategoryId: null,
+      DogmaUnit: null,
+      attributeCategory: null,
+    };
+    const readRadius = async (radius: number | null) => {
+      typeAttributeFindMany.mockResolvedValue([
+        { attributeId: 162, value: 1, type: { radius }, attribute },
+      ]);
+      const props = await runRoute("~/app/type/[typeId]/page", {
+        typeId: "587",
+      });
+      return (
+        props.dogmaMeta as { attributes: Record<number, { value: number }> }
+      ).attributes[162]?.value;
+    };
+
+    expect(await readRadius(1000)).toBe(1000);
+    expect(await readRadius(null)).toBe(1);
+  });
+
   it("falls back to the unit's plain name when its symbol is blank", async () => {
     typeAttributeFindMany.mockResolvedValue([
       {
         attributeId: 9,
+        value: 350,
+        type: { radius: 31 },
         attribute: {
           displayName: null,
           name: "hp",
@@ -360,6 +439,8 @@ describe("type route dogma metadata", () => {
     typeAttributeFindMany.mockResolvedValue([
       {
         attributeId: 9,
+        value: 350,
+        type: { radius: 31 },
         attribute: {
           displayName: "Mass",
           name: "mass",
@@ -385,6 +466,7 @@ describe("type route dogma metadata", () => {
     typeEffectFindMany.mockResolvedValue([
       {
         effectId: 11,
+        isDefault: true,
         effect: {
           name: "loPower",
           displayName: "Low power",
@@ -395,6 +477,7 @@ describe("type route dogma metadata", () => {
       },
       {
         effectId: 5189,
+        isDefault: false,
         effect: {
           name: "trackingSpeedBonusEffectLasers",
           displayName: null,
@@ -404,6 +487,7 @@ describe("type route dogma metadata", () => {
       },
       {
         effectId: 16,
+        isDefault: false,
         effect: {
           name: "online",
           displayName: "  ",
@@ -419,18 +503,20 @@ describe("type route dogma metadata", () => {
 
     expect((props.dogmaMeta as { effects: unknown }).effects).toEqual({
       11: {
+        isDefault: true,
         name: "Low power",
         description: { text: "Requires a low power slot", source: "ccp" },
         categoryId: 0,
       },
       5189: {
+        isDefault: false,
         name: "trackingSpeedBonusEffectLasers",
         description: {
           text: "Increases the Turret Tracking of lasers.",
           source: "ai",
         },
       },
-      16: { name: "online", description: undefined },
+      16: { isDefault: false, name: "online", description: undefined },
     });
   });
 
@@ -594,7 +680,7 @@ describe("type route variations", () => {
     });
 
     expect(props.variations).toEqual([]);
-    expect(props.typeName).toBe("Large Shield Extender II");
+    expect(props.type).toMatchObject({ name: "Large Shield Extender II" });
     // Served, but kept out of the ISR cache so the next request retries.
     expect(connection).toHaveBeenCalled();
   });
@@ -677,7 +763,7 @@ describe("type route type lists", () => {
     });
 
     expect(props.typeLists).toEqual([]);
-    expect(props.typeName).toBe("Capsule");
+    expect(props.type).toMatchObject({ name: "Capsule" });
     // Served, but kept out of the ISR cache so the next request retries.
     expect(connection).toHaveBeenCalled();
   });
@@ -835,6 +921,14 @@ describe("type route item row", () => {
     typeId: 587,
     name: "Rifter",
     description: "A frigate.",
+    published: true,
+    volume: 27289,
+    packagedVolume: 2500,
+    capacity: 140,
+    mass: 1067000,
+    radius: 31,
+    portionSize: 1,
+    marketGroup: { marketGroupId: 64, name: "Minmatar" },
     variationParentTypeId: null,
     groupId: 25,
     group: { name: "Frigate", categoryId: 6, category: { name: "Ship" } },
@@ -847,7 +941,22 @@ describe("type route item row", () => {
       typeId: "587",
     });
 
-    expect(props.typeName).toBe("Rifter");
+    // What only our database can give a crawler: ESI's robots.txt bars it.
+    expect(props.type).toEqual({
+      typeId: 587,
+      name: "Rifter",
+      description: "A frigate.",
+      published: true,
+      volume: 27289,
+      packagedVolume: 2500,
+      capacity: 140,
+      mass: 1067000,
+      radius: 31,
+      portionSize: 1,
+      group: { id: 25, name: "Frigate" },
+      category: { id: 6, name: "Ship" },
+      marketGroup: { id: 64, name: "Minmatar" },
+    });
     expect(connection).not.toHaveBeenCalled();
   });
 

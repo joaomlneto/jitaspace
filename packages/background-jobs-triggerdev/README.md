@@ -23,7 +23,8 @@ Trigger.dev task (or a scheduled task for the cron job) and exported from
 1. Create a Trigger.dev project; set `TRIGGER_PROJECT_REF` (or edit the
    placeholder in `trigger.config.ts`).
 2. Provide the worker's runtime env in the Trigger.dev project: `DATABASE_URL`,
-   `REDIS_URL`, and optionally `DISCORD_BOT_TOKEN` / `DISCORD_UPDATES_CHANNEL_ID`.
+   `REDIS_URL`, and optionally `DISCORD_BOT_TOKEN` (failed tasks and the
+   killmail scraper post to the Discord channels routed with `/notify`).
    `revalidate-sde-cache` also needs the web app's `CRON_SECRET` (the same
    value), and `NEXT_PUBLIC_SITE_URL` if the app is not at
    `https://www.jita.space`. Without them that job fails and SDE pages keep
@@ -60,6 +61,23 @@ The **pre-build command** is load-bearing: modern-mode `prismaExtension` does
 `db/index.ts`. `pnpm db:generate` runs after install and before the build, and is
 offline (no `DATABASE_URL` needed). The kubb-generated `*-client` packages already
 self-generate via their own `postinstall`, so they're present after install.
+
+### Deploying to a self-hosted instance
+
+A self-hosted Trigger.dev has no GitHub integration and no build service, so
+`.github/workflows/deploy-trigger-self-hosted.yml` does the same job: on every
+push to `main` it builds the task image, pushes it to `ghcr.io` with the
+workflow's own token, and registers the version with the instance. The instance
+must be configured with `ghcr.io` as its registry and be able to pull the image
+(a public package, or registry credentials on the supervisor).
+
+The workflow is skipped until these exist in the repository's Actions settings:
+
+| Kind     | Name                               | Value                                |
+| -------- | ---------------------------------- | ------------------------------------ |
+| Variable | `TRIGGER_SELF_HOSTED_API_URL`      | the instance's URL                   |
+| Variable | `TRIGGER_SELF_HOSTED_PROJECT_REF`  | the project ref (`proj_…`)           |
+| Secret   | `TRIGGER_SELF_HOSTED_ACCESS_TOKEN` | a deploy-only API key for Production |
 
 ## Status dashboard
 

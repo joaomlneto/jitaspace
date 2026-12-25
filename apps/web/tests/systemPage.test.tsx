@@ -13,10 +13,7 @@ import {
 import { MantineProvider } from "@mantine/core";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import type {
-  SolarSystemContents,
-  SolarSystemSdeInfo,
-} from "~/app/system/[systemId]/types";
+import type { SolarSystemSdeInfo } from "~/app/system/[systemId]/types";
 
 const SYSTEM_ID = 30000142;
 
@@ -29,12 +26,17 @@ const mockUseGetFwSystems = jest.fn();
 const mockUseGetIncursions = jest.fn();
 const mockSolarSystemFindUnique =
   jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockFactionFindUnique =
+  jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 // system/[systemId]/page.tsx imports prisma for generateMetadata
 jest.mock("~/lib/db", () => ({
   prisma: {
     solarSystem: {
       findUnique: (...args: unknown[]) => mockSolarSystemFindUnique(...args),
+    },
+    faction: {
+      findUnique: (...args: unknown[]) => mockFactionFindUnique(...args),
     },
   },
 }));
@@ -65,6 +67,12 @@ jest.mock("@jitaspace/esi-client", () => ({
 // helpers return deterministic values so branch behaviour is predictable.
 jest.mock("@jitaspace/ui", () => ({
   FactionAvatar: () => null,
+  PlanetAvatar: () => null,
+  SolarSystemSecurityStatusBadge: () => <span data-testid="sec-badge" />,
+  SolarSystemStarAvatar: () => null,
+  StarAvatar: () => null,
+  StargateAvatar: () => null,
+  StationAvatar: () => null,
   Position3DText: () => <span data-testid="position" />,
   formatSecurityStatus: (s: number) => Number(s).toFixed(1),
   isLightSecurityStatus: () => false,
@@ -76,29 +84,8 @@ jest.mock("~/components/ActionIcon", () => ({
   SetAutopilotDestinationActionIcon: () => <div data-testid="set-autopilot" />,
 }));
 
-jest.mock("~/components/Avatar", () => ({
-  PlanetAvatar: () => null,
-  SolarSystemStarAvatar: () => null,
-  StarAvatar: () => null,
-  StargateAvatar: () => null,
-  StationAvatar: () => null,
-}));
-
-jest.mock("~/components/Badge", () => ({
-  SolarSystemSecurityStatusBadge: () => <span data-testid="sec-badge" />,
-}));
-
-jest.mock("~/components/Breadcrumbs", () => ({
-  SolarSystemBreadcrumbs: () => <nav data-testid="breadcrumbs" />,
-}));
-
 jest.mock("~/components/Home", () => ({
   SectionHeader: ({ title }: { title: string }) => <h3>{title}</h3>,
-}));
-
-jest.mock("~/components/Text", () => ({
-  PlanetName: () => <span>Planet</span>,
-  StarName: () => <span>Star</span>,
 }));
 
 jest.mock("~/components/SolarSystem3D", () => ({
@@ -116,39 +103,86 @@ jest.mock("next/link", () => ({
   }) => <a href={typeof href === "string" ? href : ""}>{children}</a>,
 }));
 
-// The SDE half of a system is resolved on the server (page.tsx reads Prisma) and
-// handed to the client page as a plain prop, so tests pass it in directly.
-type SdeProp = SolarSystemSdeInfo | null;
+// Everything static about a system is resolved on the server (page.tsx reads
+// Prisma) and handed to the client page as a plain prop.
+const SDE: SolarSystemSdeInfo = {
+  securityStatus: 0.9459,
+  securityClass: "B",
+  constellation: { id: 20000020, name: "Kimotoro" },
+  region: { id: 10000002, name: "The Forge" },
+  faction: { id: 500001, name: "Caldari State" },
+  star: {
+    starId: 40009076,
+    name: "Jita star",
+    typeId: 3796,
+    spectralClass: "K2 V",
+    temperature: 3953,
+  },
+  planets: [
+    {
+      planetId: 40000010,
+      name: "Jita I",
+      typeId: 2016,
+      moonCount: 2,
+      beltCount: 1,
+    },
+    {
+      planetId: 40000020,
+      name: "Jita II",
+      typeId: 2016,
+      moonCount: 0,
+      beltCount: 0,
+    },
+  ],
+  stargates: [
+    {
+      stargateId: 50000001,
+      typeId: 16,
+      destination: { id: 30000144, name: "Perimeter", securityStatus: 0.95 },
+    },
+    { stargateId: 50000002, typeId: 16, destination: null },
+  ],
+  stations: [
+    {
+      stationId: 60003760,
+      name: "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      typeId: 52678,
+    },
+  ],
+  luminosity: 1.692,
+  radius: 1234567,
+  wormholeClassId: null,
+  position: { x: 1, y: 2, z: 3 },
+  isHub: true,
+  isBorder: true,
+  isFringe: false,
+  isCorridor: false,
+  isInternational: true,
+  isRegional: false,
+};
 
-// What the system holds is read on the server too; each test sets its own.
-const EMPTY_CONTENTS: SolarSystemContents = {
-  securityStatus: 0.9,
-  securityClass: null,
-  starId: null,
+/** A system the SDE lists nothing in. */
+const EMPTY_SDE: SolarSystemSdeInfo = {
+  ...SDE,
+  region: null,
+  faction: null,
   star: null,
   planets: [],
   stargates: [],
-  stationIds: [],
+  stations: [],
 };
-let contents: SolarSystemContents = EMPTY_CONTENTS;
 
-function renderPage(sde: SdeProp = null, systemId: number = SYSTEM_ID) {
+function renderPage(sde: SolarSystemSdeInfo = SDE) {
   const Page = require("~/app/system/[systemId]/page.client").default;
   return render(
     <MantineProvider>
-      <Page
-        systemId={systemId}
-        systemName="Jita"
-        sde={sde}
-        contents={contents}
-      />
+      <Page systemId={SYSTEM_ID} systemName="Jita" sde={sde} />
     </MantineProvider>,
   );
 }
 
 describe("System page", () => {
   beforeEach(() => {
-    contents = EMPTY_CONTENTS;
     mockUseSelectedCharacter.mockReset().mockReturnValue(undefined);
     mockUseSolarSystemCostIndices.mockReset().mockReturnValue({ data: {} });
     mockUseSolarSystemSovereignty.mockReset().mockReturnValue(undefined);
@@ -162,6 +196,26 @@ describe("System page", () => {
     mockUseGetIncursions.mockReset().mockReturnValue({ data: { data: [] } });
     mockSolarSystemFindUnique.mockReset().mockResolvedValue({
       name: "Jita",
+      securityStatus: 0.9459,
+      securityClass: "B",
+      star: null,
+      Planet: [],
+      stargates: [
+        {
+          stargateId: 50001248,
+          typeId: 16,
+          DestinationStargate: {
+            solarSystem: {
+              solarSystemId: 30000144,
+              name: "Perimeter",
+              securityStatus: 0.9531,
+            },
+          },
+        },
+      ],
+      stations: [
+        { stationId: 60003760, name: "Caldari Navy Assembly Plant", typeId: 1 },
+      ],
       luminosity: null,
       radius: null,
       wormholeClassId: null,
@@ -169,21 +223,22 @@ describe("System page", () => {
       positionY: null,
       positionZ: null,
       factionId: null,
-      constellation: { factionId: null, region: { factionId: null } },
+      constellation: {
+        constellationId: 20000020,
+        name: "Kimotoro",
+        factionId: null,
+        region: { regionId: 10000002, name: "The Forge", factionId: 500001 },
+      },
       isHub: false,
       isBorder: false,
       isFringe: false,
       isCorridor: false,
       isInternational: false,
       isRegional: false,
-      securityStatus: "0.9",
-      securityClass: null,
-      starId: null,
-      star: null,
-      Planet: [],
-      stargates: [],
-      stations: [],
     });
+    mockFactionFindUnique
+      .mockReset()
+      .mockResolvedValue({ name: "Caldari State" });
   });
 
   afterEach(() => {
@@ -192,21 +247,6 @@ describe("System page", () => {
 
   it("renders every section for a rich system (sovereignty, FW, incursion)", () => {
     mockUseSelectedCharacter.mockReturnValue({ characterId: 123456789 });
-    contents = {
-      securityStatus: 0.9459,
-      securityClass: "B",
-      starId: 40000001,
-      star: { spectralClass: "F1 V", temperature: 7305 },
-      planets: [
-        { planetId: 40000010, moonCount: 2, beltCount: 1 },
-        { planetId: 40000020, moonCount: 0, beltCount: 0 },
-      ],
-      stargates: [
-        { stargateId: 50000001, destinationSystemId: 30000144 },
-        { stargateId: 50000002, destinationSystemId: 30000144 },
-      ],
-      stationIds: [60000001, 60000002],
-    };
     mockUseSolarSystemCostIndices.mockReturnValue({
       data: {
         [SYSTEM_ID]: {
@@ -264,23 +304,12 @@ describe("System page", () => {
       },
     });
 
-    renderPage({
-      luminosity: 1.692,
-      radius: 1234567,
-      wormholeClassId: null,
-      position: { x: 1, y: 2, z: 3 },
-      factionId: 500001,
-      isHub: true,
-      isBorder: true,
-      isFringe: false,
-      isCorridor: false,
-      isInternational: true,
-      isRegional: false,
-    });
+    renderPage();
 
     // Header widgets
     expect(screen.getByTestId("set-autopilot")).toBeInTheDocument();
-    expect(screen.getByTestId("breadcrumbs")).toBeInTheDocument();
+    expect(screen.getByText("The Forge")).toBeInTheDocument();
+    expect(screen.getByText("Kimotoro")).toBeInTheDocument();
     expect(screen.getAllByTestId("sec-badge").length).toBeGreaterThan(0);
 
     // External links
@@ -336,12 +365,34 @@ describe("System page", () => {
     expect(screen.getByTestId("position")).toBeInTheDocument();
   });
 
-  it("handles an empty / still-loading system", () => {
-    // No selected character, no system data, no live data, no cost indices.
+  it("names the system's planets, gates and stations without fetching them", () => {
+    renderPage();
+
+    expect(
+      screen.getByText(/2 planets · 2 moons · 1 belts · 1 stations · 2 gates/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Jita star")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Jita II/ })).toHaveAttribute(
+      "href",
+      "/planet/40000020",
+    );
+    expect(screen.getByRole("link", { name: /Perimeter/ })).toHaveAttribute(
+      "href",
+      "/system/30000144",
+    );
+    expect(
+      screen.getByText("Jita IV - Moon 4 - Caldari Navy Assembly Plant"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Caldari State")).toBeInTheDocument();
+    expect(screen.queryByText(/No stargates/)).not.toBeInTheDocument();
+  });
+
+  it("handles an empty system while its live data loads", () => {
+    // No selected character, no celestials, no live data, no cost indices.
     mockUseAllSolarSystemJumps.mockReturnValue({ data: undefined });
     mockUseAllSolarSystemKills.mockReturnValue({ data: undefined });
 
-    renderPage();
+    renderPage(EMPTY_SDE);
 
     // No character -> no autopilot icon
     expect(screen.queryByTestId("set-autopilot")).not.toBeInTheDocument();
@@ -351,43 +402,27 @@ describe("System page", () => {
     expect(screen.queryByText("Incursion")).not.toBeInTheDocument();
     // No cost indices for this system -> section hidden
     expect(screen.queryByText("Industry Indices")).not.toBeInTheDocument();
-    // No SDE data -> no trait chips
-    expect(screen.queryByText("Trade Hub")).not.toBeInTheDocument();
     // Headers and empty-state copy still render
     expect(screen.getByText("Celestials")).toBeInTheDocument();
     expect(screen.getByText("Activity · Last Hour")).toBeInTheDocument();
     expect(
       screen.getByText("No NPC stations in this system."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/No stargates/)).toBeInTheDocument();
+    // Known space is not "only reachable by wormhole".
+    expect(
+      screen.getByText("No stargates in this system."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("No star or planets in this system."),
+    ).toBeInTheDocument();
   });
 
   it("labels a wormhole system as W-Space and shows its class", () => {
-    contents = { ...EMPTY_CONTENTS, securityStatus: -1.0, starId: 40000001 };
-    renderPage({
-      luminosity: null,
-      radius: null,
-      wormholeClassId: 3,
-      position: { x: 1, y: 2, z: 3 },
-      factionId: null,
-      isHub: false,
-      isBorder: false,
-      isFringe: false,
-      isCorridor: false,
-      isInternational: false,
-      isRegional: false,
-    });
+    renderPage({ ...EMPTY_SDE, securityStatus: -0.99, wormholeClassId: 3 });
 
     expect(screen.getByText("W-Space")).toBeInTheDocument();
     expect(screen.getByText("Wormhole Class")).toBeInTheDocument();
     expect(screen.getByText(/only reachable by wormhole/)).toBeInTheDocument();
-  });
-
-  it("returns null for a non-finite system id", () => {
-    renderPage(null, Number.NaN);
-
-    expect(screen.queryByText("System Information")).not.toBeInTheDocument();
-    expect(screen.queryByText("Celestials")).not.toBeInTheDocument();
   });
 
   it("server-renders the system name inside a Suspense boundary", async () => {
@@ -404,7 +439,21 @@ describe("System page", () => {
     render(<MantineProvider>{resolved}</MantineProvider>);
 
     expect(screen.getByRole("heading", { name: "Jita" })).toBeInTheDocument();
-    expect(screen.getByText("Stations")).toBeInTheDocument();
+    // What only our database can give a crawler: ESI's robots.txt bars it.
+    expect(screen.getByText("Perimeter")).toBeInTheDocument();
+    expect(screen.getByText("Caldari Navy Assembly Plant")).toBeInTheDocument();
+    expect(screen.getByText("Caldari State")).toBeInTheDocument();
+  });
+
+  it("titles and describes the system from the same read", async () => {
+    const { generateMetadata } = require("~/app/system/[systemId]/page");
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ systemId: String(SYSTEM_ID) }),
+    });
+    expect(metadata.title).toBe("Jita");
+    expect(metadata.description).toContain(
+      "Jita is a 0.9 security solar system in The Forge region",
+    );
   });
 
   it("404s when the system does not exist", async () => {

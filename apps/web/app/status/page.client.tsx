@@ -35,11 +35,7 @@ import {
 import { useServerStatus } from "@jitaspace/hooks";
 import { DateHoverCard, FormattedDateText } from "@jitaspace/ui";
 
-import type {
-  SdeIngestState,
-  SdeLastModifiedResponse,
-  VercelStatusResponse,
-} from "./types";
+import type { SdeIngestState, SdeLastModifiedResponse } from "./types";
 import { env } from "~/env";
 import { DatabaseDashboard } from "../../components/Status/DatabaseDashboard";
 import { EsiRateLimitDashboard } from "../../components/Status/EsiRateLimitDashboard";
@@ -52,7 +48,6 @@ import {
 } from "./tabs";
 
 export interface PageProps {
-  vercelStatusData: VercelStatusResponse | null;
   sdeLastModifiedData: SdeLastModifiedResponse | null;
   /**
    * The SDE build currently ingested into our database, recorded by the
@@ -63,7 +58,6 @@ export interface PageProps {
 }
 
 export default function StatusPage({
-  vercelStatusData,
   sdeLastModifiedData,
   sdeIngestState,
 }: Readonly<PageProps>) {
@@ -151,18 +145,6 @@ export default function StatusPage({
                 JitaSpace
               </Title>
               <Stack gap="xs">
-                <Group justify="space-between">
-                  <Text size="sm" fw={500}>
-                    Vercel Platform
-                  </Text>
-                  <Anchor
-                    href="https://www.vercel-status.com"
-                    target="_blank"
-                    size="sm"
-                  >
-                    {vercelStatusData?.status.description ?? "Unknown"}
-                  </Anchor>
-                </Group>
                 <Group justify="space-between">
                   <Text size="sm" fw={500}>
                     Website Updated On

@@ -72,7 +72,6 @@ jest.mock("next/link", () => ({
 }));
 
 function renderPage(props?: {
-  vercelStatusData?: unknown;
   sdeLastModifiedData?: unknown;
   /** The SDE build our database holds, from the ingest marker in Redis. */
   sdeIngestState?: { buildNumber: number; completedAt: string | null } | null;
@@ -83,7 +82,6 @@ function renderPage(props?: {
   return render(
     <MantineProvider>
       <StatusPage
-        vercelStatusData={props?.vercelStatusData ?? null}
         sdeLastModifiedData={props?.sdeLastModifiedData ?? null}
         sdeIngestState={props?.sdeIngestState ?? null}
       />
@@ -137,7 +135,6 @@ describe("Status Page", () => {
       },
     });
     renderPage({
-      vercelStatusData: { status: { description: "Vercel Operational" } },
       sdeLastModifiedData: {
         releaseDate: "2025-05-27T00:00:00Z",
         buildNumber: 3383521,
@@ -153,11 +150,6 @@ describe("Status Page", () => {
     expect(screen.getByText("JitaSpace")).toBeInTheDocument();
     expect(screen.getByText("Tranquility")).toBeInTheDocument();
     expect(screen.getByText("ESI API")).toBeInTheDocument();
-
-    // Vercel description from props
-    expect(
-      screen.getByRole("link", { name: "Vercel Operational" }),
-    ).toBeInTheDocument();
 
     // Build date is shown
     expect(screen.getByText("2025-12-16")).toBeInTheDocument();
@@ -208,7 +200,6 @@ describe("Status Page", () => {
       },
     });
     renderPage({
-      vercelStatusData: { status: { description: "Degraded" } },
       sdeLastModifiedData: {
         releaseDate: "2025-05-27T00:00:00Z",
         buildNumber: 3383521,
@@ -236,8 +227,6 @@ describe("Status Page", () => {
     renderPage();
 
     expect(screen.getByText("Server Status")).toBeInTheDocument();
-    // vercelStatusData null -> Unknown
-    expect(screen.getByRole("link", { name: "Unknown" })).toBeInTheDocument();
     // No build date -> "-"
     expect(screen.getAllByText("-").length).toBeGreaterThanOrEqual(1);
     // TQ offline (no status)

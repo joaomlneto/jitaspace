@@ -211,6 +211,9 @@ describe("system/[systemId] generateMetadata", () => {
       name: "Jita",
       securityStatus: 0.945,
       constellation: { name: "Kimotoro", region: { name: "The Forge" } },
+      Planet: [],
+      stargates: [],
+      stations: [],
     });
     const { generateMetadata } = await import("~/app/system/[systemId]/page");
     const result = await generateMetadata({
