@@ -29,11 +29,14 @@ const mockGetHTML = jest.fn(
     ' and <a href="bookmarkFolder:7102471">MC Deputy Training</a></p>',
 );
 
-// TipTap has no editor on the server or on the first render.
+// TipTap has no editor on the first render.
 let mockEditorReady = true;
+const mockUseEveEditor = jest.fn(() =>
+  mockEditorReady ? { getHTML: mockGetHTML } : null,
+);
 
 jest.mock("@jitaspace/tiptap-eve", () => ({
-  useEveEditor: () => (mockEditorReady ? { getHTML: mockGetHTML } : null),
+  useEveEditor: () => mockUseEveEditor(),
   convertEveMailLineBreaks: (s: string) => s,
   convertEveColorTags: (s: string) => s,
   convertEveUrlTags: (s: string) => s,
@@ -48,8 +51,22 @@ jest.mock("@jitaspace/tiptap-eve", () => ({
 const { MailMessageViewer } =
   require("~/components/EveMail/MailMessageViewer") as typeof import("~/components/EveMail/MailMessageViewer");
 
+const { renderToString } =
+  require("react-dom/server") as typeof import("react-dom/server");
+
 describe("MailMessageViewer", () => {
-  it("shows the plain text until the editor exists, as in the server's HTML", () => {
+  // TipTap's hook calls Math.random(), which makes Next cache the page's
+  // skeleton instead of its content.
+  it("renders the plain text on the server without starting the editor", () => {
+    mockUseEveEditor.mockClear();
+    const html = renderToString(
+      <MailMessageViewer content="A <b>common</b> mineral." />,
+    );
+    expect(html).toContain("A common mineral.");
+    expect(mockUseEveEditor).not.toHaveBeenCalled();
+  });
+
+  it("shows the plain text until the editor exists", () => {
     mockEditorReady = false;
     try {
       const { container } = render(
