@@ -4,8 +4,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import { NuqsAdapter } from "nuqs/adapters/react";
 
-import type { PageProps } from "./page.client";
-import type { TypeDogmaMeta } from "./types";
+import type { TypeDogmaMeta, TypeSdeInfo } from "./types";
 import type { ItemVariation } from "~/components/Compare/ItemVariations";
 import type { InsurancePricePeriod } from "~/lib/insurance";
 import type { NpcStats } from "~/lib/npcStats";
@@ -38,16 +37,13 @@ import { buildTypeListRuleIndex, matchTypeLists } from "~/lib/typeLists";
 import TypePage from "./page.client";
 import { emptyTypeDogmaMeta } from "./types";
 
-type TypeData = PageProps & {
+interface TypeData {
+  type: TypeSdeInfo;
   /** 512px artwork for the OpenGraph card — a ship render where one exists. */
   cardImageUrl?: string;
-  groupName?: string;
-  categoryName?: string;
   /** The base item of this item's variations — itself when it is the base. */
   variationBaseTypeId: number;
-  groupId?: number;
-  categoryId?: number;
-};
+}
 
 /**
  * The item's own row, or null for an id the SDE does not have. `findUnique`,
@@ -64,6 +60,14 @@ async function readType(typeId: number) {
       typeId: true,
       name: true,
       description: true,
+      published: true,
+      volume: true,
+      packagedVolume: true,
+      capacity: true,
+      mass: true,
+      radius: true,
+      portionSize: true,
+      marketGroup: { select: { marketGroupId: true, name: true } },
       variationParentTypeId: true,
       groupId: true,
       group: {
@@ -109,15 +113,16 @@ async function getTypeImageVariations(typeId: number): Promise<string[]> {
 
 /** The item's page data, or null for an item that does not exist. */
 async function getTypeData(typeId: number): Promise<TypeData | null> {
-  const [type, typeImageVariations] = await Promise.all([
+  const [row, typeImageVariations] = await Promise.all([
     readType(typeId),
     getTypeImageVariations(typeId),
   ]);
-  if (!type) return null;
+  if (!row) return null;
 
   const variation: string | undefined = typeImageVariations.includes("icon")
     ? "icon"
     : typeImageVariations[0];
+  const { variationParentTypeId, groupId, group, marketGroup, ...type } = row;
 
   // The page UI wants the small icon, but a 64px icon unfurls as a postage
   // stamp — the card gets the 512px `render` (a 3/4 view of the hull) when the
@@ -127,25 +132,24 @@ async function getTypeData(typeId: number): Promise<TypeData | null> {
     : variation;
 
   return {
-    typeId,
+    type: {
+      ...type,
+      group: { id: groupId, name: group.name },
+      category: { id: group.categoryId, name: group.category.name },
+      marketGroup: marketGroup && {
+        id: marketGroup.marketGroupId,
+        name: marketGroup.name,
+      },
+    },
     // No variation means the image service has no image for this type at all —
     // `/types/<id>` 404s, and so would any variation we guessed at. Leave the
     // URL undefined so the `openGraph`/`twitter` blocks below drop the tag
     // entirely; interpolating the missing variation shipped
     // `.../types/2/undefined` as og:image on every such page.
-    ogImageUrl: variation
-      ? `https://images.evetech.net/types/${typeId}/${variation}`
-      : undefined,
     cardImageUrl: cardVariation
       ? `https://images.evetech.net/types/${typeId}/${cardVariation}?size=512`
       : undefined,
-    typeName: type.name,
-    typeDescription: type.description,
-    groupName: type.group.name,
-    categoryName: type.group.category.name,
-    variationBaseTypeId: type.variationParentTypeId ?? typeId,
-    groupId: type.groupId,
-    categoryId: type.group.categoryId,
+    variationBaseTypeId: variationParentTypeId ?? typeId,
   };
 }
 
@@ -155,13 +159,12 @@ function nonEmpty(value: string | null | undefined): string | undefined {
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
+/** The dogma attribute that repeats the type's own radius. */
+const RADIUS_ATTRIBUTE_ID = 162;
+
 /**
- * Resolve the SDE presentation metadata for a type's dogma attributes in one
- * query: the attribute rows of this type, each with its unit and category. The
- * client page previously discovered these in three cascading round trips.
- *
- * Attributes ESI reports but we have no row for simply stay absent from the map,
- * which is the same thing the old per-attribute 404 produced. A second query
+ * A type's dogma attributes in one query, each with its value, unit and
+ * category. A second query
  * names the type's effects and picks each one's description: CCP's, else our
  * AI-generated one. A third reads the effect categories, so the page can group
  * the effects by when they apply.
@@ -187,6 +190,8 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
     prisma.typeAttribute.findMany({
       select: {
         attributeId: true,
+        value: true,
+        type: { select: { radius: true } },
         attribute: {
           select: {
             displayName: true,
@@ -199,11 +204,12 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
           },
         },
       },
-      where: { typeId },
+      where: { typeId, isDeleted: false },
     }),
     prisma.typeEffect.findMany({
       select: {
         effectId: true,
+        isDefault: true,
         effect: {
           select: {
             name: true,
@@ -223,8 +229,11 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
   const unitSymbols: TypeDogmaMeta["unitSymbols"] = {};
   const categoryNames: TypeDogmaMeta["categoryNames"] = {};
 
-  for (const { attributeId, attribute } of rows) {
+  for (const { attributeId, value, type, attribute } of rows) {
     attributes[attributeId] = {
+      // The SDE's dogma radius is stale on some wrecks; the type's is right.
+      value:
+        attributeId === RADIUS_ATTRIBUTE_ID ? (type.radius ?? value) : value,
       displayName: nonEmpty(attribute.displayName),
       name: attribute.name ?? undefined,
       iconId: attribute.iconId ?? undefined,
@@ -246,12 +255,13 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
   }
 
   const effects: TypeDogmaMeta["effects"] = {};
-  for (const { effectId, effect } of effectRows) {
+  for (const { effectId, isDefault, effect } of effectRows) {
     const description = resolveEffectDescription(
       effect.description,
       effect.customDescription,
     );
     effects[effectId] = {
+      isDefault,
       name: nonEmpty(effect.displayName) ?? effect.name ?? undefined,
       description: description ?? undefined,
       categoryId: effect.effectCategoryId ?? undefined,
@@ -310,9 +320,8 @@ async function readTypeNpcStats(
  */
 async function getTypeNpcStats(
   typeId: number,
-  categoryId: number | undefined,
+  categoryId: number,
 ): Promise<NpcStats | null> {
-  if (categoryId === undefined) return null;
   if (!COMBAT_STATS_CATEGORY_IDS.includes(categoryId)) return null;
   try {
     return await readTypeNpcStats(typeId, categoryId);
@@ -456,10 +465,9 @@ async function readTypeTypeLists(
  */
 async function getTypeTypeLists(
   typeId: number,
-  groupId: number | undefined,
-  categoryId: number | undefined,
+  groupId: number,
+  categoryId: number,
 ): Promise<NamedTypeListMatch[]> {
-  if (groupId === undefined || categoryId === undefined) return [];
   try {
     return await readTypeTypeLists(typeId, groupId, categoryId);
   } catch {
@@ -495,12 +503,10 @@ async function readCachedTypeSynchronizer(
  */
 async function getTypeSynchronizer(
   typeId: number,
-  groupId: number | undefined,
-  categoryId: number | undefined,
+  groupId: number,
+  categoryId: number,
 ): Promise<TypeSynchronizer> {
-  if (groupId === undefined || categoryId !== SYNCHRONIZER_CATEGORY_ID) {
-    return emptyTypeSynchronizer;
-  }
+  if (categoryId !== SYNCHRONIZER_CATEGORY_ID) return emptyTypeSynchronizer;
   try {
     return await readCachedTypeSynchronizer(typeId, groupId);
   } catch {
@@ -522,7 +528,7 @@ const SHIP_CATEGORY_ID = 6;
  */
 async function getTypeInsurance(
   typeId: number,
-  categoryId: number | undefined,
+  categoryId: number,
 ): Promise<InsurancePricePeriod | null> {
   if (categoryId !== SHIP_CATEGORY_ID) return null;
   try {
@@ -545,22 +551,21 @@ export async function generateMetadata({
   // Uncaught, like the page body: this route is cached whole, so a database
   // failure must throw rather than store generic metadata.
   const data = await getTypeData(typeId);
-  if (!data?.typeName) return {};
-  const { typeName, typeDescription, cardImageUrl, groupName, categoryName } =
-    data;
+  if (!data?.type.name) return {};
+  const { type, cardImageUrl } = data;
 
   return pageMetadata({
-    title: typeName,
+    title: type.name,
     description: toDescription(
-      typeDescription,
-      `${typeName} in EVE Online — attributes, market prices, and where to buy it.`,
+      type.description,
+      `${type.name} in EVE Online — attributes, market prices, and where to buy it.`,
     ),
     path: `/type/${typeId}`,
-    badge: categoryName ?? "Item",
+    badge: type.category.name,
     image: cardImageUrl,
     facts: [
-      ...(groupName ? [{ label: "Group", value: groupName }] : []),
-      ...(categoryName ? [{ label: "Category", value: categoryName }] : []),
+      { label: "Group", value: type.group.name },
+      { label: "Category", value: type.category.name },
     ],
   });
 }
@@ -591,25 +596,20 @@ async function PageContent({
   // rather than store a 404. `null` is an item that genuinely does not exist.
   const data = await getTypeData(typeId);
   if (!data) notFound();
-  // Only the client component's own props cross the boundary; the extra fields
-  // `getTypeData` returns exist for the OpenGraph card and stay on the server.
-  const props: PageProps = {
-    typeId: data.typeId,
-    ogImageUrl: data.ogImageUrl,
-    typeName: data.typeName,
-    typeDescription: data.typeDescription,
-  };
+  const { type, variationBaseTypeId } = data;
+  const groupId = type.group.id;
+  const categoryId = type.category.id;
   // No history read here: the History tab fetches it from
   // `/api/history/entity/type/[typeId]` when it opens. Read inside this render, any
   // history database outage failed the page's background revalidation.
   const [dogmaMeta, variations, typeLists, npcStats, insurance, synchronizer] =
     await Promise.all([
       getTypeDogmaMeta(typeId),
-      getTypeVariations(data.variationBaseTypeId),
-      getTypeTypeLists(typeId, data.groupId, data.categoryId),
-      getTypeNpcStats(typeId, data.categoryId),
-      getTypeInsurance(typeId, data.categoryId),
-      getTypeSynchronizer(typeId, data.groupId, data.categoryId),
+      getTypeVariations(variationBaseTypeId),
+      getTypeTypeLists(typeId, groupId, categoryId),
+      getTypeNpcStats(typeId, categoryId),
+      getTypeInsurance(typeId, categoryId),
+      getTypeSynchronizer(typeId, groupId, categoryId),
     ]);
   // nuqs's React adapter, not the app-wide Next one: the Next adapter reads
   // `useSearchParams()`, which drops this subtree out of the cached render. The
@@ -617,7 +617,7 @@ async function PageContent({
   return (
     <NuqsAdapter>
       <TypePage
-        {...props}
+        type={type}
         dogmaMeta={dogmaMeta}
         variations={variations}
         typeLists={typeLists}
