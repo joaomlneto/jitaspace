@@ -18,7 +18,7 @@ Scripts are in the root `package.json`. One does more than its name suggests: `p
 
 ### Running a single test
 
-Jest suites live in 21 workspaces — `apps/web` plus most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
+Jest suites live in 22 workspaces — `apps/web` plus most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
 
 ```bash
 pnpm test path/to/file.test.ts          # a single file
@@ -107,6 +107,7 @@ Workspaces are `apps/*`, `packages/*` and `tooling/*`; each `package.json` descr
 - There is no `apps/worker`. Background jobs run on Trigger.dev: the logic lives in `@jitaspace/background-jobs`, and the `@jitaspace/background-jobs-triggerdev` adapter runs it.
 - `packages/eve-icons` **commits CCP artwork** (`assets/*.png`, copied from the live client) and is publishable. Its LICENSE splits the terms: the code is MIT, the art is © CCP hf. / Fenris Creations and is not. Refresh the art with `pnpm --filter @jitaspace/eve-icons icons:sync` and review the diff: an icon CCP renames or removes is a breaking change for importers. The components in `src/generated/` are built from the PNGs by its `kubb:generate` script, which only reuses that task name. `apps/eve-icons-gallery` is a static site for browsing them (its `vercel.json` skips builds the commit does not affect).
 - `apps/icon-server` is a separate Nitro service, deployed on its own and not part of the web app. It resolves icon/type IDs through `@jitaspace/db` and fetches the images from CCP's CDN via `@jitaspace/eve-resources`. `@jitaspace/ui`'s `EveIconAvatar` points at it.
+- The Discord bot is `@jitaspace/discord`. Discord delivers its slash commands as signed POSTs to `apps/web/app/api/discord/interactions` (no Gateway connection, so no separate process), and its notifications are posted from where each event happens: the web app's startup hook (`deploy`), the Trigger.dev failure hook (`job-failed`) and jobs. Which channel gets which event is the `DiscordNotificationRoute` table, edited with `/subscribe` and `/unsubscribe`. Its README covers setup and adding an event.
 
 ## Tech Stack
 
@@ -145,7 +146,7 @@ patch = bug fix/internal; minor = new feature/export; major = breaking.
 - **`@jitaspace/web` — always for user-visible changes.** `web` is private and never published, but its changesets are the release-notes queue — the large majority of pending changesets are `web` — so they **must be end-user-readable** ("Fixed mail search not returning results"), not implementation detail. If a change elsewhere produces a visible web-app effect, add `"@jitaspace/web": patch` with a user-facing note.
 - **Other private packages — optional.** Internal-only fixes routinely ship without one (e.g. PRs #651 and #652 in `background-jobs`). Add one when the change is worth recording for other developers. The changeset-bot's "No Changeset found" warning on such a PR is expected and can be ignored.
 
-> Note: there is no release workflow — `changeset version`/`publish` are never run in CI, so changesets accumulate as a changelog rather than driving version bumps.
+**Versioning: `pnpm version-packages`, by hand, on an up-to-date `main`.** It runs `.changeset/version-packages.ts`, not `changeset version`. Every commit on `main` goes live when it lands, so each commit that added changesets is replayed as a release of its own, dated the day it landed (UTC), however long the changesets waited. `@jitaspace/web` is versioned by date, `YYYY-MM-DD-NN` (NN counts that day's web releases), so its bump type is ignored; every other package gets a semver bump per release, and none is bumped only because a dependency was. Each entry links its pull request. The changesets are then deleted, and the changelogs (`apps/web/CHANGELOG.md` is the `/changelog` page) and versions are committed like any other change. Nothing runs it in CI, and `changeset publish` (`pnpm publish-packages`) is likewise manual.
 
 ## CI
 

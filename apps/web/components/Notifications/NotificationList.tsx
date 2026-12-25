@@ -207,51 +207,56 @@ const NotificationRow = memo(function NotificationRow({
   }, [title, type, senderId, timestamp, text]);
 
   const content = (
-    <Group gap="sm" wrap="nowrap" align="flex-start">
+    <Group gap="xs" wrap="nowrap" align="flex-start">
       <Box pos="relative" className={classes.icon}>
         {/* Decorative: the title beside it names the type. */}
-        <NotificationTypeIcon type={type} width={40} height={40} alt="" />
+        <NotificationTypeIcon type={type} width={32} height={32} alt="" />
         {showRecipient && recipients.length > 0 && (
-          <Avatar.Group spacing={8} className={classes.recipient}>
+          <Avatar.Group spacing={6} className={classes.recipient}>
             {recipients.slice(0, MAX_RECIPIENT_AVATARS).map((characterId) => (
               <CharacterAvatar
                 key={characterId}
                 characterId={characterId}
-                size={20}
+                size={16}
                 radius="sm"
               />
             ))}
             {recipients.length > MAX_RECIPIENT_AVATARS && (
-              <Avatar size={20} radius="sm">
+              <Avatar size={16} radius="sm" fz={9}>
                 +{recipients.length - MAX_RECIPIENT_AVATARS}
               </Avatar>
             )}
           </Avatar.Group>
         )}
       </Box>
-      <Stack gap={2} miw={0} style={{ flex: 1 }}>
-        <Text fw={unread ? 700 : 500} size="sm" lh={1.3}>
+      <Stack gap={0} miw={0} style={{ flex: 1 }}>
+        <Text fw={unread ? 700 : 500} size="sm" lh={1.25}>
           <EntityText parts={heading} />
         </Text>
         {subject && (
-          <Text size="sm" lh={1.3} lineClamp={2}>
+          <Text size="xs" lh={1.3} lineClamp={2}>
             <EntityText parts={subject} />
           </Text>
         )}
-        {notification.sender_type !== "other" && (
-          <Text size="xs" c="dimmed" lineClamp={1}>
-            from <EveEntityName entityId={senderId} span inherit />
-          </Text>
-        )}
-        <Box title={formatEveTime(date)} w="fit-content">
-          <TimeAgoText
-            date={date}
-            addSuffix
-            updateInterval={60_000}
-            size="xs"
-            c="dimmed"
-          />
-        </Box>
+        {/* Age and sender share a line; age first, so a long sender name
+            is what gets cut. */}
+        <Text size="xs" c="dimmed" lh={1.3} lineClamp={1}>
+          <span title={formatEveTime(date)}>
+            <TimeAgoText
+              date={date}
+              addSuffix
+              updateInterval={60_000}
+              span
+              inherit
+            />
+          </span>
+          {notification.sender_type !== "other" && (
+            <>
+              {" · from "}
+              <EveEntityName entityId={senderId} span inherit />
+            </>
+          )}
+        </Text>
       </Stack>
       {unread && (
         <>
@@ -341,7 +346,7 @@ function RowFrame({
     className: classes.row,
     "data-unread": unread || undefined,
     px: "sm",
-    py: "xs",
+    py: 6,
   } as const;
   return href ? (
     <Box

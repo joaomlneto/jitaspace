@@ -2,10 +2,19 @@ import { notFound } from "next/navigation";
 
 import type { PageProps } from "./page.client";
 import { prisma } from "~/lib/db";
+import { pageMetadata } from "~/lib/metadata";
 import { cacheSdeRead } from "~/lib/sdeCache";
 import ShipScannerPage from "./page.client";
 
 const SHIP_CATEGORY_ID = 6;
+
+export const metadata = pageMetadata({
+  title: "Ship Scanning Helper",
+  description:
+    "Combine the results of several EVE Online Ship Scanner scans into one ship fitting.",
+  path: "/ship-scanner",
+  badge: "Ship Scanner",
+});
 
 export default async function Page() {
   "use cache";

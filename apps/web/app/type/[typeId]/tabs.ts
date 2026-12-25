@@ -8,7 +8,6 @@ export const TYPE_PAGE_TABS = [
   "market",
   "contracts",
   "insurance",
-  "description",
   "type-lists",
   "history",
 ] as const;

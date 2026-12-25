@@ -248,7 +248,7 @@ describe("bloodline/[bloodlineId] generateMetadata", () => {
     mockBloodlineFindUnique.mockResolvedValue({
       name: "Deteis",
       description: "Detail-oriented.",
-      shipTypeId: 601,
+      shipType: { typeId: 601, name: "Ibis" },
       race: { name: "Caldari" },
       corporation: { name: "Science and Trade Institute" },
     });
@@ -276,13 +276,13 @@ describe("bloodline/[bloodlineId] generateMetadata", () => {
     ).toEqual({});
   });
 
-  it("returns empty when Prisma throws", async () => {
+  it("throws when Prisma throws, as the route is cached whole", async () => {
     mockBloodlineFindUnique.mockRejectedValue(new Error("db"));
     const { generateMetadata } =
       await import("~/app/bloodline/[bloodlineId]/page");
-    expect(
-      await generateMetadata({ params: rp({ bloodlineId: "1" }) }),
-    ).toEqual({});
+    await expect(
+      generateMetadata({ params: rp({ bloodlineId: "1" }) }),
+    ).rejects.toThrow("db");
   });
 });
 

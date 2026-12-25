@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/db",
   "description": "JitaSpace Database",
-  "version": "0.1.0",
+  "version": "3.8.0",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",
