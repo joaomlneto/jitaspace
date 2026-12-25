@@ -7,7 +7,7 @@ import {
   jest,
 } from "@jest/globals";
 
-import type { ensureHolders as EnsureHolders } from "../helpers/ensureHolders";
+import type { ensureReferences as EnsureReferences } from "../helpers/ensureReferences";
 import type { ensureStaticRows as EnsureStaticRows } from "../helpers/staticReferences";
 
 type Row = Record<string, unknown>;
@@ -37,7 +37,13 @@ jest.mock("../db", () => ({
 }));
 
 const records: Record<string, Row> = {
-  "types/587": { name: { en: "Rifter" }, groupID: 25, published: true },
+  "types/587": {
+    name: { en: "Rifter" },
+    groupID: 25,
+    published: true,
+    mass: 1_067_000,
+    iconID: 9,
+  },
   "groups/25": { name: { en: "Frigate" }, categoryID: 6, published: true },
   "categories/6": { name: { en: "Ship" }, published: true },
   "mapSolarSystems/30": {
@@ -61,10 +67,10 @@ jest.mock("../helpers/createCorpAndItsRefs", () => ({
 }));
 
 let ensureStaticRows: typeof EnsureStaticRows;
-let ensureHolders: typeof EnsureHolders;
+let ensureReferences: typeof EnsureReferences;
 beforeAll(async () => {
   ({ ensureStaticRows } = await import("../helpers/staticReferences"));
-  ({ ensureHolders } = await import("../helpers/ensureHolders"));
+  ({ ensureReferences } = await import("../helpers/ensureReferences"));
 });
 
 beforeEach(() => {
@@ -83,14 +89,15 @@ describe("ensureStaticRows", () => {
       "type",
     ]);
     expect(created[2]?.[1]).toEqual([
-      {
+      expect.objectContaining({
         typeId: 587,
         name: "Rifter",
-        description: "",
         groupId: 25,
         published: true,
-        isDeleted: false,
-      },
+        mass: 1_067_000,
+        // An icon we do not have yet: the ingest sets it.
+        iconId: null,
+      }),
     ]);
   });
 
@@ -114,21 +121,32 @@ describe("ensureStaticRows", () => {
   });
 });
 
-describe("ensureHolders", () => {
-  it("creates only the holders that are missing", async () => {
-    stored = { alliance: [99], faction: [5] };
-    await ensureHolders([
-      { allianceId: 99, corporationId: 98, factionId: null },
-      { allianceId: null, corporationId: null, factionId: 5 },
+describe("ensureReferences", () => {
+  it("creates what is missing of everything the table points at", async () => {
+    stored = { alliance: [99], faction: [5], constellation: [20] };
+    await ensureReferences("SolarSystemSovereignty", [
+      { solarSystemId: 30, allianceId: 99, corporationId: 98, factionId: null },
+      {
+        solarSystemId: 30,
+        allianceId: null,
+        corporationId: null,
+        factionId: 5,
+      },
     ]);
-    expect(createCorpAndItsRefRecords).toHaveBeenCalledWith({
-      missingCorporationIds: new Set([98]),
-    });
+    expect(created.map(([table]) => table)).toEqual(["solarSystem"]);
+    expect(createCorpAndItsRefRecords.mock.calls).toEqual([
+      [{ missingCorporationIds: new Set([98]) }],
+    ]);
   });
 
-  it("does nothing when they are all there", async () => {
-    stored = { faction: [5] };
-    await ensureHolders([{ factionId: 5 }]);
-    expect(createCorpAndItsRefRecords).not.toHaveBeenCalled();
+  it("returns the ids that exist nowhere", async () => {
+    const missing = await ensureReferences("InsurancePrice", [{ typeId: 1 }]);
+    expect(missing.get("Type")).toEqual(new Set([1]));
+  });
+
+  it("rejects a table that points at one it cannot create rows of", async () => {
+    await expect(
+      ensureReferences("FighterAbility", [{ iconId: 9 }]),
+    ).rejects.toThrow("Nothing is known to fill Icon");
   });
 });

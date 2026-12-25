@@ -187,7 +187,9 @@
       "persistent": true
     },
     "test": {
-      "dependsOn": ["kubb:generate", "^kubb:generate"],
+      // `^db:generate`: background-jobs' tests read the keys generated from
+      // schema.prisma (`@jitaspace/db/prisma/references`).
+      "dependsOn": ["^db:generate", "kubb:generate", "^kubb:generate"],
       "outputs": ["coverage/**"]
     },
     "test:watch": {

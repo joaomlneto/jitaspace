@@ -39,16 +39,12 @@ const tx = {
   },
   solarSystemSovereignty: { findMany: (a?: unknown) => sovFindMany(a) },
 };
-const ensureStaticRows = jest.fn((_table: string, _ids: Iterable<number>) =>
-  Promise.resolve(new Set<number>()),
+const ensureReferences = jest.fn((_table: string, _rows: readonly object[]) =>
+  Promise.resolve(new Map<string, Set<number>>()),
 );
-jest.mock("../helpers/staticReferences.ts", () => ({
-  ensureStaticRows: (table: string, ids: Iterable<number>) =>
-    ensureStaticRows(table, ids),
-}));
-const ensureHolders = jest.fn((_rows: unknown) => Promise.resolve());
-jest.mock("../helpers/ensureHolders.ts", () => ({
-  ensureHolders: (rows: unknown) => ensureHolders(rows),
+jest.mock("../helpers/ensureReferences.ts", () => ({
+  ensureReferences: (table: string, rows: readonly object[]) =>
+    ensureReferences(table, rows),
 }));
 jest.mock("../db", () => ({
   prisma: {
@@ -125,13 +121,16 @@ describe("trackIncursions", () => {
 
   it("creates the map rows and holders it needs before it writes", async () => {
     await run();
-    expect(ensureStaticRows).toHaveBeenCalledWith("Constellation", [20000396]);
-    expect(ensureStaticRows).toHaveBeenCalledWith(
-      "SolarSystem",
-      [30002708, 30002706, 30002708],
-    );
-    expect(ensureHolders).toHaveBeenCalledWith([
-      expect.objectContaining({ factionId: 500019 }),
+    expect(ensureReferences).toHaveBeenCalledWith("Incursion", [
+      expect.objectContaining({
+        constellationId: 20000396,
+        stagingSolarSystemId: 30002708,
+        factionId: 500019,
+      }),
+    ]);
+    expect(ensureReferences).toHaveBeenCalledWith("IncursionSolarSystem", [
+      { solarSystemId: 30002706 },
+      { solarSystemId: 30002708 },
     ]);
   });
 

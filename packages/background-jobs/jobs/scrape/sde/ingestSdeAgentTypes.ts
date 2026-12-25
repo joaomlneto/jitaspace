@@ -11,6 +11,7 @@ export const ingestSdeAgentTypes = defineJob<
   IngestSdeAgentTypesEventPayload["data"]
 >({
   id: "ingest-sde-agent-types",
+  fills: "AgentType",
   name: "Ingest SDE Agent Types",
   description:
     "Download the SDE and ingest agentTypes.yaml into the AgentType table.",

@@ -3,6 +3,12 @@ generator client {
   output   = "generated"
 }
 
+/// Every table's primary and foreign keys, for the ingests' fan-out.
+generator references {
+  provider = "node prisma/generateReferences.ts"
+  output   = "references.ts"
+}
+
 datasource db {
   provider = "postgresql"
 }

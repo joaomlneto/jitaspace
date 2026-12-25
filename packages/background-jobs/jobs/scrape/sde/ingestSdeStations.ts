@@ -23,6 +23,7 @@ export const ingestSdeStations = defineJob<
   IngestSdeStationsEventPayload["data"]
 >({
   id: "ingest-sde-stations",
+  fills: "Station",
   name: "Ingest SDE Stations",
   description:
     "Download the SDE and ingest npcStations.yaml into the Station table. The name is derived from the orbited celestial + owner corp + operation; Owner and race (its type's) are set too; maxDockableShipVolume/officeRentalCost were ESI-only and are left as they are.",

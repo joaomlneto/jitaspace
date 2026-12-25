@@ -2,13 +2,12 @@ import type { SovereigntySystemsSolarsystem } from "@jitaspace/esi-client";
 
 import type { JobLogger } from "../../../core";
 import { prisma } from "../../../db";
-import { ensureHolders } from "../../../helpers/ensureHolders.ts";
+import { ensureReferences } from "../../../helpers/ensureReferences.ts";
 import {
   planSovereigntyUpdates,
   toSovereigntyRow,
 } from "../../../helpers/planSovereigntyUpdates.ts";
 import { MIN_LISTED_SHARE } from "../../../helpers/sovereigntyHistory.ts";
-import { ensureStaticRows } from "../../../helpers/staticReferences.ts";
 
 /**
  * Brings SolarSystemSovereignty in line with one response of ESI's GET
@@ -29,11 +28,7 @@ export async function syncSovereignty({
   logger: JobLogger;
 }) {
   const esiSystems = solarSystems.map(toSovereigntyRow);
-  await ensureStaticRows(
-    "SolarSystem",
-    esiSystems.map((row) => row.solarSystemId),
-  );
-  await ensureHolders(esiSystems);
+  await ensureReferences("SolarSystemSovereignty", esiSystems);
   const claimingAllianceIds = [
     ...new Set(esiSystems.flatMap((row) => row.allianceId ?? [])),
   ];

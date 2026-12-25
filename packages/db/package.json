@@ -24,12 +24,22 @@
           "default": "./dist/index.cjs"
         }
       },
+      "./prisma/references": {
+        "import": {
+          "types": "./dist/prisma/references.d.ts",
+          "default": "./dist/prisma/references.js"
+        },
+        "require": {
+          "types": "./dist/prisma/references.d.cts",
+          "default": "./dist/prisma/references.cjs"
+        }
+      },
       "./package.json": "./package.json"
     }
   },
   "license": "MIT",
   "scripts": {
-    "build": "prisma generate && tsup index.ts --format cjs,esm --dts --shims",
+    "build": "prisma generate && tsup index.ts prisma/references.ts --format cjs,esm --dts --shims",
     "clean": "rm -rf .turbo node_modules dist",
     "db:studio": "prisma studio --browser none",
     "db:generate": "pnpm with-env prisma generate",
@@ -57,6 +67,7 @@
     "@jitaspace/eslint-config": "workspace:*",
     "@jitaspace/prettier-config": "workspace:*",
     "@jitaspace/tsconfig": "workspace:*",
+    "@prisma/generator-helper": "^7.8.0",
     "@types/node": "^24.12.4",
     "@types/pg": "^8.20.0",
     "concurrently": "^10.0.7",

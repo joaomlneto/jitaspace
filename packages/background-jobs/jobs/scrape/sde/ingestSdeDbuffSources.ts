@@ -60,6 +60,7 @@ export const ingestSdeAppliedProximityEffects = defineJob<
   IngestSdeAppliedProximityEffectsEventPayload["data"]
 >({
   id: "ingest-sde-applied-proximity-effects",
+  fills: "AppliedProximityEffect",
   name: "Ingest SDE Applied Proximity Effects",
   description:
     "Download the SDE and ingest appliedProximityEffects.yaml into the AppliedProximityEffect tables.",
@@ -114,6 +115,7 @@ export const ingestSdeProximityTrap = defineJob<
   IngestSdeProximityTrapEventPayload["data"]
 >({
   id: "ingest-sde-proximity-trap",
+  fills: "ProximityTrap",
   name: "Ingest SDE Proximity Traps",
   description:
     "Download the SDE and ingest proximityTrap.yaml into the ProximityTrap tables.",
@@ -174,6 +176,7 @@ export const ingestSdeSystemDbuffEmitters = defineJob<
   IngestSdeSystemDbuffEmittersEventPayload["data"]
 >({
   id: "ingest-sde-system-dbuff-emitters",
+  fills: "SystemDbuffEmitter",
   name: "Ingest SDE System Dbuff Emitters",
   description:
     "Download the SDE and ingest systemDbuffEmitters.yaml into the SystemDbuffEmitter tables.",
@@ -229,6 +232,7 @@ export const ingestSdeSystemWideEffects = defineJob<
   IngestSdeSystemWideEffectsEventPayload["data"]
 >({
   id: "ingest-sde-system-wide-effects",
+  fills: "SystemWideEffect",
   name: "Ingest SDE System Wide Effects",
   description:
     "Download the SDE and ingest systemWideEffects.yaml into the SystemWideEffect tables.",
@@ -284,6 +288,7 @@ export const ingestSdeLinkWithShip = defineJob<
   IngestSdeLinkWithShipEventPayload["data"]
 >({
   id: "ingest-sde-link-with-ship",
+  fills: "LinkWithShip",
   name: "Ingest SDE Link With Ship",
   description:
     "Download the SDE and ingest linkWithShip.yaml into the LinkWithShip tables.",

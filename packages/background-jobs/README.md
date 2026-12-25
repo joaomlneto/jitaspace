@@ -57,15 +57,18 @@ at exist. The jobs see to that themselves, in any order:
   the characters, corporations and alliances. Nullable references are set in a
   second write, so two tables can point at each other.
 - Jobs that record live state (sovereignty, incursions, insurance prices) use
-  `ensureStaticRows` and `ensureHolders`, which create single rows.
+  `ensureReferences`, which creates single rows.
 - An id that exists nowhere is logged. A nullable reference is stored as null; a
   row that requires it is left out.
 
-`helpers/referenceMap.ts` lists the foreign keys and what fills each table. When
-you add a key to `schema.prisma`, add it there too (`tests/referenceMap.test.ts`
-fails until you do). If rows are already stored, run
-`backfill-missing-references` before `pnpm db:push`: it creates the rows they
-point at, and returns the ids that exist nowhere, which would stop the push.
+`schema.prisma` is the only place the keys are declared. `pnpm db:generate`
+writes them to `@jitaspace/db/prisma/references`, which the helpers read. A job
+that brings in a whole table names it in `fills`; that is how a missing row finds
+the job to run.
+
+To add a key when rows are already stored, run `backfill-missing-references`
+before `pnpm db:push`: it creates the rows they point at, and returns the ids
+that exist nowhere, which would stop the push.
 
 ## Scripts
 

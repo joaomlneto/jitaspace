@@ -41,6 +41,7 @@ export const ingestSdeTypeBonus = defineJob<
   IngestSdeTypeBonusEventPayload["data"]
 >({
   id: "ingest-sde-type-bonus",
+  fills: "TypeBonus",
   name: "Ingest SDE Type Bonus",
   description:
     "Download the SDE and ingest typeBonus.yaml into the TypeBonus and TypeBonusLine tables.",

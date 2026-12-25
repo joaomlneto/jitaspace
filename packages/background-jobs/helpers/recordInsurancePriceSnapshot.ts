@@ -5,8 +5,8 @@ import type { InsurancePriceSource } from "@jitaspace/db";
 import type { ReferenceId } from "./missingReferences.ts";
 import type { InsurancePriceValues } from "./planInsurancePriceUpdates.ts";
 import { prisma } from "../db";
+import { ensureReferences } from "./ensureReferences.ts";
 import { planInsurancePriceUpdates } from "./planInsurancePriceUpdates.ts";
-import { ensureStaticRows } from "./staticReferences.ts";
 
 export interface InsurancePriceObservation {
   observedAt: Date;
@@ -79,7 +79,11 @@ export function isWriteConflict(error: unknown): boolean {
 export async function recordInsurancePriceSnapshot(
   observation: InsurancePriceObservation,
 ): Promise<InsurancePriceRecordResult> {
-  const unknown = await ensureStaticRows("Type", observation.prices.keys());
+  const missing = await ensureReferences(
+    "InsurancePrice",
+    [...observation.prices.keys()].map((typeId) => ({ typeId })),
+  );
+  const unknown = missing.get("Type") ?? new Set<ReferenceId>();
   if (unknown.size > 0) {
     console.warn("Insurance prices of types the SDE does not have", [
       ...unknown,

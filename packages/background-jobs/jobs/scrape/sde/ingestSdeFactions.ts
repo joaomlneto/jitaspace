@@ -20,6 +20,7 @@ export const ingestSdeFactions = defineJob<
   IngestSdeFactionsEventPayload["data"]
 >({
   id: "ingest-sde-factions",
+  fills: "Faction",
   name: "Ingest SDE Factions",
   description:
     "Download the SDE and ingest factions.yaml into the Faction table. stationCount/stationSystemCount are computed by aggregating npcStations per faction (via owner corporation).",

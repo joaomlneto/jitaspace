@@ -69,14 +69,23 @@ jest.mock("../db", () => ({
 
 const jobs: Record<string, () => Promise<unknown>> = {};
 const ran: string[] = [];
+const FILLS = {
+  "ingest-sde-categories": "Category",
+  "ingest-sde-groups": "Group",
+  "ingest-sde-factions": "Faction",
+  "ingest-sde-solar-systems": "SolarSystem",
+  "ingest-sde-dungeons": "Dungeon",
+};
 jest.mock("../index", () => ({
   registry: {
-    get: (id: string) => ({
+    jobs: Object.entries(FILLS).map(([id, fills]) => ({
+      id,
+      fills,
       handler: () => {
         ran.push(id);
         return jobs[id]?.() ?? Promise.resolve();
       },
-    }),
+    })),
   },
 }));
 const createCorpAndItsRefRecords = jest.fn((missing: unknown) =>

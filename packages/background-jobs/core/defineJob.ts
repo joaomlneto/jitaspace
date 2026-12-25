@@ -1,3 +1,5 @@
+import type { Prisma } from "@jitaspace/db";
+
 import type { JobContext } from "./context";
 
 export type JobTrigger = { type: "event" } | { type: "cron"; cron: string };
@@ -23,6 +25,11 @@ export interface JobDefinition<Payload = unknown, Result = unknown> {
    * changes the dashboard slug, so keep it stable.
    */
   id: string;
+  /**
+   * The table this job brings in full. When a write points at a row missing
+   * from it, this job runs first (see helpers/references.ts).
+   */
+  fills?: Prisma.ModelName;
   name: string;
   description?: string;
   trigger: JobTrigger;

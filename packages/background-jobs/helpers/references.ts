@@ -9,15 +9,15 @@
  * possible in any order. The second writes wait until the outermost write is
  * done, so filling one table never waits on a table that is itself waiting.
  */
-import type { JobContext, JobLogger } from "../core";
+import type { JobContext, JobDefinition, JobLogger } from "../core";
 import type { ReferenceColumn, ReferenceId } from "./missingReferences";
+import { createById } from "./ensureReferences";
 import {
   delegateOf,
   findMissingIds,
   referenceColumns,
   referencedIds,
 } from "./missingReferences";
-import { referenceTarget } from "./referenceMap";
 
 type AnyRow = Record<string, unknown>;
 
@@ -76,15 +76,20 @@ const context: JobContext<never> = {
   sleep: startsNoJobs,
 };
 
-async function runJob(fanOut: FanOut, jobId: string) {
-  if (fanOut.running.has(jobId)) {
-    throw new Error(`${jobId} needs rows that only ${jobId} itself creates`);
+async function runJob(fanOut: FanOut, job: JobDefinition) {
+  if (fanOut.running.has(job.id)) {
+    throw new Error(`${job.id} needs rows that only ${job.id} itself creates`);
   }
+  fanOut.running.add(job.id);
+  await job.handler(context);
+  fanOut.running.delete(job.id);
+}
+
+/** The job that brings in `table` in full, if one does. */
+export async function jobFilling(table: string) {
   // Imported here because the registry imports every job, and they import this.
   const { registry } = await import("../index");
-  fanOut.running.add(jobId);
-  await registry.get(jobId).handler(context);
-  fanOut.running.delete(jobId);
+  return registry.jobs.find((job) => job.fills === table);
 }
 
 /**
@@ -109,20 +114,13 @@ async function fill(
   let missing = await findMissingIds(target, ids);
   if (missing.size === 0) return missing;
 
-  const { filledBy } = referenceTarget(target);
-  if ("esi" in filledBy) {
-    console.log(`Creating ${missing.size} missing ${target} rows`);
-    const { createCorpAndItsRefRecords } =
-      await import("./createCorpAndItsRefs");
-    await createCorpAndItsRefRecords({
-      [filledBy.esi]: missing as Set<number>,
-    });
-    missing = await findMissingIds(target, missing);
-  } else if (!fanOut.filled.has(target)) {
+  const job = await jobFilling(target);
+  if (!job) return createById(target, missing);
+  if (!fanOut.filled.has(target)) {
     console.log(
-      `Running ${filledBy.job}: ${missing.size} ${target} rows are missing`,
+      `Running ${job.id}: ${missing.size} ${target} rows are missing`,
     );
-    await runJob(fanOut, filledBy.job);
+    await runJob(fanOut, job);
     fanOut.filled.add(target);
     missing = await findMissingIds(target, missing);
   }

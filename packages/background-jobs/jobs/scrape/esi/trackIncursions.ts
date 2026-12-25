@@ -6,14 +6,13 @@ import type {
 } from "../../../helpers/planIncursionUpdates.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
-import { ensureHolders } from "../../../helpers/ensureHolders.ts";
+import { ensureReferences } from "../../../helpers/ensureReferences.ts";
 import {
   isObservedFromStart,
   planIncursionUpdates,
   RESUME_WINDOW_MS,
   toIncursionSnapshot,
 } from "../../../helpers/planIncursionUpdates.ts";
-import { ensureStaticRows } from "../../../helpers/staticReferences.ts";
 
 /** A hung ESI request fails fast, so a retry runs before the next poll. */
 const ESI_TIMEOUT_MS = 30_000;
@@ -47,18 +46,15 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
     const now = new Date();
 
     // Before the transaction: creating what a row points at can call ESI.
-    await ensureStaticRows(
-      "Constellation",
-      esiIncursions.map((incursion) => incursion.constellationId),
+    await ensureReferences("Incursion", esiIncursions);
+    await ensureReferences(
+      "IncursionSolarSystem",
+      esiIncursions.flatMap((incursion) =>
+        incursion.infestedSolarSystemIds.map((solarSystemId) => ({
+          solarSystemId,
+        })),
+      ),
     );
-    await ensureStaticRows(
-      "SolarSystem",
-      esiIncursions.flatMap((incursion) => [
-        incursion.stagingSolarSystemId,
-        ...incursion.infestedSolarSystemIds,
-      ]),
-    );
-    await ensureHolders(esiIncursions);
 
     const result = await prisma.$transaction(
       async (tx) => {

@@ -37,6 +37,8 @@ const fillReferences = jest.fn((_target: string, ids: Iterable<number>) =>
   Promise.resolve(new Set([...ids].filter((id) => nowhere.has(id)))),
 );
 jest.mock("../helpers/references.ts", () => ({
+  jobFilling: (target: string) =>
+    Promise.resolve(target === "Corporation" ? undefined : { id: "a-job" }),
   fillReferences: (target: string, ids: Iterable<number>) =>
     fillReferences(target, ids),
 }));

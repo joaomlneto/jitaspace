@@ -1,13 +1,6 @@
-import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
-import {
-  enString,
-  ingestSdeTable,
-  optionalNumber,
-  requiredNumber,
-  subRecord,
-} from "../../../helpers";
+import { ingestSdeTable, toConstellationRow } from "../../../helpers";
 
 export interface IngestSdeConstellationsEventPayload {
   data: Record<string, never>;
@@ -17,6 +10,7 @@ export const ingestSdeConstellations = defineJob<
   IngestSdeConstellationsEventPayload["data"]
 >({
   id: "ingest-sde-constellations",
+  fills: "Constellation",
   name: "Ingest SDE Constellations",
   description:
     "Download the SDE and ingest mapConstellations.yaml into the Constellation table.",
@@ -29,22 +23,7 @@ export const ingestSdeConstellations = defineJob<
       filename: "mapConstellations.yaml",
       idField: "constellationId",
       delegate: prisma.constellation,
-      toRow: (record, id): Prisma.ConstellationCreateManyInput => {
-        // Galactic coordinates of the constellation centre, flattened into
-        // three columns the way ingestSdeSolarSystems flattens `position`.
-        const position = subRecord(record.position);
-        return {
-          constellationId: id,
-          name: enString(record.name) ?? "",
-          regionId: requiredNumber(record.regionID),
-          wormholeClassId: optionalNumber(record.wormholeClassID),
-          positionX: optionalNumber(position.x),
-          positionY: optionalNumber(position.y),
-          positionZ: optionalNumber(position.z),
-          factionId: optionalNumber(record.factionID),
-          isDeleted: false,
-        };
-      },
+      toRow: toConstellationRow,
     });
     return { stats: { constellations }, elapsed: performance.now() - start };
   },

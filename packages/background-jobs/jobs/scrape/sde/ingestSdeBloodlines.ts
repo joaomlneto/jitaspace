@@ -19,6 +19,7 @@ export const ingestSdeBloodlines = defineJob<
   IngestSdeBloodlinesEventPayload["data"]
 >({
   id: "ingest-sde-bloodlines",
+  fills: "Bloodline",
   name: "Ingest SDE Bloodlines",
   description:
     "Download the SDE and ingest bloodlines.yaml into the Bloodline table.",

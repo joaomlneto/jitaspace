@@ -44,6 +44,7 @@ export interface ScrapeAgentsEventPayload {
  */
 export const scrapeSdeAgents = defineJob<ScrapeAgentsEventPayload["data"]>({
   id: "scrape-sde-agents",
+  fills: "Agent",
   name: "Scrape Agents",
   trigger: { type: "event" },
   concurrencyLimit: 1,

@@ -23,6 +23,7 @@ interface RaceRecord {
 
 export const ingestSdeRaces = defineJob<IngestSdeRacesEventPayload["data"]>({
   id: "ingest-sde-races",
+  fills: "Race",
   name: "Ingest SDE Races",
   description:
     "Download the SDE and ingest races.yaml into the Race and RaceSkill tables.",

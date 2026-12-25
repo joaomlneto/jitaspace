@@ -1,9 +1,10 @@
+import { TABLES } from "@jitaspace/db/prisma/references";
+
 import type { ReferenceId } from "../helpers/missingReferences.ts";
 import { defineJob } from "../core";
 import { prisma, Prisma } from "../db";
-import { referenceColumns } from "../helpers/missingReferences.ts";
-import { REFERENCES, referenceTarget } from "../helpers/referenceMap.ts";
-import { fillReferences } from "../helpers/references.ts";
+import { idFieldOf, referenceColumns } from "../helpers/missingReferences.ts";
+import { fillReferences, jobFilling } from "../helpers/references.ts";
 
 export interface BackfillMissingReferencesEventPayload {
   data: Record<string, never>;
@@ -12,7 +13,7 @@ export interface BackfillMissingReferencesEventPayload {
 /** Ids asked of ESI at a time: an interrupted run keeps the batches it stored. */
 const ESI_BATCH_SIZE = 200;
 
-/** Quoted: every name comes from REFERENCES, never from input. */
+/** Quoted: every name comes from the schema, never from input. */
 const identifier = (name: string) => Prisma.raw(`"${name}"`);
 
 /** `Table.column` of every foreign key the database already enforces. */
@@ -36,7 +37,7 @@ const findOrphanedIds = async (
   target: string,
 ) => {
   const child = identifier(column);
-  const parent = identifier(referenceTarget(target).idField);
+  const parent = identifier(idFieldOf(target));
   const rows = await prisma.$queryRaw<{ id: ReferenceId }[]>`
     SELECT DISTINCT child.${child} AS id
     FROM ${identifier(table)} child
@@ -74,7 +75,7 @@ export const backfillMissingReferences = defineJob<
     const created: Record<string, number> = {};
     const unresolved: Record<string, ReferenceId[]> = {};
 
-    for (const table of Object.keys(REFERENCES)) {
+    for (const table of Object.keys(TABLES)) {
       for (const { column, target } of referenceColumns(table)) {
         const name = `${table}.${column}`;
         if (enforced.has(name)) continue;
@@ -87,7 +88,7 @@ export const backfillMissingReferences = defineJob<
         });
         // A job fills its whole table, so its ids go in one call.
         const batchSize =
-          "esi" in referenceTarget(target).filledBy
+          (await jobFilling(target)) === undefined
             ? ESI_BATCH_SIZE
             : orphaned.length;
         const missing: ReferenceId[] = [];

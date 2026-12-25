@@ -1,6 +1,7 @@
+import { TABLES } from "@jitaspace/db/prisma/references";
+
 import type { SoftDeleteDelegate } from "./ingestSdeTable";
 import { prisma } from "../db";
-import { REFERENCES, referenceTarget } from "./referenceMap";
 
 export type ReferenceId = number | string;
 type AnyRow = Record<string, unknown>;
@@ -23,22 +24,28 @@ export function delegateOf(table: string): SoftDeleteDelegate {
   return delegate;
 }
 
-/** The foreign keys of `table`; none for a table REFERENCES does not list. */
+/** The foreign keys of `table`. */
 export const referenceColumns = (table: string | undefined) =>
-  Object.entries(REFERENCES[table ?? ""] ?? {}).map(
-    ([column, target]): ReferenceColumn => ({
+  Object.entries(TABLES[table ?? ""]?.references ?? {}).map(
+    ([column, { table: target, required }]): ReferenceColumn => ({
       column,
-      target: target.replace("?", ""),
-      required: !target.endsWith("?"),
+      target,
+      required,
     }),
   );
+
+export function idFieldOf(table: string): string {
+  const idField = TABLES[table]?.id;
+  if (!idField) throw new Error(`${table} has no single-column primary key`);
+  return idField;
+}
 
 /** The subset of `ids` with no row in `target`. */
 export async function findMissingIds(
   target: string,
   ids: Iterable<ReferenceId>,
 ): Promise<Set<ReferenceId>> {
-  const { idField } = referenceTarget(target);
+  const idField = idFieldOf(target);
   const missing = new Set(ids);
   const wanted = [...missing];
   for (let i = 0; i < wanted.length; i += IDS_PER_QUERY) {
@@ -52,13 +59,16 @@ export async function findMissingIds(
 }
 
 /** The ids `rows` hold in `columns`, per table they point at. */
-export function referencedIds(rows: AnyRow[], columns: ReferenceColumn[]) {
+export function referencedIds(
+  rows: readonly object[],
+  columns: ReferenceColumn[],
+) {
   const ids = new Map<string, Set<ReferenceId>>();
   for (const { column, target } of columns) {
     let targetIds = ids.get(target);
     if (!targetIds) ids.set(target, (targetIds = new Set()));
     for (const row of rows) {
-      const id = row[column] as ReferenceId | null | undefined;
+      const id = (row as AnyRow)[column] as ReferenceId | null | undefined;
       if (id != null) targetIds.add(id);
     }
   }
@@ -75,7 +85,7 @@ export async function nullMissingReferences<Row extends object>(
 ): Promise<Row[]> {
   const columns = referenceColumns(table).filter((c) => !c.required);
   const missing = new Map<string, Set<ReferenceId>>();
-  for (const [target, ids] of referencedIds(rows as AnyRow[], columns)) {
+  for (const [target, ids] of referencedIds(rows, columns)) {
     missing.set(target, await findMissingIds(target, ids));
   }
   return rows.map((row) => {

@@ -137,12 +137,12 @@ const transaction = jest.fn(
     return result;
   },
 );
-const ensureStaticRows = jest.fn((_table: string, _ids: Iterable<number>) =>
-  Promise.resolve(new Set<number>()),
+const ensureReferences = jest.fn((_table: string, _rows: readonly object[]) =>
+  Promise.resolve(new Map<string, Set<number>>()),
 );
-jest.mock("../helpers/staticReferences.ts", () => ({
-  ensureStaticRows: (table: string, ids: Iterable<number>) =>
-    ensureStaticRows(table, ids),
+jest.mock("../helpers/ensureReferences.ts", () => ({
+  ensureReferences: (table: string, rows: readonly object[]) =>
+    ensureReferences(table, rows),
 }));
 jest.mock("../db", () => ({
   prisma: {

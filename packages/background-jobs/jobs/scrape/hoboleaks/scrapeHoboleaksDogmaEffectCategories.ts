@@ -12,6 +12,7 @@ export const scrapeHoboleaksDogmaEffectCategories = defineJob<
   ScrapeDogmaEffectCategoriesEventPayload["data"]
 >({
   id: "scrape-hoboleaks-dogma-effect-categories",
+  fills: "DogmaEffectCategory",
   name: "Scrape Dogma Effect Categories",
   trigger: { type: "event" },
   concurrencyLimit: 1,

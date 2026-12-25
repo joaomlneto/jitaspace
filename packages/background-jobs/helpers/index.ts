@@ -6,5 +6,6 @@ export * from "./loadSdeFile";
 export * from "./references";
 export * from "./sdeFields";
 export * from "./sdeOwnedColumns";
+export * from "./sdeRows";
 export * from "./mergeEntriesIntoCharactersTable";
 export * from "./mergeEntriesIntoCorporationsTable";
