@@ -1,4 +1,8 @@
-import { commandsFingerprint, registerCommands } from "@jitaspace/discord";
+import {
+  commandNames,
+  commandsFingerprint,
+  registerCommands,
+} from "@jitaspace/discord";
 
 import type { redis as KvRedis } from "~/lib/kv";
 import { env } from "~/env";
@@ -63,7 +67,7 @@ export async function registerDiscordCommands(): Promise<void> {
     });
     await redis.set(REGISTERED_KEY, fingerprint);
     console.info(
-      `Registered Discord commands: ${[...global, ...guild].map((name) => `/${name}`).join(", ")}`,
+      `Registered Discord commands: ${commandNames([...global, ...guild])}`,
     );
   } catch (error) {
     reportDiscordError(error);

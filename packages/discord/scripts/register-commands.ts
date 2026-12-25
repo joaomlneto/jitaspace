@@ -14,7 +14,7 @@
  * `/subscriptions` only in the admin server, `DISCORD_GUILD_ID`. Each call
  * replaces that scope's whole command list.
  */
-import { registerCommands } from "../register";
+import { commandNames, registerCommands } from "../register";
 import { createDiscordRest } from "../rest";
 
 const required = (name: string): string => {
@@ -30,7 +30,5 @@ const { global, guild } = await registerCommands(rest, {
   applicationId: required("DISCORD_APPLICATION_ID"),
   guildId,
 });
-console.log(`Global commands: ${global.map((name) => `/${name}`).join(", ")}`);
-console.log(
-  `Commands in server ${guildId}: ${guild.map((name) => `/${name}`).join(", ")}`,
-);
+console.log(`Global commands: ${commandNames(global)}`);
+console.log(`Commands in server ${guildId}: ${commandNames(guild)}`);

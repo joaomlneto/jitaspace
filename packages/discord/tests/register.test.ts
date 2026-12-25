@@ -2,7 +2,11 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 import type { CommandDefinition } from "../types";
 import { ADMIN_GUILD_COMMANDS, GLOBAL_COMMANDS } from "../commands";
-import { commandsFingerprint, registerCommands } from "../register";
+import {
+  commandNames,
+  commandsFingerprint,
+  registerCommands,
+} from "../register";
 
 const SCOPES = { applicationId: "111", guildId: "222" };
 
@@ -48,5 +52,12 @@ describe("registerCommands", () => {
       global: GLOBAL_COMMANDS.map((command) => command.name),
       guild: ADMIN_GUILD_COMMANDS.map((command) => command.name),
     });
+  });
+});
+
+describe("commandNames", () => {
+  it("lists names as Discord shows them", () => {
+    expect(commandNames(["type", "subscribe"])).toBe("/type, /subscribe");
+    expect(commandNames([])).toBe("");
   });
 });

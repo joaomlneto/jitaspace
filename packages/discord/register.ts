@@ -28,6 +28,10 @@ export function commandsFingerprint(scopes: CommandScopes): string {
     .digest("hex");
 }
 
+/** Command names as Discord shows them, for a log line: `/type, /subscribe`. */
+export const commandNames = (names: string[]): string =>
+  names.map((name) => `/${name}`).join(", ");
+
 /**
  * Registers the bot's slash commands: `/type` globally, the subscription
  * commands only in the admin server. Each call replaces that scope's whole
