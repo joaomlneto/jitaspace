@@ -232,6 +232,14 @@ describe("market item route", () => {
     expect(screen.queryByText("No orders")).not.toBeInTheDocument();
   });
 
+  it("shows a volume too small for three decimals", async () => {
+    mockFindUnique.mockResolvedValue({ ...RIFTER, packagedVolume: 0.00025 });
+
+    await renderTypePage();
+
+    expect(screen.getByText(/0\.00025 m³/)).toBeInTheDocument();
+  });
+
   it("leaves out the description and volume an item does not have", async () => {
     mockFindUnique.mockResolvedValue({
       ...RIFTER,

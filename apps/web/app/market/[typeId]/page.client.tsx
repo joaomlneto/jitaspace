@@ -228,7 +228,9 @@ export default function MarketTypePage({
         {item.group}
         {" · "}
         {item.category}
-        {item.volume !== null && ` · ${item.volume.toLocaleString("en")} m³`}
+        {/* Six decimals: PLEX is far smaller than the default three can show. */}
+        {item.volume !== null &&
+          ` · ${item.volume.toLocaleString("en", { maximumFractionDigits: 6 })} m³`}
       </Text>
 
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">

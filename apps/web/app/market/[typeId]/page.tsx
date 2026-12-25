@@ -12,7 +12,7 @@ import { parsePositiveEntityId } from "~/lib/routeParams";
 import { cacheSdeRead } from "~/lib/sdeCache";
 import MarketTypePage from "./page.client";
 
-/** A market group's name with its ancestors'; the tree is five levels deep. */
+/** A market group's name with its ancestors'; the tree is six levels deep. */
 const marketPathSelect = {
   name: true,
   parent: {
@@ -22,7 +22,12 @@ const marketPathSelect = {
         select: {
           name: true,
           parent: {
-            select: { name: true, parent: { select: { name: true } } },
+            select: {
+              name: true,
+              parent: {
+                select: { name: true, parent: { select: { name: true } } },
+              },
+            },
           },
         },
       },
