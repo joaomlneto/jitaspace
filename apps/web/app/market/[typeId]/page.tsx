@@ -3,32 +3,79 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { NuqsAdapter } from "nuqs/adapters/react";
 
+import type { MarketItem } from "./page.client";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { prisma } from "~/lib/db";
+import { stripEveMarkup } from "~/lib/eveMarkup";
 import { pageMetadata, resolveTypeImage } from "~/lib/metadata";
 import { parsePositiveEntityId } from "~/lib/routeParams";
 import { cacheSdeRead } from "~/lib/sdeCache";
 import MarketTypePage from "./page.client";
 
+/** A market group's name with its ancestors'; the tree is five levels deep. */
+const marketPathSelect = {
+  name: true,
+  parent: {
+    select: {
+      name: true,
+      parent: {
+        select: {
+          name: true,
+          parent: {
+            select: { name: true, parent: { select: { name: true } } },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+interface MarketGroupNode {
+  name: string;
+  parent?: MarketGroupNode | null;
+}
+
+/** A market group's path from the top of the market, as the game shows it. */
+function marketPath({ name, parent }: MarketGroupNode): string[] {
+  return parent ? [...marketPath(parent), name] : [name];
+}
+
 /**
- * The marketable type row shared by metadata and the page render. A rejected
+ * The marketable item shared by metadata and the page render. A rejected
  * query is deliberately not caught inside this cache scope, so a database
  * outage cannot become a cached 404.
  */
-async function readMarketType(typeId: number) {
+async function readMarketItem(typeId: number): Promise<MarketItem | null> {
   "use cache";
   cacheSdeRead();
 
   const type = await prisma.type.findUnique({
     select: {
       name: true,
-      marketGroupId: true,
+      description: true,
+      volume: true,
+      packagedVolume: true,
+      marketGroup: { select: marketPathSelect },
       group: { select: { name: true, category: { select: { name: true } } } },
     },
     where: { typeId },
   });
 
-  return type?.marketGroupId == null ? null : type;
+  if (!type?.marketGroup) return null;
+  return {
+    typeId,
+    name: type.name,
+    // Plain text, a paragraph per line: the item page has the formatted one.
+    description: type.description
+      .split(/<br\s*\/?>|\n/i)
+      .map(stripEveMarkup)
+      .filter((paragraph) => paragraph !== ""),
+    // What it takes up when hauled, which for a ship is far less than flown.
+    volume: type.packagedVolume ?? type.volume,
+    group: type.group.name,
+    category: type.group.category.name,
+    marketPath: marketPath(type.marketGroup),
+  };
 }
 
 export async function generateMetadata({
@@ -42,24 +89,24 @@ export async function generateMetadata({
 
   // Uncaught, like the page body: this route is cached whole, so a database
   // failure must throw rather than store generic metadata.
-  const type = await readMarketType(typeId);
-  if (!type) return {};
+  const item = await readMarketItem(typeId);
+  if (!item) return {};
 
   return pageMetadata({
-    title: `${type.name} Market`,
-    description: `Live buy and sell orders for ${type.name} across New Eden's market hubs.`,
+    title: `${item.name} Market`,
+    description: `Live buy and sell orders for ${item.name} across New Eden's market hubs.`,
     path: `/market/${typeId}`,
     badge: "Market",
     image: await resolveTypeImage(typeId),
     facts: [
-      { label: "Group", value: type.group.name },
-      { label: "Category", value: type.group.category.name },
+      { label: "Group", value: item.group },
+      { label: "Category", value: item.category },
     ],
   });
 }
 
 // ISR per item. The server renders only what never changes between SDE
-// ingests (the item's name, its metadata and the page's frame); the orders and
+// ingests (what the item is, its metadata and the page's frame); the orders and
 // price history are ESI data the browser fetches, so a cached page is never a
 // stale market. Without `generateStaticParams` an unlisted id re-renders on
 // every request (see apps/web/CLAUDE.md → "ISR for a dynamic `[param]`
@@ -80,15 +127,15 @@ async function PageContent({
   const typeId = parsePositiveEntityId(rawTypeId);
   if (typeId === null) notFound();
 
-  const type = await readMarketType(typeId);
-  if (!type) notFound();
+  const item = await readMarketItem(typeId);
+  if (!item) notFound();
 
   // nuqs's React adapter, not the app-wide Next one: the Next adapter reads
   // `useSearchParams()`, which drops this subtree out of the cached render. The
   // React adapter reads the tab and price-history state after hydration.
   return (
     <NuqsAdapter>
-      <MarketTypePage typeId={typeId} typeName={type.name} />
+      <MarketTypePage item={item} />
     </NuqsAdapter>
   );
 }

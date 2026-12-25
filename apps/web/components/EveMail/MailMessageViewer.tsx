@@ -12,6 +12,7 @@ import {
 } from "@jitaspace/tiptap-eve";
 
 import { DnaShipFittingCard } from "~/components/Fitting";
+import { stripEveMarkup } from "~/lib/eveMarkup";
 import styles from "./MailMessageViewer.module.css";
 
 type MailMessageViewerProps = Omit<
@@ -53,17 +54,24 @@ export function MailMessageViewer({
     return externalLinkColor;
   };
 
-  // `editor` is null on the first render (TipTap creates it in an effect after
-  // mount; see useEveEditor). Render empty until then — the editor re-renders
-  // this component with the real HTML once it exists.
-  const html = (editor?.getHTML() ?? "").replace(
-    /<a\b([^>]*)\bhref="([^"]*)"([^>]*)>/g,
-    (_, before: string, href: string, after: string) => {
-      const translatedHref = renderEveHref(href);
-      const color = getLinkColor(href, translatedHref);
-      return `<a${before}href="${translatedHref}"${after} style="color:${color};font-weight:600;">`;
-    },
-  );
+  // `editor` is null on the server and on the first render (TipTap creates it in
+  // an effect after mount; see useEveEditor). Show the plain text until then, so
+  // it is in the HTML that search engines read; the editor re-renders this
+  // component with the formatted text once it exists.
+  if (!editor) {
+    return <div className={styles.content}>{stripEveMarkup(content)}</div>;
+  }
+
+  const html = editor
+    .getHTML()
+    .replace(
+      /<a\b([^>]*)\bhref="([^"]*)"([^>]*)>/g,
+      (_, before: string, href: string, after: string) => {
+        const translatedHref = renderEveHref(href);
+        const color = getLinkColor(href, translatedHref);
+        return `<a${before}href="${translatedHref}"${after} style="color:${color};font-weight:600;">`;
+      },
+    );
 
   const handleLinkInteraction = (
     e: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>,
