@@ -150,5 +150,6 @@ export function waitText(waitedMs: number): string {
   const minutes = Math.max(0, Math.floor(waitedMs / 60_000));
   if (minutes < 60) return `${minutes} min`;
   const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest > 0 ? ` ${rest} min` : ""}`;
+  const hours = `${Math.floor(minutes / 60)} h`;
+  return rest > 0 ? `${hours} ${rest} min` : hours;
 }

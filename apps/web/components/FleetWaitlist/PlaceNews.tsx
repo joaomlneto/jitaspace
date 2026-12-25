@@ -34,7 +34,8 @@ export function PlaceNews({
     if (!status || !before || status === before) return;
     const news = NEWS[status];
     if (!news) return;
-    const text = `${name} ${news}${reason ? ` "${reason}"` : ""}`;
+    const quotedReason = reason ? ` "${reason}"` : "";
+    const text = `${name} ${news}${quotedReason}`;
     // One at a time per character. Mantine ignores a notification whose id is
     // still on screen, so the last one goes first.
     const id = `waitlist-${characterId}`;

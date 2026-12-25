@@ -60,11 +60,10 @@ const pilotCell = (row: Row) => (
 
 const skillsCell = ({ skills }: Row) => {
   if (!skills) return null;
+  const noun = skills.missingSkills === 1 ? "skill" : "skills";
   return (
     <Text size="sm" className={classes.nowrap}>
-      {skills.canFly
-        ? "Can fly it"
-        : `Missing ${skills.missingSkills} ${skills.missingSkills === 1 ? "skill" : "skills"}`}
+      {skills.canFly ? "Can fly it" : `Missing ${skills.missingSkills} ${noun}`}
     </Text>
   );
 };

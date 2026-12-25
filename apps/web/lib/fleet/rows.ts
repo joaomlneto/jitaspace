@@ -52,6 +52,26 @@ export function toRoster(
   };
 }
 
+/** What is known of a pilot's ship and place: ESI first, then what they share. */
+function withShare(row: FleetRow | undefined, pilot: PilotInfo) {
+  const { ship, location } = pilot;
+  // A pilot in a ship ESI lists differently has just changed ships, and their
+  // name for it belongs to the other one.
+  const sameShip =
+    row?.shipTypeId === undefined || row.shipTypeId === ship?.typeId;
+  const sameSystem =
+    row?.solarSystemId === undefined ||
+    row.solarSystemId === location?.solarSystemId;
+  return {
+    shipTypeId: row?.shipTypeId ?? ship?.typeId,
+    shipName: sameShip ? ship?.name : undefined,
+    solarSystemId: row?.solarSystemId ?? location?.solarSystemId,
+    stationId: row?.stationId ?? (sameSystem ? location?.stationId : undefined),
+    structureId: sameSystem ? location?.structureId : undefined,
+    pilot,
+  };
+}
+
 /**
  * Everyone known to be in the fleet. `members` is ESI's own list, which only
  * the boss can read; without it the list is the boss's shared roster, or
@@ -112,24 +132,7 @@ export function toFleetRows({
     // ESI's list is complete, so a pilot missing from it has left the fleet
     // and only their share has yet to expire.
     if (!pilot || (members && !row)) continue;
-    // A pilot in a ship ESI lists differently has just changed ships, and
-    // their name for it belongs to the other one.
-    const sameShip =
-      row?.shipTypeId === undefined || row.shipTypeId === pilot.ship?.typeId;
-    const sameSystem =
-      row?.solarSystemId === undefined ||
-      row.solarSystemId === pilot.location?.solarSystemId;
-    rows.set(characterId, {
-      ...row,
-      characterId,
-      shipTypeId: row?.shipTypeId ?? pilot.ship?.typeId,
-      shipName: sameShip ? pilot.ship?.name : undefined,
-      solarSystemId: row?.solarSystemId ?? pilot.location?.solarSystemId,
-      stationId:
-        row?.stationId ?? (sameSystem ? pilot.location?.stationId : undefined),
-      structureId: sameSystem ? pilot.location?.structureId : undefined,
-      pilot,
-    });
+    rows.set(characterId, { ...row, characterId, ...withShare(row, pilot) });
   }
   return [...rows.values()];
 }
