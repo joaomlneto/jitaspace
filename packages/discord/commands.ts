@@ -27,7 +27,7 @@ const channelOption = {
 
 /**
  * What the subscription commands share: they are registered only in the admin
- * server (see `scripts/register-commands.ts`) and hidden from members without
+ * server (see `register.ts`) and hidden from members without
  * Manage Server, and the handler also checks the user against an allow-list.
  */
 const adminCommand = {

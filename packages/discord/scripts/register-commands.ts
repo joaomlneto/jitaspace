@@ -1,17 +1,20 @@
 // A one-off CLI run by hand with the root .env; there is no app to inject its
 // config, so it reads the environment directly.
 /**
- * Registers the bot's slash commands with Discord. Run it after changing a
- * command or adding a notification event:
+ * Registers the bot's slash commands with Discord:
  *
  *   pnpm --filter @jitaspace/discord discord:register
  *
- * `/type` is registered globally (Discord can take a while to show changes to
- * global commands); `/subscribe`, `/unsubscribe` and `/subscriptions` only in
- * the admin server, `DISCORD_GUILD_ID`.
- * Each call replaces that scope's whole command list.
+ * The production web app does this itself when it starts on a commit whose
+ * commands differ from the ones last registered (`registerDiscordCommands` in
+ * `apps/web/lib`), so this is for a development bot, or for registering by
+ * hand.
+ *
+ * `/type` is registered globally; `/subscribe`, `/unsubscribe` and
+ * `/subscriptions` only in the admin server, `DISCORD_GUILD_ID`. Each call
+ * replaces that scope's whole command list.
  */
-import { ADMIN_GUILD_COMMANDS, GLOBAL_COMMANDS } from "../commands";
+import { registerCommands } from "../register";
 import { createDiscordRest } from "../rest";
 
 const required = (name: string): string => {
@@ -20,20 +23,14 @@ const required = (name: string): string => {
   return value;
 };
 
-const botToken = required("DISCORD_BOT_TOKEN");
-const applicationId = required("DISCORD_APPLICATION_ID");
+const rest = createDiscordRest({ botToken: required("DISCORD_BOT_TOKEN") });
 const guildId = required("DISCORD_GUILD_ID");
 
-const rest = createDiscordRest({ botToken });
-
-const global = await rest.putCommands(applicationId, GLOBAL_COMMANDS);
-console.log(`Global commands: ${global.map((c) => `/${c.name}`).join(", ")}`);
-
-const guild = await rest.putCommands(
-  applicationId,
-  ADMIN_GUILD_COMMANDS,
+const { global, guild } = await registerCommands(rest, {
+  applicationId: required("DISCORD_APPLICATION_ID"),
   guildId,
-);
+});
+console.log(`Global commands: ${global.map((name) => `/${name}`).join(", ")}`);
 console.log(
-  `Commands in server ${guildId}: ${guild.map((c) => `/${c.name}`).join(", ")}`,
+  `Commands in server ${guildId}: ${guild.map((name) => `/${name}`).join(", ")}`,
 );

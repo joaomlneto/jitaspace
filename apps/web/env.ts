@@ -62,9 +62,18 @@ const server = z.object({
   DISCORD_BOT_TOKEN: z.string().optional(),
   DISCORD_ADMIN_USER_IDS: z.string().optional(),
   /**
+   * The bot's application and its admin server, where the subscription
+   * commands are registered. Without both, the server does not register the
+   * slash commands (see DISCORD_ANNOUNCE_DEPLOYS).
+   */
+  DISCORD_APPLICATION_ID: z.string().optional(),
+  DISCORD_GUILD_ID: z.string().optional(),
+  /**
    * "1" makes a server post the `deploy` Discord notification when it first
-   * starts on a new commit. Set it on the one deployment whose updates should
-   * be announced, not on previews or a standby copy.
+   * starts on a new commit, and register the bot's slash commands when they
+   * differ from the ones last registered. Set it on the one deployment whose
+   * updates should be announced and that Discord sends interactions to, not
+   * on previews or a standby copy.
    */
   DISCORD_ANNOUNCE_DEPLOYS: z.string().optional(),
   /** The commit this build was made from; inlined by next.config.mjs. */
@@ -135,6 +144,8 @@ const processEnv = {
   DISCORD_PUBLIC_KEY: process.env.DISCORD_PUBLIC_KEY,
   DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
   DISCORD_ADMIN_USER_IDS: process.env.DISCORD_ADMIN_USER_IDS,
+  DISCORD_APPLICATION_ID: process.env.DISCORD_APPLICATION_ID,
+  DISCORD_GUILD_ID: process.env.DISCORD_GUILD_ID,
   DISCORD_ANNOUNCE_DEPLOYS: process.env.DISCORD_ANNOUNCE_DEPLOYS,
   DEPLOYED_COMMIT: process.env.DEPLOYED_COMMIT,
   NEXT_PHASE: process.env.NEXT_PHASE,

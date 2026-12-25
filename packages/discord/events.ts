@@ -1,8 +1,8 @@
 /**
  * The events the bot can post, keyed as they are stored in
  * `DiscordNotificationRoute.event`. Adding one here (and somewhere that sends
- * it) is all a new event needs; re-run the command registration script so
- * `/subscribe` offers it.
+ * it) is all a new event needs: the production web app registers the changed
+ * commands when it starts on the new commit, so `/subscribe` offers it.
  */
 export const NOTIFICATION_EVENTS = {
   deploy: "The website was updated to a new version",

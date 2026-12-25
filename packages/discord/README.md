@@ -25,16 +25,16 @@ Routes live in the `DiscordNotificationRoute` table, one row per (channel, event
 ## Setup
 
 1. In the Discord developer portal, set the application's **Interactions Endpoint URL** to `<site>/api/discord/interactions`. Discord sends test requests when it is saved, so the web app must already be running with `DISCORD_PUBLIC_KEY`. To let people use `/type` from their own account, enable **User Install** under Installation.
-2. Register the commands, from the repository root's `.env` (`DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`, `DISCORD_GUILD_ID`):
+2. Give the web app's production deployment `DISCORD_APPLICATION_ID`, `DISCORD_GUILD_ID` and `DISCORD_ANNOUNCE_DEPLOYS=1`. When it starts on a commit whose commands differ from the ones last registered, it registers them (`registerDiscordCommands` in `apps/web/lib`), so a deploy that changes a command or adds an event needs nothing else. A Redis key holds a fingerprint of what was registered: most deploys make no Discord call, and of several servers starting at once only one registers. Set the flag only on the deployment Discord sends interactions to. A preview or a standby copy on another commit would overwrite the commands with its own.
+
+   For a development bot, or to register by hand, run this from the repository root's `.env` (`DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`, `DISCORD_GUILD_ID`):
 
    ```bash
    pnpm --filter @jitaspace/discord discord:register
    ```
 
-   Re-run it after changing a command or adding an event.
-
 3. In the admin server, route events with `/subscribe`.
 
 ## Adding an event
 
-Add it to `NOTIFICATION_EVENTS` (`events.ts`), send it with `notify("<event>", message)` where it happens, and re-run `discord:register` so `/subscribe` offers it. The table stores the key as text, so no schema change is needed.
+Add it to `NOTIFICATION_EVENTS` (`events.ts`), send it with `notify("<event>", message)` where it happens, and deploy: `/subscribe` offers it once the production web app has registered the new commands (run `discord:register` for a development bot). The table stores the key as text, so no schema change is needed.
