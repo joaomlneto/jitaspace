@@ -72,28 +72,36 @@ const groupTables = (
   return groups.sort((a, b) => b.length - a.length);
 };
 
-/** Push apart tables that overlap, along whichever axis needs the smaller move. */
+/**
+ * Push two tables apart if they overlap, along whichever axis needs the smaller
+ * move. Returns whether they did.
+ */
+const separatePair = (a: LayoutNode, b: LayoutNode): boolean => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const overlapX = TABLE_WIDTH + TABLE_GAP - Math.abs(dx);
+  const overlapY = TABLE_HEIGHT + TABLE_GAP - Math.abs(dy);
+  // Ignore the rounding error left by the previous pass.
+  if (overlapX < 0.01 || overlapY < 0.01) return false;
+  if (overlapX < overlapY) {
+    const shift = ((dx < 0 ? -1 : 1) * overlapX) / 2;
+    a.x -= shift;
+    b.x += shift;
+  } else {
+    const shift = ((dy < 0 ? -1 : 1) * overlapY) / 2;
+    a.y -= shift;
+    b.y += shift;
+  }
+  return true;
+};
+
+/** Push apart every pair of tables that overlap, until none do. */
 const separateTables = (nodes: LayoutNode[]) => {
   for (let pass = 0; pass < MAX_OVERLAP_PASSES; pass++) {
     let moved = false;
     for (const [index, a] of nodes.entries()) {
       for (const b of nodes.slice(index + 1)) {
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const overlapX = TABLE_WIDTH + TABLE_GAP - Math.abs(dx);
-        const overlapY = TABLE_HEIGHT + TABLE_GAP - Math.abs(dy);
-        // Ignore the rounding error left by the previous pass.
-        if (overlapX < 0.01 || overlapY < 0.01) continue;
-        moved = true;
-        if (overlapX < overlapY) {
-          const shift = ((dx < 0 ? -1 : 1) * overlapX) / 2;
-          a.x -= shift;
-          b.x += shift;
-        } else {
-          const shift = ((dy < 0 ? -1 : 1) * overlapY) / 2;
-          a.y -= shift;
-          b.y += shift;
-        }
+        if (separatePair(a, b)) moved = true;
       }
     }
     if (!moved) return;
@@ -107,7 +115,11 @@ const layoutGroup = (
 ) => {
   const members = new Set(group);
   // d3-force fills in the coordinates when the simulation is created.
-  const nodes: LayoutNode[] = group.map((name) => ({ name, x: NaN, y: NaN }));
+  const nodes: LayoutNode[] = group.map((name) => ({
+    name,
+    x: Number.NaN,
+    y: Number.NaN,
+  }));
   const links: SimulationLinkDatum<LayoutNode>[] = relations
     .filter(
       ({ table, references }) => members.has(table) && table !== references,
