@@ -1,7 +1,5 @@
 import { expect, it, jest } from "@jest/globals";
 
-import { readDungeonRefs } from "~/lib/missionRefs";
-
 const mockDungeons = jest.fn<() => Promise<object[]>>();
 const mockArchetypes = jest.fn<() => Promise<object[]>>();
 jest.mock("~/lib/db", () => ({
@@ -30,6 +28,7 @@ it("names each dungeon's archetype when it has one we know", async () => {
   ]);
   mockArchetypes.mockResolvedValue([{ archetypeId: 10, title: "Combat" }]);
 
+  const { readDungeonRefs } = await import("~/lib/missionRefs");
   const refs = await readDungeonRefs([1, 2, 3, 4, 5, null]);
 
   expect([...refs.values()]).toEqual([
