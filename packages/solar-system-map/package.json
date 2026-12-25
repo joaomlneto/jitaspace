@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/solar-system-map",
   "description": "Interactive 3D solar system map for EVE Online, built with React Three Fiber",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",

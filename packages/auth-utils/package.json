@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/auth-utils",
   "description": "Framework-agnostic EVE Online SSO token utilities — exchange, refresh, verify, and decode ESI access tokens",
-  "version": "0.2.0",
+  "version": "0.6.2",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",

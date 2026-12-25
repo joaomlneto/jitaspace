@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/eve-components",
   "description": "EVE Online data-aware components for JitaSpace (smart wrappers over @jitaspace/ui + @jitaspace/hooks)",
-  "version": "1.0.0",
+  "version": "2.0.6",
   "private": true,
   "type": "module",
   "main": "./index.ts",
