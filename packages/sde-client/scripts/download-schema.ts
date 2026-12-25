@@ -68,6 +68,9 @@ await writeFile(
   }),
 );
 
+// The index comes from the network: print only the characters a build number
+// and release can hold.
+const printable = (value: unknown) => String(value).replaceAll(/[^\w.-]/g, "");
 console.log(
-  `SDE build ${index.buildNumber} (${index.release}): ${tables.length} tables`,
+  `SDE build ${printable(index.buildNumber)} (${printable(index.release)}): ${tables.length} tables`,
 );

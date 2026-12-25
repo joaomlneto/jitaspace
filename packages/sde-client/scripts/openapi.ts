@@ -88,21 +88,24 @@ function rewriteRefs(schema: unknown, rename: Map<string, string>): unknown {
   return copy;
 }
 
+/** Order by code point, as `sort()` does, so the output never depends on a locale. */
+const compareCodePoints = (a: string, b: string) => {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+};
+
 const sortedEntries = <T>(record: Record<string, T>) =>
-  Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  Object.entries(record).sort(([a], [b]) => compareCodePoints(a, b));
 
 /**
- * Assemble the OpenAPI document. `schemas` holds each data table's record
- * schema by table name; tables in `index` without one are an error, so a new
- * table is never dropped silently.
+ * Every `$defs` name the tables use, with each table's definition of it. A
+ * table in `tableNames` without a schema is an error, so a new table is never
+ * dropped silently.
  */
-export function assembleOpenApi(
-  index: SdeIndex,
+function collectDefinitions(
+  tableNames: readonly string[],
   schemas: Record<string, SdeRecordSchema>,
-): AssembledSpec {
-  const tableNames = Object.keys(index.tables).filter(isDataTable).sort();
-
-  // Which tables define each $defs name, and whether they agree on it.
+) {
   const definitions = new Map<string, Map<string, JsonSchema>>();
   for (const table of tableNames) {
     const schema = schemas[table];
@@ -113,6 +116,64 @@ export function assembleOpenApi(
       definitions.set(name, byTable);
     }
   }
+  return definitions;
+}
+
+/** The GET operation serving one record of `table`. */
+function recordPathItem(
+  table: string,
+  keyField: string,
+  keySchema: JsonSchema,
+  schemaName: string,
+  operationId: string,
+) {
+  return {
+    get: {
+      operationId,
+      summary: `One record of the ${table} table`,
+      description: `The record of the SDE table \`${table}\` whose \`${keyField}\` is the one given. Unknown keys answer 404.`,
+      tags: ["sde"],
+      parameters: [
+        {
+          name: keyField,
+          in: "path",
+          required: true,
+          schema:
+            keySchema.type === "string"
+              ? { type: "string" }
+              : { type: "integer", format: keySchema.format ?? "int32" },
+        },
+      ],
+      responses: {
+        "200": {
+          description: `The ${table} record`,
+          content: {
+            "application/json": {
+              schema: { $ref: `#/components/schemas/${schemaName}` },
+            },
+          },
+        },
+        "404": { description: "The table has no record with this key" },
+      },
+    },
+  };
+}
+
+/**
+ * Assemble the OpenAPI document. `schemas` holds each data table's record
+ * schema by table name; tables in `index` without one are an error, so a new
+ * table is never dropped silently.
+ */
+export function assembleOpenApi(
+  index: SdeIndex,
+  schemas: Record<string, SdeRecordSchema>,
+): AssembledSpec {
+  const tableNames = Object.keys(index.tables)
+    .filter(isDataTable)
+    .sort(compareCodePoints);
+
+  // Which tables define each $defs name, and whether they agree on it.
+  const definitions = collectDefinitions(tableNames, schemas);
   const isShared = (name: string) =>
     new Set(
       [...(definitions.get(name)?.values() ?? [])].map((d) =>
@@ -164,35 +225,13 @@ export function assembleOpenApi(
     addComponent(schemaName, rewriteRefs(record, rename));
 
     const operationId = `get${prefix}Record`;
-    paths[`/${table}/{${keyField}}.json`] = {
-      get: {
-        operationId,
-        summary: `One record of the ${table} table`,
-        description: `The record of the SDE table \`${table}\` whose \`${keyField}\` is the one given. Unknown keys answer 404.`,
-        tags: ["sde"],
-        parameters: [
-          {
-            name: keyField,
-            in: "path",
-            required: true,
-            schema: stringKey
-              ? { type: "string" }
-              : { type: "integer", format: keySchema.format ?? "int32" },
-          },
-        ],
-        responses: {
-          "200": {
-            description: `The ${table} record`,
-            content: {
-              "application/json": {
-                schema: { $ref: `#/components/schemas/${schemaName}` },
-              },
-            },
-          },
-          "404": { description: "The table has no record with this key" },
-        },
-      },
-    };
+    paths[`/${table}/{${keyField}}.json`] = recordPathItem(
+      table,
+      keyField,
+      keySchema,
+      schemaName,
+      operationId,
+    );
     tables.push({ table, keyField, stringKey, schemaName, operationId });
   }
 
