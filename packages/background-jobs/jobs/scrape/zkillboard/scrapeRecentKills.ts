@@ -431,7 +431,7 @@ const buildKillmailRows = (packages: R2Z2Package[]): KillmailRows => {
           typeId: item.item_type_id,
           quantityDestroyed: item.quantity_destroyed ?? null,
           quantityDropped: item.quantity_dropped ?? null,
-          singleton: toBigInt(item.singleton),
+          singleton: item.singleton,
         });
       },
     );
