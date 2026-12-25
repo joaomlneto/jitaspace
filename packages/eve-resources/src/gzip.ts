@@ -17,7 +17,7 @@ export async function gunzipIfNeeded(
   if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
     return bytes;
   }
-  const stream = new Blob([bytes as BlobPart])
+  const stream = new Blob([bytes as Uint8Array<ArrayBuffer>])
     .stream()
     .pipeThrough(new DecompressionStream("gzip"));
   try {

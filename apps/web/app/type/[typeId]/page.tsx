@@ -2,20 +2,23 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
-import { HttpStatusCode } from "axios";
+import { NuqsAdapter } from "nuqs/adapters/react";
 
-import type { PageProps } from "./page.client";
-import type { TypeDogmaMeta } from "./types";
+import type { TypeDogmaMeta, TypeSdeInfo } from "./types";
 import type { ItemVariation } from "~/components/Compare/ItemVariations";
 import type { InsurancePricePeriod } from "~/lib/insurance";
 import type { NpcStats } from "~/lib/npcStats";
+import type { TypeSynchronizer } from "~/lib/synchronizer";
 import type { NamedTypeListMatch } from "~/lib/typeLists";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { prisma } from "~/lib/db";
 import { resolveEffectDescription } from "~/lib/dogmaEffectDescription";
-import { loadEntityHistory } from "~/lib/history-entity-page";
 import { readLatestTypeInsurance } from "~/lib/insuranceData";
-import { pageMetadata, toDescription } from "~/lib/metadata";
+import {
+  pageMetadata,
+  readTypeImageVariations,
+  toDescription,
+} from "~/lib/metadata";
 import { hasCombatStats } from "~/lib/npcStats";
 import {
   COMBAT_STATS_CATEGORY_IDS,
@@ -25,30 +28,46 @@ import {
 import { readEffectCategories } from "~/lib/readEffectCategories";
 import { parsePositiveEntityId } from "~/lib/routeParams";
 import { cacheSdeRead, SDE_CACHE_TAG } from "~/lib/sdeCache";
+import {
+  emptyTypeSynchronizer,
+  SYNCHRONIZER_CATEGORY_ID,
+} from "~/lib/synchronizer";
+import { readTypeSynchronizer } from "~/lib/synchronizerData";
 import { buildTypeListRuleIndex, matchTypeLists } from "~/lib/typeLists";
 import TypePage from "./page.client";
 import { emptyTypeDogmaMeta } from "./types";
 
-type TypeData = PageProps & {
+interface TypeData {
+  type: TypeSdeInfo;
   /** 512px artwork for the OpenGraph card — a ship render where one exists. */
   cardImageUrl?: string;
-  groupName?: string;
-  categoryName?: string;
   /** The base item of this item's variations — itself when it is the base. */
   variationBaseTypeId: number;
-  groupId?: number;
-  categoryId?: number;
-};
+}
 
-async function getTypeData(typeId: number): Promise<TypeData> {
+/**
+ * The item's own row, or null for an id the SDE does not have. `findUnique`,
+ * not `findUniqueOrThrow`: this page is cached whole, so a missing row (a 404,
+ * legitimately stored) must stay distinguishable from a failed query, which
+ * throws out of this scope and is never stored.
+ */
+async function readType(typeId: number) {
   "use cache";
   cacheSdeRead();
 
-  const type = await prisma.type.findUniqueOrThrow({
+  return prisma.type.findUnique({
     select: {
       typeId: true,
       name: true,
       description: true,
+      published: true,
+      volume: true,
+      packagedVolume: true,
+      capacity: true,
+      mass: true,
+      radius: true,
+      portionSize: true,
+      marketGroup: { select: { marketGroupId: true, name: true } },
       variationParentTypeId: true,
       groupId: true,
       group: {
@@ -63,16 +82,47 @@ async function getTypeData(typeId: number): Promise<TypeData> {
       typeId,
     },
   });
+}
 
-  const typeImageVariations = (await fetch(
-    `https://images.evetech.net/types/${typeId}`,
-  ).then((res) => {
-    return res.status === Number(HttpStatusCode.NotFound) ? [] : res.json();
-  })) as string[];
+/**
+ * Keeps a render that went without one of its parts out of the page's ISR
+ * cache. The page is cached whole, so without this a database or CDN blip
+ * during a revalidation would be served as the item's page, missing that part,
+ * until the next one. `connection()` makes this render request-time instead,
+ * and the next request retries.
+ */
+async function renderUncached(): Promise<void> {
+  // Imported here, on the failure path only: `next/server` cannot load in the
+  // jsdom suites that import this page.
+  const { connection } = await import("next/server");
+  await connection();
+}
+
+/**
+ * Which images the image service has for this item. An item without any is
+ * still a page; a failed lookup leaves the image out of this render only.
+ */
+async function getTypeImageVariations(typeId: number): Promise<string[]> {
+  try {
+    return await readTypeImageVariations(typeId);
+  } catch {
+    await renderUncached();
+    return [];
+  }
+}
+
+/** The item's page data, or null for an item that does not exist. */
+async function getTypeData(typeId: number): Promise<TypeData | null> {
+  const [row, typeImageVariations] = await Promise.all([
+    readType(typeId),
+    getTypeImageVariations(typeId),
+  ]);
+  if (!row) return null;
 
   const variation: string | undefined = typeImageVariations.includes("icon")
     ? "icon"
     : typeImageVariations[0];
+  const { variationParentTypeId, groupId, group, marketGroup, ...type } = row;
 
   // The page UI wants the small icon, but a 64px icon unfurls as a postage
   // stamp — the card gets the 512px `render` (a 3/4 view of the hull) when the
@@ -82,25 +132,24 @@ async function getTypeData(typeId: number): Promise<TypeData> {
     : variation;
 
   return {
-    typeId,
+    type: {
+      ...type,
+      group: { id: groupId, name: group.name },
+      category: { id: group.categoryId, name: group.category.name },
+      marketGroup: marketGroup && {
+        id: marketGroup.marketGroupId,
+        name: marketGroup.name,
+      },
+    },
     // No variation means the image service has no image for this type at all —
     // `/types/<id>` 404s, and so would any variation we guessed at. Leave the
     // URL undefined so the `openGraph`/`twitter` blocks below drop the tag
     // entirely; interpolating the missing variation shipped
     // `.../types/2/undefined` as og:image on every such page.
-    ogImageUrl: variation
-      ? `https://images.evetech.net/types/${typeId}/${variation}`
-      : undefined,
     cardImageUrl: cardVariation
       ? `https://images.evetech.net/types/${typeId}/${cardVariation}?size=512`
       : undefined,
-    typeName: type.name,
-    typeDescription: type.description,
-    groupName: type.group.name,
-    categoryName: type.group.category.name,
-    variationBaseTypeId: type.variationParentTypeId ?? typeId,
-    groupId: type.groupId,
-    categoryId: type.group.categoryId,
+    variationBaseTypeId: variationParentTypeId ?? typeId,
   };
 }
 
@@ -110,13 +159,12 @@ function nonEmpty(value: string | null | undefined): string | undefined {
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
+/** The dogma attribute that repeats the type's own radius. */
+const RADIUS_ATTRIBUTE_ID = 162;
+
 /**
- * Resolve the SDE presentation metadata for a type's dogma attributes in one
- * query: the attribute rows of this type, each with its unit and category. The
- * client page previously discovered these in three cascading round trips.
- *
- * Attributes ESI reports but we have no row for simply stay absent from the map,
- * which is the same thing the old per-attribute 404 produced. A second query
+ * A type's dogma attributes in one query, each with its value, unit and
+ * category. A second query
  * names the type's effects and picks each one's description: CCP's, else our
  * AI-generated one. A third reads the effect categories, so the page can group
  * the effects by when they apply.
@@ -126,18 +174,24 @@ function nonEmpty(value: string | null | undefined): string | undefined {
  *
  * Not `cacheSdeRead()`: effects' `customDescription` and the categories'
  * names are written by our own scripts, not by the SDE ingest, so the entry
- * keeps a daily `cacheLife` and only adds the SDE tag, as
- * `app/lp-store/page.tsx` does.
+ * keeps its own `cacheLife` and only adds the SDE tag, as
+ * `app/lp-store/page.tsx` does. Weekly, not daily: the page is cached whole and
+ * revalidates on its shortest read, and most item pages are visited about
+ * twice a week, so a daily entry would re-render nearly every visit. Those
+ * descriptions change only when someone runs `describe-dogma-effects` by hand;
+ * run `revalidate-sde-cache` afterwards to show them at once.
  */
 async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
   "use cache";
-  cacheLife("days");
+  cacheLife("weeks");
   cacheTag(SDE_CACHE_TAG);
 
   const [rows, effectRows, effectCategories] = await Promise.all([
     prisma.typeAttribute.findMany({
       select: {
         attributeId: true,
+        value: true,
+        type: { select: { radius: true } },
         attribute: {
           select: {
             displayName: true,
@@ -150,11 +204,12 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
           },
         },
       },
-      where: { typeId },
+      where: { typeId, isDeleted: false },
     }),
     prisma.typeEffect.findMany({
       select: {
         effectId: true,
+        isDefault: true,
         effect: {
           select: {
             name: true,
@@ -174,8 +229,11 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
   const unitSymbols: TypeDogmaMeta["unitSymbols"] = {};
   const categoryNames: TypeDogmaMeta["categoryNames"] = {};
 
-  for (const { attributeId, attribute } of rows) {
+  for (const { attributeId, value, type, attribute } of rows) {
     attributes[attributeId] = {
+      // The SDE's dogma radius is stale on some wrecks; the type's is right.
+      value:
+        attributeId === RADIUS_ATTRIBUTE_ID ? (type.radius ?? value) : value,
       displayName: nonEmpty(attribute.displayName),
       name: attribute.name ?? undefined,
       iconId: attribute.iconId ?? undefined,
@@ -197,12 +255,13 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
   }
 
   const effects: TypeDogmaMeta["effects"] = {};
-  for (const { effectId, effect } of effectRows) {
+  for (const { effectId, isDefault, effect } of effectRows) {
     const description = resolveEffectDescription(
       effect.description,
       effect.customDescription,
     );
     effects[effectId] = {
+      isDefault,
       name: nonEmpty(effect.displayName) ?? effect.name ?? undefined,
       description: description ?? undefined,
       categoryId: effect.effectCategoryId ?? undefined,
@@ -214,12 +273,14 @@ async function readTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
 
 /**
  * The page renders fine without this half, so a database failure degrades to
- * empty metadata instead of erroring the route.
+ * empty metadata instead of erroring the route, in a render kept out of the
+ * cache (`renderUncached`).
  */
 async function getTypeDogmaMeta(typeId: number): Promise<TypeDogmaMeta> {
   try {
     return await readTypeDogmaMeta(typeId);
   } catch {
+    await renderUncached();
     return emptyTypeDogmaMeta;
   }
 }
@@ -255,17 +316,17 @@ async function readTypeNpcStats(
 /**
  * Combat figures for NPCs and drones only: a player ship's damage comes from
  * its fitted modules, not from its own attributes. The page renders fine
- * without them, so a database failure just leaves the tab out.
+ * without them, so a database failure just leaves the tab out, uncached.
  */
 async function getTypeNpcStats(
   typeId: number,
-  categoryId: number | undefined,
+  categoryId: number,
 ): Promise<NpcStats | null> {
-  if (categoryId === undefined) return null;
   if (!COMBAT_STATS_CATEGORY_IDS.includes(categoryId)) return null;
   try {
     return await readTypeNpcStats(typeId, categoryId);
   } catch {
+    await renderUncached();
     return null;
   }
 }
@@ -333,12 +394,13 @@ async function readTypeVariations(
 
 /**
  * The page renders fine without its Variations tab, so a database failure
- * hides the tab instead of erroring the route.
+ * hides the tab, uncached, instead of erroring the route.
  */
 async function getTypeVariations(baseTypeId: number): Promise<ItemVariation[]> {
   try {
     return await readTypeVariations(baseTypeId);
   } catch {
+    await renderUncached();
     return [];
   }
 }
@@ -399,31 +461,80 @@ async function readTypeTypeLists(
 
 /**
  * The page renders fine without its Type Lists tab, so a database failure
- * hides the tab instead of erroring the route.
+ * hides the tab, uncached, instead of erroring the route.
  */
 async function getTypeTypeLists(
   typeId: number,
-  groupId: number | undefined,
-  categoryId: number | undefined,
+  groupId: number,
+  categoryId: number,
 ): Promise<NamedTypeListMatch[]> {
-  if (groupId === undefined || categoryId === undefined) return [];
   try {
     return await readTypeTypeLists(typeId, groupId, categoryId);
   } catch {
+    await renderUncached();
     return [];
   }
 }
 
 /**
+ * The item's place in the Synchronizer rig chain: a rig's scaling bonuses and
+ * the modules that feed them, or the rigs a module feeds.
+ *
+ * A failure throws rather than degrading here: the caller catches it, so a
+ * database blip is never what gets written into the cache entry. Not
+ * `cacheSdeRead()`: the effect descriptions include our own
+ * `customDescription`, which the SDE ingest does not write. Weekly for the
+ * same reason as `readTypeDogmaMeta`.
+ */
+async function readCachedTypeSynchronizer(
+  typeId: number,
+  groupId: number,
+): Promise<TypeSynchronizer> {
+  "use cache";
+  cacheLife("weeks");
+  cacheTag(SDE_CACHE_TAG);
+  return readTypeSynchronizer(typeId, groupId);
+}
+
+/**
+ * The page renders fine without its Synchronizer tab, so a database failure
+ * hides the tab, uncached, instead of erroring the route. Only modules can be in the
+ * chain, so ships, skills and the rest skip the read.
+ */
+async function getTypeSynchronizer(
+  typeId: number,
+  groupId: number,
+  categoryId: number,
+): Promise<TypeSynchronizer> {
+  if (categoryId !== SYNCHRONIZER_CATEGORY_ID) return emptyTypeSynchronizer;
+  try {
+    return await readCachedTypeSynchronizer(typeId, groupId);
+  } catch {
+    await renderUncached();
+    return emptyTypeSynchronizer;
+  }
+}
+
+/** EVE's Ship category: the only one ESI lists insurance prices for. */
+const SHIP_CATEGORY_ID = 6;
+
+/**
  * The ship's latest insurance prices, for its Insurance tab. The page renders
- * fine without them, so a database failure just leaves the tab out.
+ * fine without them, so a database failure just leaves the tab out, uncached.
+ *
+ * Only ships are read. The read's `cacheLife("hours")` sets how often the whole
+ * page revalidates, so reading it for every item would re-render each of the
+ * ~50k item pages hourly to find no prices; every insured type is a ship.
  */
 async function getTypeInsurance(
   typeId: number,
+  categoryId: number,
 ): Promise<InsurancePricePeriod | null> {
+  if (categoryId !== SHIP_CATEGORY_ID) return null;
   try {
     return await readLatestTypeInsurance(typeId);
   } catch {
+    await renderUncached();
     return null;
   }
 }
@@ -437,28 +548,37 @@ export async function generateMetadata({
   const typeId = parsePositiveEntityId(typeIdParam);
   if (typeId === null) return {};
 
-  try {
-    const { typeName, typeDescription, cardImageUrl, groupName, categoryName } =
-      await getTypeData(typeId);
-    if (!typeName) return {};
+  // Uncaught, like the page body: this route is cached whole, so a database
+  // failure must throw rather than store generic metadata.
+  const data = await getTypeData(typeId);
+  if (!data?.type.name) return {};
+  const { type, cardImageUrl } = data;
 
-    return pageMetadata({
-      title: typeName,
-      description: toDescription(
-        typeDescription,
-        `${typeName} in EVE Online — attributes, market prices, and where to buy it.`,
-      ),
-      path: `/type/${typeId}`,
-      badge: categoryName ?? "Item",
-      image: cardImageUrl,
-      facts: [
-        ...(groupName ? [{ label: "Group", value: groupName }] : []),
-        ...(categoryName ? [{ label: "Category", value: categoryName }] : []),
-      ],
-    });
-  } catch {
-    return {};
-  }
+  return pageMetadata({
+    title: type.name,
+    description: toDescription(
+      type.description,
+      `${type.name} in EVE Online — attributes, market prices, and where to buy it.`,
+    ),
+    path: `/type/${typeId}`,
+    badge: type.category.name,
+    image: cardImageUrl,
+    facts: [
+      { label: "Group", value: type.group.name },
+      { label: "Category", value: type.category.name },
+    ],
+  });
+}
+
+// ISR per item: without `generateStaticParams` an unlisted id re-renders, and
+// re-runs every query below, on every request (see apps/web/CLAUDE.md → "ISR
+// for a dynamic `[param]` route"). The real ids live in the database, which
+// `next build` cannot reach in CI, and Cache Components rejects an empty list
+// — so this lists one id `parsePositiveEntityId` refuses, which prerenders as a
+// 404 without a query. The page then revalidates on its shortest read's
+// `cacheLife`: weekly for most items, hourly for ships (insurance prices).
+export function generateStaticParams() {
+  return [{ typeId: "0" }];
 }
 
 async function PageContent({
@@ -472,41 +592,40 @@ async function PageContent({
     notFound();
   }
 
-  let data: TypeData;
-  try {
-    data = await getTypeData(typeId);
-  } catch {
-    notFound();
-  }
-  // Only the client component's own props cross the boundary; the extra fields
-  // `getTypeData` returns exist for the OpenGraph card and stay on the server.
-  const props: PageProps = {
-    typeId: data.typeId,
-    ogImageUrl: data.ogImageUrl,
-    typeName: data.typeName,
-    typeDescription: data.typeDescription,
-  };
-  // Not awaited: the History tab streams it in after the rest of the page, so
-  // the item's first byte never waits on seconds of history reads.
-  const history = loadEntityHistory("type", typeId);
-  const [dogmaMeta, variations, typeLists, npcStats, insurance] =
+  // Uncaught: this page is cached whole, so a database failure must throw
+  // rather than store a 404. `null` is an item that genuinely does not exist.
+  const data = await getTypeData(typeId);
+  if (!data) notFound();
+  const { type, variationBaseTypeId } = data;
+  const groupId = type.group.id;
+  const categoryId = type.category.id;
+  // No history read here: the History tab fetches it from
+  // `/api/history/entity/type/[typeId]` when it opens. Read inside this render, any
+  // history database outage failed the page's background revalidation.
+  const [dogmaMeta, variations, typeLists, npcStats, insurance, synchronizer] =
     await Promise.all([
       getTypeDogmaMeta(typeId),
-      getTypeVariations(data.variationBaseTypeId),
-      getTypeTypeLists(typeId, data.groupId, data.categoryId),
-      getTypeNpcStats(typeId, data.categoryId),
-      getTypeInsurance(typeId),
+      getTypeVariations(variationBaseTypeId),
+      getTypeTypeLists(typeId, groupId, categoryId),
+      getTypeNpcStats(typeId, categoryId),
+      getTypeInsurance(typeId, categoryId),
+      getTypeSynchronizer(typeId, groupId, categoryId),
     ]);
+  // nuqs's React adapter, not the app-wide Next one: the Next adapter reads
+  // `useSearchParams()`, which drops this subtree out of the cached render. The
+  // React adapter reads `?tab=` (and the Insurance tab's state) after hydration.
   return (
-    <TypePage
-      {...props}
-      dogmaMeta={dogmaMeta}
-      variations={variations}
-      typeLists={typeLists}
-      history={history}
-      npcStats={npcStats}
-      insurance={insurance}
-    />
+    <NuqsAdapter>
+      <TypePage
+        type={type}
+        dogmaMeta={dogmaMeta}
+        variations={variations}
+        typeLists={typeLists}
+        npcStats={npcStats}
+        insurance={insurance}
+        synchronizer={synchronizer}
+      />
+    </NuqsAdapter>
   );
 }
 

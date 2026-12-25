@@ -13,9 +13,9 @@ context keeps the jobs portable to another adapter if one is ever added.
 ```ts
 import { defineJob } from "../core";
 
-export const scrapeEsiRegions = defineJob<{ batchSize?: number }>({
-  id: "scrape-esi-regions", // stable: also the Trigger.dev task id
-  name: "Scrape Regions",
+export const scrapeEsiWars = defineJob<{ batchSize?: number }>({
+  id: "scrape-esi-wars", // stable: also the Trigger.dev task id
+  name: "Scrape Wars",
   trigger: { type: "event" }, // or { type: "cron", cron: "TZ=UTC 30 * * * *" }
   concurrencyLimit: 1, // singleton: true for one-at-a-time
   retries: 5,
@@ -38,8 +38,8 @@ adapters build their platform functions/tasks from that single list, and
 
 ## Notes
 
-- `kv` (Redis/Bull queues) and `chat` (Discord) are **lazy** (`getKv`,
-  `getRedis`, `postUpdateCard`) so importing a job doesn't open a connection —
+- `kv` (Redis/Bull queues) and `discord` (notifications) are **lazy** (`getKv`,
+  `getRedis`, `notifyDiscord`) so importing a job doesn't open a connection —
   important for the Trigger.dev build, which imports every task module to index it.
 - `ctx.run` is a plain call on Trigger.dev (the whole task body re-runs on
   retry). All jobs here are idempotent.

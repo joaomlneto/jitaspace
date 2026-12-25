@@ -2,9 +2,9 @@
 
 ## What This Repo Is
 
-Turborepo monorepo for an EVE Online companion web application. Two apps (`apps/web`, `apps/cli`) and 20+ shared packages under `packages/`. The main product is `apps/web`, a Next.js 16 app deployed to Vercel. Background jobs run on Trigger.dev (the `background-jobs-triggerdev` adapter); there is no `apps/worker`.
+Turborepo monorepo for an EVE Online companion web application. Two apps (`apps/web`, `apps/cli`) and 20+ shared packages under `packages/`. The main product is `apps/web`, a Next.js 16 app. Background jobs run on Trigger.dev (the `background-jobs-triggerdev` adapter); there is no `apps/worker`.
 
-**Tech stack:** Node.js >=24.15.0 · TypeScript 5.9 · Next.js 16 · React 19 · Mantine 9 · TanStack Query 5 · Prisma 7 + PostgreSQL · EVE Online SSO (OAuth2 + PKCE) · Trigger.dev · Turborepo 2 · pnpm 11.3.0
+**Tech stack:** Node.js >=24.15.0 · TypeScript 6.0 · Next.js 16 · React 19 · Mantine 9 · TanStack Query 5 · Prisma 7 + PostgreSQL · EVE Online SSO (OAuth2 + PKCE) · Trigger.dev · Turborepo 2 · pnpm 11.3.0
 
 ---
 
@@ -43,14 +43,14 @@ Turbo's `build` task declares these as dependencies, but always run them explici
 - `packages/db/` (Prisma client) — edit `packages/db/prisma/schema.prisma`, then run `pnpm db:generate`
 - `packages/esi-client/src/generated/**` and other `packages/*-client/src/generated/**` — edit the `swagger.json` or `kubb.config.ts`, then run `pnpm kubb:generate`
 
-**Applying the schema to the database is a separate, manual step.** `pnpm db:generate` only writes the Prisma client; it does not touch the database. Deploys (`apps/web/vercel.json`) run `db:generate` and **not** `db:push` — `db push` reconciles the database down to the schema on the deployed commit, so running it from a build makes any PR branched before a schema-adding PR propose dropping the newer tables. That broke 18 production deploys in 2026-08. To apply a schema change:
+**Applying the schema to the database is a separate, manual step.** `pnpm db:generate` only writes the Prisma client; it does not touch the database. The web app's build commands (`apps/web/vercel.json`, `apps/web/Dockerfile`) run `db:generate` and **not** `db:push` — `db push` reconciles the database down to the schema on the deployed commit, so running it from a build makes any PR branched before a schema-adding PR propose dropping the newer tables. That broke 18 production deploys in 2026-08. To apply a schema change:
 
 ```bash
 pnpm db:diff          # read-only — review the pending change
 pnpm db:push          # apply it, then merge
 ```
 
-Never pass `--accept-data-loss`. Run both commands against the direct database URL (port 5432), not PgBouncer's 6432, as the role that owns the tables — any other role fails with `must be owner of table`. See CLAUDE.md → "Applying schema changes to the database" and "Production database".
+Never pass `--accept-data-loss`. Both commands act on whatever `DATABASE_URL` points at: point it at the database itself, not a connection pooler in front of it, and run them as the role that owns the tables — any other role fails with `must be owner of table`. See CLAUDE.md → "Applying schema changes to the database" and "Database".
 
 ---
 
@@ -128,6 +128,7 @@ Four GitHub Actions workflows run on pushes to `main` and on pull requests:
 | DB schema                  | `packages/db/prisma/schema.prisma`                                       |
 | ESI API client generation  | `packages/esi-client/kubb.config.ts`, `packages/esi-client/swagger.json` |
 | Auth config                | `packages/auth/index.ts` (SSO flow in `packages/auth/src/oauth/`)        |
+| Discord bot                | `packages/discord/`, `apps/web/app/api/discord/interactions/route.ts`    |
 | Shared ESLint rules        | `tooling/eslint/base.ts`                                                 |
 | Shared Prettier config     | `tooling/prettier/index.mjs`                                             |
 | Shared TypeScript config   | `tooling/tsconfig/base.json`                                             |
@@ -161,7 +162,7 @@ When a new `@jitaspace/*` package exports TypeScript source and needs to be impo
 - **Missing generated files:** If you see import errors for `@jitaspace/db` or `@jitaspace/esi-client`, run `pnpm db:generate` and/or `pnpm kubb:generate` first.
 - **Env validation crash:** Build or dev server crashes with env errors → set `SKIP_ENV_VALIDATION=1`.
 - **Wrong package manager:** Any `npm install` or `yarn` command will fail with a preinstall error — use pnpm only.
-- **Prisma client generation:** `packages/db` has **no** `postinstall` hook — the Prisma client is produced by the turbo `db:generate` edges that `build`, `lint` and `type-check` declare. The generated-client packages (`esi-client`, `evekill-client`, `evetycoon-client`, `fuzzworks-market-client`, `hooks`) do run codegen on `postinstall`. CI sets a dummy `DATABASE_URL` so those succeed without a real database. After `pnpm install --ignore-scripts`, run `pnpm db:generate` and `pnpm kubb:generate` explicitly.
+- **Prisma client generation:** `packages/db` has **no** `postinstall` hook — the Prisma client is produced by the turbo `db:generate` edges that `build`, `lint` and `type-check` declare. The generated-client packages (`esi-client`, `evekill-client`, `evetycoon-client`, `fuzzworks-market-client`, `zkillboard-client`, `hooks`) do run codegen on `postinstall`. CI sets a dummy `DATABASE_URL` so those succeed without a real database. After `pnpm install --ignore-scripts`, run `pnpm db:generate` and `pnpm kubb:generate` explicitly.
 - **`apps/web` lint command:** Uses `--flag unstable_native_nodejs_ts_config` for native ESM TypeScript config support.
 
 ---

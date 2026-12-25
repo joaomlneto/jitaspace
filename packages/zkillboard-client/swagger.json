@@ -1,0 +1,404 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "zKillboard R2Z2",
+    "version": "1.0.0",
+    "description": "zKillboard's live killmail feed. Written by hand from https://zkillboard.com/api/docs/, which publishes no OpenAPI document."
+  },
+  "servers": [
+    {
+      "url": "https://r2z2.zkillboard.com"
+    }
+  ],
+  "paths": {
+    "/ephemeral/sequence.json": {
+      "get": {
+        "operationId": "getEphemeralSequence",
+        "summary": "Find a recent sequence",
+        "description": "A recent sequence ID, updated every 51 killmails. Use it to pick a starting point, then keep your own position; polling it can get an IP blocked.",
+        "tags": [
+          "R2Z2"
+        ],
+        "responses": {
+          "200": {
+            "description": "A recent sequence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EphemeralSequence"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Temporarily blocked; stop all R2Z2 requests and back off"
+          }
+        }
+      }
+    },
+    "/ephemeral/{sequence}.json": {
+      "get": {
+        "operationId": "getEphemeralKillmail",
+        "summary": "Fetch a killmail from the live feed",
+        "description": "Add one to the sequence after each success. A 404 at the end of the feed means the next killmail is not there yet: wait at least 6 seconds before asking again. Files stay available for at least 24 hours.",
+        "tags": [
+          "R2Z2"
+        ],
+        "parameters": [
+          {
+            "name": "sequence",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The killmail at this sequence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EphemeralKillmail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing at this sequence, yet or any more"
+          },
+          "429": {
+            "description": "Temporarily blocked; stop all R2Z2 requests and back off"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "EphemeralSequence": {
+        "type": "object",
+        "required": [
+          "sequence"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EphemeralKillmail": {
+        "type": "object",
+        "required": [
+          "killmail_id",
+          "hash",
+          "sequence_id",
+          "uploaded_at",
+          "esi",
+          "zkb"
+        ],
+        "properties": {
+          "killmail_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "sequence_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Matches the file name. Strictly increasing and never reused; a killmail zKillboard processes again gets a new one"
+          },
+          "uploaded_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix time in seconds"
+          },
+          "sequence_updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Present when the file was updated after it was first published"
+          },
+          "esi": {
+            "$ref": "#/components/schemas/Killmail"
+          },
+          "zkb": {
+            "$ref": "#/components/schemas/ZkbMetadata"
+          }
+        }
+      },
+      "ZkbMetadata": {
+        "type": "object",
+        "description": "What zKillboard works out about a killmail. ISK values are at the time of the kill.",
+        "required": [
+          "hash"
+        ],
+        "properties": {
+          "locationID": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nearest celestial or structure"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "fittedValue": {
+            "type": "number"
+          },
+          "droppedValue": {
+            "type": "number"
+          },
+          "destroyedValue": {
+            "type": "number"
+          },
+          "totalValue": {
+            "type": "number"
+          },
+          "totalDroppableValue": {
+            "type": "number"
+          },
+          "points": {
+            "type": "integer"
+          },
+          "npc": {
+            "type": "boolean"
+          },
+          "solo": {
+            "type": "boolean"
+          },
+          "awox": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attackerCount": {
+            "type": "integer"
+          },
+          "href": {
+            "type": "string",
+            "description": "The killmail on ESI"
+          }
+        }
+      },
+      "Killmail": {
+        "type": "object",
+        "description": "The killmail as ESI returns it",
+        "required": [
+          "killmail_id",
+          "killmail_time",
+          "solar_system_id",
+          "attackers",
+          "victim"
+        ],
+        "properties": {
+          "killmail_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "killmail_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "solar_system_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moon_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "war_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "attackers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KillmailAttacker"
+            }
+          },
+          "victim": {
+            "$ref": "#/components/schemas/KillmailVictim"
+          }
+        }
+      },
+      "KillmailAttacker": {
+        "type": "object",
+        "required": [
+          "damage_done",
+          "final_blow",
+          "security_status"
+        ],
+        "properties": {
+          "alliance_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "character_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "corporation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "faction_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "damage_done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "final_blow": {
+            "type": "boolean"
+          },
+          "security_status": {
+            "type": "number"
+          },
+          "ship_type_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "weapon_type_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "KillmailVictim": {
+        "type": "object",
+        "required": [
+          "damage_taken",
+          "ship_type_id"
+        ],
+        "properties": {
+          "alliance_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "character_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "corporation_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "faction_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "damage_taken": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ship_type_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "object",
+            "required": [
+              "x",
+              "y",
+              "z"
+            ],
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KillmailItem"
+            }
+          }
+        }
+      },
+      "KillmailItem": {
+        "type": "object",
+        "required": [
+          "flag",
+          "item_type_id",
+          "singleton"
+        ],
+        "properties": {
+          "flag": {
+            "type": "integer",
+            "description": "Where the item was: slot, cargo hold, bay"
+          },
+          "item_type_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity_destroyed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity_dropped": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "singleton": {
+            "type": "integer",
+            "description": "0 = ordinary item, 2 = blueprint copy"
+          },
+          "items": {
+            "type": "array",
+            "description": "What a container held",
+            "items": {
+              "$ref": "#/components/schemas/KillmailContainedItem"
+            }
+          }
+        }
+      },
+      "KillmailContainedItem": {
+        "type": "object",
+        "required": [
+          "flag",
+          "item_type_id",
+          "singleton"
+        ],
+        "properties": {
+          "flag": {
+            "type": "integer",
+            "description": "Where the item was: slot, cargo hold, bay"
+          },
+          "item_type_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity_destroyed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity_dropped": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "singleton": {
+            "type": "integer",
+            "description": "0 = ordinary item, 2 = blueprint copy"
+          }
+        }
+      }
+    }
+  }
+}

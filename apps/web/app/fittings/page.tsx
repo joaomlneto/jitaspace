@@ -24,7 +24,8 @@ import {
   EsiCharacterShipFittingCard,
   EsiCurrentShipFittingCard,
 } from "~/components/Fitting";
-import { ScopeGuard } from "~/components/ScopeGuard";
+import { ScopeGuard, scopeGuardFeature } from "~/components/ScopeGuard";
+import { characterApps } from "~/config/apps";
 
 export default function Page() {
   const [selectedShipType, setSelectedShipType] = useState<string | null>(null);
@@ -72,7 +73,10 @@ export default function Page() {
   );
 
   return (
-    <ScopeGuard requiredScopes={["esi-fittings.read_fittings.v1"]}>
+    <ScopeGuard
+      feature={scopeGuardFeature(characterApps.fittings)}
+      requiredScopes={["esi-fittings.read_fittings.v1"]}
+    >
       <Container size="xs">
         <Stack>
           <Group>

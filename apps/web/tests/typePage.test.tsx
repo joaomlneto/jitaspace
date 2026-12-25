@@ -6,6 +6,7 @@ import { MantineProvider } from "@mantine/core";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 
+import type { TypeDogmaMeta, TypeSdeInfo } from "~/app/type/[typeId]/types";
 import { computeNpcStats } from "~/lib/npcStats";
 
 // ---------------------------------------------------------------------------
@@ -21,27 +22,18 @@ jest.mock("next/navigation", () => ({
 // Hook mocks (jest.fn declared at module scope so each test can vary data)
 // ---------------------------------------------------------------------------
 const mockUseSelectedCharacter = jest.fn();
-const mockUseType = jest.fn();
 const mockUseMarketPrices = jest.fn();
 const mockUseFuzzworkTypeMarketStats = jest.fn();
 
 jest.mock("@jitaspace/hooks", () => ({
   useSelectedCharacter: () => mockUseSelectedCharacter(),
-  useType: (...args: unknown[]) => mockUseType(...args),
   useMarketPrices: () => mockUseMarketPrices(),
   useFuzzworkTypeMarketStats: (...args: unknown[]) =>
     mockUseFuzzworkTypeMarketStats(...args),
 }));
 
-// ESI client hook used for the group/category lookup.
-const mockUseGetUniverseGroupsGroupId = jest.fn();
-jest.mock("@jitaspace/esi-client", () => ({
-  useGetUniverseGroupsGroupId: (...args: unknown[]) =>
-    mockUseGetUniverseGroupsGroupId(...args),
-}));
-
-// The SDE dogma metadata is resolved on the server and passed in as
-// `dogmaMeta`; only the type image-variations query remains client-side.
+// The item's own facts and dogma are resolved on the server and passed in as
+// `type` and `dogmaMeta`; only the type image-variations query remains client-side.
 const mockUseQuery = jest.fn();
 jest.mock("@tanstack/react-query", () => ({
   useQuery: (...args: unknown[]) => mockUseQuery(...args),
@@ -65,15 +57,15 @@ jest.mock("~/components/ActionIcon", () => ({
   OpenMarketWindowActionIcon: () => null,
 }));
 jest.mock("~/components/Breadcrumbs", () => ({
-  TypeInventoryBreadcrumbs: () => null,
   TypeMarketBreadcrumbs: () => null,
 }));
+jest.mock("~/components/Breadcrumbs/TypeInventoryBreadcrumbsDisplay", () => ({
+  TypeInventoryBreadcrumbsDisplay: () => null,
+}));
 jest.mock("~/components/Text", () => ({
-  CategoryName: () => null,
   DogmaAttributeName: () => null,
   DogmaEffectName: () => null,
   GroupName: () => null,
-  MarketGroupName: () => null,
 }));
 jest.mock("~/components/EveMail", () => ({
   MailMessageViewer: ({ content }: { content?: string }) => (
@@ -95,60 +87,25 @@ jest.mock("next/link", () => ({
 // ---------------------------------------------------------------------------
 // Sample data
 // ---------------------------------------------------------------------------
-const FULL_TYPE_DATA = {
-  type_id: 30,
+const TYPE: TypeSdeInfo = {
+  typeId: 30,
   name: "Tritanium",
   description: "A common mineral.",
   published: true,
-  group_id: 18,
-  market_group_id: 1031,
-  capacity: 0,
+  group: { id: 18, name: "Mineral" },
+  category: { id: 4, name: "Material" },
+  marketGroup: { id: 1031, name: "Raw Materials" },
+  capacity: null,
   mass: 1,
   radius: 1,
   volume: 0.01,
-  packaged_volume: 0.01,
-  portion_size: 100,
-  graphic_id: 1234,
-  icon_id: 5678,
-  dogma_attributes: [
-    { attribute_id: 4, value: 100 }, // -> category 7 (named)
-    { attribute_id: 161, value: 0.01 }, // -> category 7 (named)
-    { attribute_id: 999, value: 5 }, // -> no category (other)
-  ],
-  dogma_effects: [
-    { effect_id: 11, is_default: true },
-    { effect_id: 12, is_default: false },
-  ],
+  packagedVolume: 0.01,
+  portionSize: 100,
 };
 
-interface DogmaMetaStub {
-  attributes: Record<number, { categoryId?: number; unitId?: number }>;
-  unitSymbols: Record<number, string>;
-  categoryNames: Record<number, string>;
-  effects: Record<
-    number,
-    {
-      name?: string;
-      description?: { text: string; source: "ccp" | "ai" };
-      categoryId?: number;
-    }
-  >;
-  effectCategories?: Record<
-    number,
-    {
-      effectCategoryId: number;
-      name: string | null;
-      customName: string | null;
-      customDescription: string | null;
-    }
-  >;
-}
-
 interface TypePageProps {
-  typeId?: number;
-  typeName?: string;
-  typeDescription?: string;
-  dogmaMeta?: DogmaMetaStub;
+  type?: TypeSdeInfo;
+  dogmaMeta?: TypeDogmaMeta;
   variations?: {
     typeId: number;
     name: string;
@@ -162,17 +119,23 @@ interface TypePageProps {
  * Attributes 4 and 161 sit in category 7 ("Armor"); 999 is uncategorized.
  * Effect 11 is Passive (effect category 0), effect 12 Online (4).
  */
-const DEFAULT_DOGMA_META: DogmaMetaStub = {
-  attributes: { 4: { categoryId: 7 }, 161: { categoryId: 7 }, 999: {} },
+const DEFAULT_DOGMA_META: TypeDogmaMeta = {
+  attributes: {
+    4: { value: 100, categoryId: 7 },
+    161: { value: 0.01, categoryId: 7 },
+    999: { value: 5 },
+  },
   unitSymbols: {},
   categoryNames: { 7: "Armor" },
   effects: {
     11: {
+      isDefault: true,
       name: "Low power",
       description: { text: "Requires a low power slot", source: "ccp" },
       categoryId: 0,
     },
     12: {
+      isDefault: false,
       name: "trackingSpeedBonusEffectLasers",
       description: {
         text: "Increases the Turret Tracking of lasers.",
@@ -210,7 +173,7 @@ function renderPage(
   const TypePage = getPage();
   return render(
     <MantineProvider>
-      <TypePage typeId={30} dogmaMeta={DEFAULT_DOGMA_META} {...props} />
+      <TypePage type={TYPE} dogmaMeta={DEFAULT_DOGMA_META} {...props} />
     </MantineProvider>,
     // The active tab is nuqs-backed; hasMemory lets tab clicks round-trip.
     { wrapper: withNuqsTestingAdapter({ hasMemory: true, ...adapter }) },
@@ -224,15 +187,12 @@ function clickTab(name: RegExp) {
 describe("Type page (client)", () => {
   beforeEach(() => {
     mockUseSelectedCharacter.mockReset();
-    mockUseType.mockReset();
     mockUseMarketPrices.mockReset();
     mockUseFuzzworkTypeMarketStats.mockReset();
-    mockUseGetUniverseGroupsGroupId.mockReset();
     mockUseQuery.mockReset();
 
     // Defaults exercised by the "full data" path.
     mockUseSelectedCharacter.mockReturnValue({ characterId: 123 });
-    mockUseType.mockReturnValue({ data: { data: FULL_TYPE_DATA } });
     mockUseMarketPrices.mockReturnValue({
       data: {
         30: { average_price: 6.5, adjusted_price: 7.25 },
@@ -243,9 +203,6 @@ describe("Type page (client)", () => {
         buy: { percentile: 5 },
         sell: { percentile: 7 },
       },
-    });
-    mockUseGetUniverseGroupsGroupId.mockReturnValue({
-      data: { data: { category_id: 4 } },
     });
 
     // The type image-variations query — no variations (falls back to icon).
@@ -289,11 +246,7 @@ describe("Type page (client)", () => {
   });
 
   it("shows the EVE Workbench fits link only for ships (category 6)", () => {
-    mockUseGetUniverseGroupsGroupId.mockReturnValue({
-      data: { data: { category_id: 6 } },
-    });
-
-    renderPage();
+    renderPage({ type: { ...TYPE, category: { id: 6, name: "Ship" } } });
 
     expect(
       screen.getByRole("link", { name: /EVE Workbench/i }),
@@ -301,11 +254,9 @@ describe("Type page (client)", () => {
   });
 
   it("offers Compare for comparable items, and Variations when there are some", () => {
-    mockUseGetUniverseGroupsGroupId.mockReturnValue({
-      data: { data: { category_id: 7 } },
-    });
     renderPage(
       {
+        type: { ...TYPE, category: { id: 7, name: "Module" } },
         variations: [
           { typeId: 29, name: "Base", categoryId: 7, metaLevel: 0 },
           { typeId: 30, name: "Variant", categoryId: 7, metaLevel: 5 },
@@ -327,7 +278,6 @@ describe("Type page (client)", () => {
   });
 
   it("hides Variations without other versions, and Compare for materials", () => {
-    // category 4 (Material) is set in beforeEach.
     renderPage({
       variations: [{ typeId: 30, name: "Only", categoryId: 4 }],
     });
@@ -339,14 +289,11 @@ describe("Type page (client)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("exposes Overview, Attributes, Market and Description tabs for full data", () => {
+  it("exposes Overview, Attributes and Market tabs for full data", () => {
     renderPage();
     expect(screen.getByRole("tab", { name: /Overview/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Attributes/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Market/ })).toBeInTheDocument();
-    expect(
-      screen.getByRole("tab", { name: /Description/ }),
-    ).toBeInTheDocument();
   });
 
   it("shows Jita market statistics on the Market tab", () => {
@@ -503,28 +450,17 @@ describe("Type page (client)", () => {
   });
 
   it("sorts categories numerically and places the uncategorized bucket last", () => {
-    mockUseType.mockReturnValue({
-      data: {
-        data: {
-          ...FULL_TYPE_DATA,
-          dogma_attributes: [
-            { attribute_id: 4, value: 1 }, // -> category 9
-            { attribute_id: 50, value: 2 }, // -> category 3
-            { attribute_id: 999, value: 3 }, // -> other
-          ],
-        },
-      },
-    });
     renderPage({
       dogmaMeta: {
         attributes: {
-          4: { categoryId: 9 },
-          50: { categoryId: 3 },
-          999: {},
+          4: { value: 1, categoryId: 9 },
+          50: { value: 2, categoryId: 3 },
+          999: { value: 3 },
         },
         unitSymbols: {},
         categoryNames: { 3: "Fitting", 9: "Required Skills" },
         effects: {},
+        effectCategories: {},
       },
     });
     clickTab(/Attributes/);
@@ -546,53 +482,63 @@ describe("Type page (client)", () => {
   it("falls back to a generated category label when the name is missing", () => {
     renderPage({
       dogmaMeta: {
-        attributes: { 4: { categoryId: 7 }, 161: { categoryId: 7 }, 999: {} },
+        attributes: { 4: { value: 1, categoryId: 7 } },
         unitSymbols: {},
         // No name for category 7 -> the page generates "Category 7".
         categoryNames: {},
         effects: {},
+        effectCategories: {},
       },
     });
     clickTab(/Attributes/);
     expect(screen.getByText("Category 7")).toBeInTheDocument();
   });
 
-  it("renders the description tab content", () => {
+  it("shows the description and classification on the Overview tab", () => {
     renderPage();
-    clickTab(/Description/);
     expect(screen.getByTestId("mail-viewer")).toHaveTextContent(
       "A common mineral.",
     );
+    expect(screen.getAllByText("Mineral").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Material").length).toBeGreaterThan(0);
+    expect(screen.getByText("Raw Materials")).toBeInTheDocument();
+    expect(screen.getByText("Yes")).toBeInTheDocument();
   });
 
-  it("hides data-less tabs and shows fallbacks when optional data is empty", () => {
+  it("opens Overview for old links to the former Description tab", () => {
+    renderPage({}, { searchParams: "?tab=description" });
+    expect(screen.getByRole("tab", { name: /Overview/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByTestId("mail-viewer")).toBeInTheDocument();
+  });
+
+  it("hides the tabs and sections an item has no data for", () => {
     mockUseSelectedCharacter.mockReturnValue(null);
-    mockUseType.mockReturnValue({ data: undefined });
     mockUseMarketPrices.mockReturnValue({ data: {} });
     mockUseFuzzworkTypeMarketStats.mockReturnValue({ data: null });
-    mockUseGetUniverseGroupsGroupId.mockReturnValue({ data: undefined });
 
-    renderPage({ typeName: "Fallback Name", typeDescription: undefined });
+    renderPage({
+      type: { ...TYPE, description: "", published: false, marketGroup: null },
+      dogmaMeta: {
+        attributes: {},
+        unitSymbols: {},
+        categoryNames: {},
+        effects: {},
+        effectCategories: {},
+      },
+    });
 
-    // Overview still renders with "Not available" placeholders.
     expect(screen.getByText("Identity & Classification")).toBeInTheDocument();
-    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
-
-    // Only the Overview tab is present; the rest are hidden.
-    expect(screen.getByRole("tab", { name: /Overview/ })).toBeInTheDocument();
+    expect(screen.getByText("Unpublished")).toBeInTheDocument();
+    expect(screen.queryByText("Description")).not.toBeInTheDocument();
+    expect(screen.queryByText("Market Group")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: /Attributes/ }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: /Market/ }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("tab", { name: /Description/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows the loading state when typeId is falsy", () => {
-    renderPage({ typeId: 0 });
-    expect(screen.getByText("Loading type information...")).toBeInTheDocument();
   });
 });
