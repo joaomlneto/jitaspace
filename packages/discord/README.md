@@ -12,7 +12,7 @@ This package reads no environment variables. Apps build the REST client, notifie
 | `handleInteraction`    | Answers `/type` (with autocomplete) and the subscription commands; returns Discord's JSON response |
 | `createDiscordRest`    | The REST calls the bot makes: post a message, register commands. Mentions are always disabled      |
 | `createNotifier`       | Posts a message to every channel routed to an event; never throws; drops routes to gone channels   |
-| `NOTIFICATION_EVENTS`  | The events that can be routed (`deploy`, `job-failed`, `killmail-scrape`)                          |
+| `NOTIFICATION_EVENTS`  | The events that can be routed (`deploy`, `job-failed`, `killmail-scrape`, `sde-schema-drift`)      |
 | `*Message` builders    | The embeds for each event and for `/type`                                                          |
 
 Routes live in the `DiscordNotificationRoute` table, one row per (channel, event).

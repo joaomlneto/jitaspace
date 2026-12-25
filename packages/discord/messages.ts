@@ -211,6 +211,97 @@ export function killmailScrapeMessage(
 }
 
 // ---------------------------------------------------------------------------
+// sde-schema-drift
+// ---------------------------------------------------------------------------
+
+export interface SdeSchemaDriftMessageOptions {
+  /** The build whose schema was checked. */
+  buildNumber: number;
+  /** The build the committed snapshot was taken from. */
+  snapshotBuildNumber: number;
+  addedTables: string[];
+  removedTables: string[];
+  changedTables: {
+    table: string;
+    /** `path: signature` */
+    added: string[];
+    /** `path: signature` */
+    removed: string[];
+    changed: { path: string; from: string; to: string }[];
+  }[];
+  /** CCP's own changelog entries since the snapshot, as readable notes. */
+  changelog: { date: string; afterBuildNumber: number; notes: string[] }[];
+  /** The command that refreshes the snapshot once the change is handled. */
+  refreshCommand: string;
+}
+
+/** Most lines listed per table before the rest are counted instead. */
+const MAX_LINES_PER_TABLE = 8;
+
+export function sdeSchemaDriftMessage({
+  buildNumber,
+  snapshotBuildNumber,
+  addedTables,
+  removedTables,
+  changedTables,
+  changelog,
+  refreshCommand,
+}: SdeSchemaDriftMessageOptions): DiscordMessage {
+  const lines: string[] = [];
+  const code = (text: string) => `\`${text.replaceAll("`", "'")}\``;
+  if (addedTables.length > 0) {
+    lines.push(`**New tables:** ${addedTables.map(code).join(", ")}`);
+  }
+  if (removedTables.length > 0) {
+    lines.push(`**Removed tables:** ${removedTables.map(code).join(", ")}`);
+  }
+  for (const { table, added, removed, changed } of changedTables) {
+    const entries = [
+      ...added.map((field) => `+ ${code(field)}`),
+      ...removed.map((field) => `− ${code(field)}`),
+      ...changed.map(
+        ({ path, from, to }) => `~ ${code(path)}: ${code(from)} → ${code(to)}`,
+      ),
+    ];
+    lines.push("", `**${escapeMarkdown(table)}**`);
+    lines.push(...entries.slice(0, MAX_LINES_PER_TABLE));
+    if (entries.length > MAX_LINES_PER_TABLE) {
+      lines.push(`…and ${entries.length - MAX_LINES_PER_TABLE} more`);
+    }
+  }
+  if (changelog.length > 0) {
+    lines.push("", "**CCP's schema changelog**");
+    for (const { date, afterBuildNumber, notes } of changelog) {
+      lines.push(`*${date}, after build ${afterBuildNumber}*`);
+      lines.push(
+        ...notes
+          .slice(0, MAX_LINES_PER_TABLE)
+          .map((note) => `• ${escapeMarkdown(truncate(note, 200))}`),
+      );
+      if (notes.length > MAX_LINES_PER_TABLE) {
+        lines.push(`…and ${notes.length - MAX_LINES_PER_TABLE} more`);
+      }
+    }
+  }
+  return {
+    embeds: [
+      {
+        title: `SDE schema changed in build ${buildNumber}`,
+        description: truncate(lines.join("\n").trim(), 4000),
+        color: Color.yellow,
+        footer: {
+          text: truncate(
+            `Compared with the snapshot from build ${snapshotBuildNumber}. Once handled, refresh it: ${refreshCommand}`,
+            2048,
+          ),
+        },
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // /type
 // ---------------------------------------------------------------------------
 

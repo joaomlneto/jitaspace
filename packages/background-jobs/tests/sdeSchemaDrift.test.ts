@@ -1,0 +1,261 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { describe, expect, it, jest } from "@jest/globals";
+
+import type {
+  SdeJsonSchema,
+  SdeSchemaChangelogEntry,
+  SdeSchemaSnapshot,
+} from "../jobs/scrape/sde/sdeSchemaDrift";
+import {
+  changelogNotes,
+  changelogSince,
+  diffSdeSchemas,
+  fetchLiveSdeSchema,
+  flattenTableSchema,
+  hasSchemaDrift,
+  sdeReleaseId,
+} from "../jobs/scrape/sde/sdeSchemaDrift";
+
+/** Trimmed from CCP's real `mapStargates` and `masteries` schemas. */
+const stargates: SdeJsonSchema = {
+  type: "object",
+  properties: {
+    stargateID: { type: "integer", format: "int32" },
+    destination: { $ref: "#/$defs/Destination" },
+    name: { $ref: "#/$defs/Localized" },
+    levels: { type: "array", items: { $ref: "#/$defs/Level" } },
+    func: { type: "string", enum: ["LocationModifier", "ItemModifier"] },
+  },
+  required: ["stargateID", "destination", "levels"],
+  $defs: {
+    Destination: {
+      type: "object",
+      properties: { solarSystemID: { type: "integer", format: "int32" } },
+      required: ["solarSystemID"],
+    },
+    Localized: {
+      type: "object",
+      properties: { de: { type: "string" }, en: { type: "string" } },
+      required: ["en"],
+    },
+    Level: {
+      type: "object",
+      properties: {
+        certificateIDs: {
+          type: "array",
+          items: { type: "integer", format: "int32" },
+        },
+      },
+      required: ["certificateIDs"],
+    },
+  },
+};
+
+describe("flattenTableSchema", () => {
+  it("flattens properties, $refs and arrays into signed paths", () => {
+    expect(flattenTableSchema(stargates)).toEqual({
+      destination: "object",
+      "destination.solarSystemID": "integer/int32",
+      func: "string enum(ItemModifier|LocationModifier)?",
+      levels: "array",
+      "levels[]": "object",
+      "levels[].certificateIDs": "array",
+      "levels[].certificateIDs[]": "integer/int32",
+      name: "object?",
+      "name.de": "string?",
+      "name.en": "string",
+      stargateID: "integer/int32",
+    });
+  });
+
+  it("stops at a self-referencing type instead of recursing forever", () => {
+    const tree: SdeJsonSchema = {
+      type: "object",
+      properties: { root: { $ref: "#/$defs/Node" } },
+      required: ["root"],
+      $defs: {
+        Node: {
+          type: "object",
+          properties: { child: { $ref: "#/$defs/Node" } },
+        },
+      },
+    };
+    expect(flattenTableSchema(tree)).toEqual({
+      root: "object",
+      "root.child": "ref(Node)?",
+    });
+  });
+});
+
+describe("diffSdeSchemas", () => {
+  const snapshot = {
+    types: { typeID: "integer/int32", mass: "number/double?" },
+    agents: { agentID: "integer/int32" },
+  };
+
+  it("finds nothing when the schema is unchanged", () => {
+    expect(hasSchemaDrift(diffSdeSchemas(snapshot, snapshot))).toBe(false);
+  });
+
+  it("reports added and removed tables and fields, and changed signatures", () => {
+    const drift = diffSdeSchemas(snapshot, {
+      types: {
+        typeID: "integer/int32",
+        mass: "number/double",
+        techLevel: "integer/int32?",
+      },
+      typeLists: { typeListID: "integer/int32" },
+    });
+    expect(hasSchemaDrift(drift)).toBe(true);
+    expect(drift).toEqual({
+      addedTables: ["typeLists"],
+      removedTables: ["agents"],
+      changedTables: [
+        {
+          table: "types",
+          added: ["techLevel: integer/int32?"],
+          removed: [],
+          // An optional field becoming required (or the reverse) matters: a
+          // job reading it with `requiredNumber` starts throwing.
+          changed: [
+            { path: "mass", from: "number/double?", to: "number/double" },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe("CCP's schema changelog", () => {
+  const entries: SdeSchemaChangelogEntry[] = [
+    {
+      afterBuildNumber: 3682781,
+      date: "2026-11-11",
+      tables: [
+        {
+          table: "militaryCampaigns",
+          fields: [{ field: "annotations.uiIndex", change: "added field." }],
+        },
+      ],
+    },
+    {
+      afterBuildNumber: 3693310,
+      date: "2026-11-13",
+      tables: [
+        { table: "archetypes", change: "added." },
+        {
+          table: "dogmaEffects",
+          fields: [{ field: "name", renamedFrom: "effectName" }],
+        },
+      ],
+    },
+  ];
+
+  it("keeps the entries from the snapshot's build on", () => {
+    expect(changelogSince(entries, 3693310).map((entry) => entry.date)).toEqual(
+      ["2026-11-13"],
+    );
+  });
+
+  it("renders an entry as one note per table and field", () => {
+    expect(changelogNotes(entries[1]!)).toEqual([
+      "archetypes: added.",
+      "dogmaEffects.name: renamed from effectName",
+    ]);
+  });
+});
+
+describe("sdeReleaseId", () => {
+  it.each([
+    ["2026-12-17T11:18:34Z", "20261217T111834Z"],
+    // A parsed `_sde.yaml` gives a Date, which the ingest stores as ISO.
+    ["2026-12-17T11:18:34.000Z", "20261217T111834Z"],
+  ])("maps %s to %s", (releaseDate, release) => {
+    expect(sdeReleaseId(releaseDate)).toBe(release);
+  });
+});
+
+describe("fetchLiveSdeSchema", () => {
+  const files: Record<string, string> = {
+    "latest/": JSON.stringify({
+      buildNumber: 3857798,
+      release: "20261217T111834Z",
+      tables: { _sde: {}, _schemaChangelog: {}, mapStargates: {} },
+    }),
+    "20261217T111834Z/mapStargates.schema.json": JSON.stringify(stargates),
+    "20261217T111834Z/_schemaChangelog.jsonl": `${JSON.stringify({
+      afterBuildNumber: 1,
+      date: "2025-09-16",
+      tables: [],
+    })}\n`,
+  };
+  const fetchText = jest.fn((file: string) =>
+    Promise.resolve(files[file] ?? null),
+  );
+
+  it("reads every data table of the release, and CCP's changelog", async () => {
+    const live = await fetchLiveSdeSchema(fetchText);
+
+    expect(live?.buildNumber).toBe(3857798);
+    expect(live?.release).toBe("20261217T111834Z");
+    // CCP's `_`-prefixed metadata tables are not SDE data.
+    expect(Object.keys(live?.tables ?? {})).toEqual(["mapStargates"]);
+    expect(live?.tables.mapStargates).toEqual(flattenTableSchema(stargates));
+    expect(live?.changelog).toHaveLength(1);
+  });
+
+  it("returns null for a release that is no longer served", async () => {
+    await expect(
+      fetchLiveSdeSchema(fetchText, "20200101T000000Z"),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("sdeSchemaSnapshot.json", () => {
+  const snapshot = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        __dirname,
+        "..",
+        "jobs",
+        "scrape",
+        "sde",
+        "sdeSchemaSnapshot.json",
+      ),
+      "utf8",
+    ),
+  ) as SdeSchemaSnapshot;
+  // Read as text, as `sdeFileCoverage.test.ts` does: the sde-utils barrel does
+  // not resolve under jest.
+  const registered = [
+    ...fs
+      .readFileSync(
+        path.join(
+          __dirname,
+          "..",
+          "..",
+          "sde-utils",
+          "src",
+          "sources",
+          "sde.ts",
+        ),
+        "utf8",
+      )
+      .matchAll(/^\s*"(\w+)\.yaml":/gm),
+  ].map((match) => match[1]!);
+
+  it("covers exactly the tables the ingest registers", () => {
+    // `_sde` is the archive's metadata, not a table with a schema. A table
+    // added to the registry without refreshing the snapshot would be reported
+    // as drift on every build, so the two move together.
+    expect(Object.keys(snapshot.tables).sort()).toEqual(
+      registered.filter((name) => name !== "_sde").sort(),
+    );
+  });
+
+  it("records the build it was taken from", () => {
+    expect(snapshot.buildNumber).toBeGreaterThan(0);
+    expect(snapshot.release).toMatch(/^\d{8}T\d{6}Z$/);
+  });
+});

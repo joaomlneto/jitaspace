@@ -11,6 +11,7 @@ import {
   recordSdeIngestStarted,
   sdeBuildFromMetadata,
 } from "./sdeIngestState";
+import { sdeReleaseId } from "./sdeSchemaDrift";
 
 /**
  * Every `ingest-sde-*` job id, in foreign-key dependency order:
@@ -243,6 +244,20 @@ export const ingestSde = defineJob<IngestSdeEventPayload["data"]>({
       }
     } catch (error) {
       ctx.logger.warn("SDE registry drift check skipped", {
+        error: String(error),
+      });
+    }
+
+    // The check above sees whole files only. A new field in a file we already
+    // read is silent, so `check-sde-schema` compares this release's published
+    // JSON Schemas with the committed snapshot, field by field. It runs as its
+    // own task, pinned to this build's release, and never fails this run.
+    try {
+      await ctx.send("check-sde-schema", {
+        ...(build.releaseDate && { release: sdeReleaseId(build.releaseDate) }),
+      });
+    } catch (error) {
+      ctx.logger.warn("Could not enqueue check-sde-schema", {
         error: String(error),
       });
     }

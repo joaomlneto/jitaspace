@@ -8,6 +8,8 @@ export const NOTIFICATION_EVENTS = {
   deploy: "The website was updated to a new version",
   "job-failed": "A background job failed",
   "killmail-scrape": "Status of the zKillboard killmail scraper",
+  "sde-schema-drift":
+    "CCP changed the SDE's schema since the ingest was last checked against it",
 } as const;
 
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS;

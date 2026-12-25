@@ -3,7 +3,8 @@
  * static record before the next SDE ingest has run — chiefly
  * `createCorpAndItsRefRecords`, which must create the bloodline, race, faction
  * or NPC station a corporation or character points at. ESI stopped serving
- * these at compatibility date 2026-11-19 and points here instead.
+ * these at compatibility date 2026-11-19 and points here instead. Also where
+ * `check-sde-schema` reads each table's JSON Schema.
  *
  * `latest/` redirects to the current release, whose files are immutable. The
  * records are the same data as the archive the ingest jobs read, in the same
@@ -12,7 +13,7 @@
  */
 import { JITASPACE_USER_AGENT } from "./refResolution";
 
-const SDE_HTTP_ROOT = "https://sde.evetech.net/tranquility/latest";
+const SDE_HTTP_ROOT = "https://sde.evetech.net/tranquility";
 
 const MAX_ATTEMPTS = 6;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -41,7 +42,7 @@ async function fetchOnce(path: string): Promise<Response | null> {
 }
 
 /**
- * GET a file from the latest release. Resolves to null on a 404; retries
+ * GET a path under `https://sde.evetech.net/tranquility/`. Resolves to null on a 404; retries
  * network errors, 429s and 5xx with exponential backoff; throws on anything
  * else, or once the retries run out, so a run fails loudly rather than
  * storing nothing.
@@ -60,12 +61,22 @@ async function getSde(path: string, attempt = 1): Promise<Response | null> {
   return getSde(path, attempt + 1);
 }
 
+/**
+ * Any file under `https://sde.evetech.net/tranquility/` as text, e.g.
+ * `20261217T111834Z/types.schema.json`, or `latest/` for the current release's
+ * index. Null on a 404, which is what a release that has rotated out gives.
+ */
+export async function fetchSdeText(path: string): Promise<string | null> {
+  const res = await getSde(path);
+  return res ? res.text() : null;
+}
+
 /** One record by its key, e.g. `fetchSdeRecord("npcStations", 60003760)`. */
 export async function fetchSdeRecord(
   table: string,
   key: number,
 ): Promise<Record<string, unknown> | null> {
-  const res = await getSde(`${table}/${key}.json`);
+  const res = await getSde(`latest/${table}/${key}.json`);
   return res ? ((await res.json()) as Record<string, unknown>) : null;
 }
 
@@ -77,7 +88,7 @@ export async function fetchSdeRecord(
 export async function fetchSdeTable(
   table: string,
 ): Promise<Map<number, Record<string, unknown>>> {
-  const res = await getSde(`${table}.jsonl`);
+  const res = await getSde(`latest/${table}.jsonl`);
   if (!res) throw new Error(`SDE table ${table} does not exist`);
   const records = new Map<number, Record<string, unknown>>();
   for (const line of (await res.text()).split("\n")) {

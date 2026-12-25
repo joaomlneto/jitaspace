@@ -4,6 +4,7 @@ import {
   deployMessage,
   jobFailedMessage,
   killmailScrapeMessage,
+  sdeSchemaDriftMessage,
   truncate,
   typeMessage,
 } from "../messages";
@@ -142,5 +143,53 @@ describe("truncate", () => {
   it("leaves short text alone and marks a cut", () => {
     expect(truncate("abc", 5)).toBe("abc");
     expect(truncate("abcdefgh", 5)).toBe("abcd…");
+  });
+});
+
+describe("sdeSchemaDriftMessage", () => {
+  const options = {
+    buildNumber: 3857798,
+    snapshotBuildNumber: 3693310,
+    addedTables: ["archetypes"],
+    removedTables: [],
+    changedTables: [
+      {
+        table: "typeMaterials",
+        added: ["randomizedMaterials[].quantityMax: integer/int32"],
+        removed: [],
+        changed: [{ path: "materials", from: "array", to: "array?" }],
+      },
+    ],
+    changelog: [
+      {
+        date: "2026-11-13",
+        afterBuildNumber: 3693310,
+        notes: ["blueprints.blueprintTypeID: removed (was identical to key)."],
+      },
+    ],
+    refreshCommand: "pnpm sde:schema-snapshot",
+  };
+
+  it("lists each table's changes and CCP's notes", () => {
+    const [embed] = sdeSchemaDriftMessage(options).embeds ?? [];
+    expect(embed?.title).toBe("SDE schema changed in build 3857798");
+    const description = embed?.description ?? "";
+    expect(description).toContain("**New tables:** `archetypes`");
+    expect(description).toContain(
+      "+ `randomizedMaterials[].quantityMax: integer/int32`",
+    );
+    expect(description).toContain("~ `materials`: `array` → `array?`");
+    expect(description).toContain("*2026-11-13, after build 3693310*");
+    expect(embed?.footer?.text).toContain("pnpm sde:schema-snapshot");
+  });
+
+  it("counts what it does not list", () => {
+    const added = Array.from({ length: 12 }, (_, i) => `field${i}: string`);
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        changedTables: [{ table: "types", added, removed: [], changed: [] }],
+      }).embeds ?? [];
+    expect(embed?.description).toContain("…and 4 more");
   });
 });
