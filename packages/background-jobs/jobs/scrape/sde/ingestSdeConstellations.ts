@@ -41,8 +41,6 @@ export const ingestSdeConstellations = defineJob<
           positionX: optionalNumber(position.x),
           positionY: optionalNumber(position.y),
           positionZ: optionalNumber(position.z),
-          // A plain id, not a relation — no FK to dangle against, and every one
-          // of the 386 values resolves in factions.yaml today anyway.
           factionId: optionalNumber(record.factionID),
           isDeleted: false,
         };

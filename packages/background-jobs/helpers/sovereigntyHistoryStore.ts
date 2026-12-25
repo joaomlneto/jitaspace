@@ -5,7 +5,9 @@ import type {
   SovereigntyPeriod,
 } from "./sovereigntyHistory.ts";
 import { prisma } from "../db";
+import { ensureHolders } from "./ensureHolders.ts";
 import { SovereigntyHistory } from "./sovereigntyHistory.ts";
+import { ensureStaticRows } from "./staticReferences.ts";
 
 type Db = Prisma.TransactionClient;
 
@@ -116,6 +118,12 @@ export async function writeSovereigntyHistory(
 export async function commitSovereigntyHistory(history: SovereigntyHistory) {
   const expected = history.committedSnapshotAt;
   const changes = history.flush();
+  // Before the transaction: creating what a period points at can call ESI.
+  await ensureStaticRows(
+    "SolarSystem",
+    changes.upserts.map((period) => period.solarSystemId),
+  );
+  await ensureHolders(changes.upserts);
   return prisma.$transaction(
     async (tx) => {
       const latest = await tx.sovereigntySnapshot.findFirst({

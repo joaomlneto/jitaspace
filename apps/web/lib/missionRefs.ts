@@ -274,7 +274,9 @@ export async function readDungeonRefs(
           name: row?.name ?? null,
           archetypeId: row?.archetypeId ?? null,
           archetypeTitle:
-            row === undefined ? null : (titles.get(row.archetypeId) ?? null),
+            row?.archetypeId == null
+              ? null
+              : (titles.get(row.archetypeId) ?? null),
           factionId: row?.factionId ?? null,
         },
       ];

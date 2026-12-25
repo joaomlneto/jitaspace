@@ -61,8 +61,6 @@ export const ingestSdeBloodlines = defineJob<
         memory: requiredNumber(record.memory),
         perception: requiredNumber(record.perception),
         willpower: requiredNumber(record.willpower),
-        // A plain id, not a relation — and all 15 present ones resolve in
-        // icons.yaml, so no `present()` guard is warranted.
         iconId: optionalNumber(record.iconID),
         isDeleted: false,
       }),

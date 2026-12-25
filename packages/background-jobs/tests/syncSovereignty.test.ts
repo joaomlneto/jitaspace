@@ -29,6 +29,17 @@ const factionFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 const allianceFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 let knownAllianceIds: number[];
 
+const ensureStaticRows = jest.fn((_table: string, _ids: Iterable<number>) =>
+  Promise.resolve(new Set<number>()),
+);
+jest.mock("../helpers/staticReferences.ts", () => ({
+  ensureStaticRows: (table: string, ids: Iterable<number>) =>
+    ensureStaticRows(table, ids),
+}));
+const ensureHolders = jest.fn((_rows: unknown) => Promise.resolve());
+jest.mock("../helpers/ensureHolders.ts", () => ({
+  ensureHolders: (rows: unknown) => ensureHolders(rows),
+}));
 jest.mock("../db", () => ({
   prisma: {
     solarSystemSovereignty: {
@@ -125,6 +136,11 @@ describe("syncSovereignty", () => {
       logger,
     });
 
+    // What the claims point at is created before they are planned.
+    expect(ensureHolders).toHaveBeenCalledWith(
+      esiSystems.map(toSovereigntyRow),
+    );
+    expect(ensureStaticRows).toHaveBeenCalledWith("SolarSystem", [1, 2, 3, 4]);
     expect(sovCreateMany).toHaveBeenCalledWith({
       data: [toSovereigntyRow(held(1, 10))],
     });

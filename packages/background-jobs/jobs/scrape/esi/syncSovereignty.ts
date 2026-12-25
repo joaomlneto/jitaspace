@@ -2,20 +2,22 @@ import type { SovereigntySystemsSolarsystem } from "@jitaspace/esi-client";
 
 import type { JobLogger } from "../../../core";
 import { prisma } from "../../../db";
+import { ensureHolders } from "../../../helpers/ensureHolders.ts";
 import {
   planSovereigntyUpdates,
   toSovereigntyRow,
 } from "../../../helpers/planSovereigntyUpdates.ts";
 import { MIN_LISTED_SHARE } from "../../../helpers/sovereigntyHistory.ts";
+import { ensureStaticRows } from "../../../helpers/staticReferences.ts";
 
 /**
  * Brings SolarSystemSovereignty in line with one response of ESI's GET
  * /sovereignty/systems, writing only what changed. Run by
  * `esi-track-sovereignty` every 5 minutes.
  *
- * An alliance claim is only written once `esi-update-alliances` (hourly) has
- * added the alliance to the Alliance table, which it references; until then
- * it is skipped and logged.
+ * The alliances, corporations, factions and solar systems the claims point at
+ * are created first when they are missing. A claim that still points at one we
+ * do not have is skipped and logged.
  *
  * Returns the alliances that gained or lost a system, for cache eviction.
  */
@@ -27,6 +29,11 @@ export async function syncSovereignty({
   logger: JobLogger;
 }) {
   const esiSystems = solarSystems.map(toSovereigntyRow);
+  await ensureStaticRows(
+    "SolarSystem",
+    esiSystems.map((row) => row.solarSystemId),
+  );
+  await ensureHolders(esiSystems);
   const claimingAllianceIds = [
     ...new Set(esiSystems.flatMap((row) => row.allianceId ?? [])),
   ];

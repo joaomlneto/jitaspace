@@ -296,7 +296,8 @@ const MAIN_DB_NAMES: Record<string, (ids: number[]) => Promise<NameRows>> = {
   dungeon: async (ids) =>
     (
       await prisma.dungeon.findMany({
-        where: { dungeonId: { in: ids } },
+        // A dungeon the SDE only names by id is stored with an empty name.
+        where: { dungeonId: { in: ids }, name: { not: "" } },
         select: { dungeonId: true, name: true },
       })
     ).map((r) => [r.dungeonId, r.name]),

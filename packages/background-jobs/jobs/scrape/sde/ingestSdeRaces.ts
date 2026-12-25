@@ -55,8 +55,6 @@ export const ingestSdeRaces = defineJob<IngestSdeRacesEventPayload["data"]>({
           name: enString(record.name) ?? "",
           description: enString(record.description),
           shipTypeId,
-          // A plain id, not a relation — and all 5 present ones resolve in
-          // icons.yaml, so no `present()` guard is warranted.
           iconId: optionalNumber(record.iconID),
           isDeleted: false,
         };

@@ -46,6 +46,27 @@ adapters build their platform functions/tasks from that single list, and
 - The Redis queue processors drain via `drainQueue` (a bounded, returns-cleanly
   loop) instead of Bull's never-returning `.process()`.
 
+## Foreign keys
+
+The database enforces them, so a row can only be written once the rows it points
+at exist. The jobs see to that themselves, in any order:
+
+- `ingestSdeTable` and `ingestSdeCompositeTable` go through `writeWithReferences`
+  (`helpers/references.ts`). It looks up the ids a table points at and creates
+  the missing rows, by running the ingest that fills them or by asking ESI for
+  the characters, corporations and alliances. Nullable references are set in a
+  second write, so two tables can point at each other.
+- Jobs that record live state (sovereignty, incursions, insurance prices) use
+  `ensureStaticRows` and `ensureHolders`, which create single rows.
+- An id that exists nowhere is logged. A nullable reference is stored as null; a
+  row that requires it is left out.
+
+`helpers/referenceMap.ts` lists the foreign keys and what fills each table. When
+you add a key to `schema.prisma`, add it there too (`tests/referenceMap.test.ts`
+fails until you do). If rows are already stored, run
+`backfill-missing-references` before `pnpm db:push`: it creates the rows they
+point at, and returns the ids that exist nowhere, which would stop the push.
+
 ## Scripts
 
 ```

@@ -1,0 +1,134 @@
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
+
+import type { ensureHolders as EnsureHolders } from "../helpers/ensureHolders";
+import type { ensureStaticRows as EnsureStaticRows } from "../helpers/staticReferences";
+
+type Row = Record<string, unknown>;
+let stored: Record<string, number[]>;
+const created: [string, Row[]][] = [];
+
+jest.mock("../db", () => ({
+  prisma: new Proxy(
+    {},
+    {
+      get: (_, name: string) => ({
+        findMany: ({ where }: { where: Record<string, { in: number[] }> }) => {
+          const [idField, { in: ids }] = Object.entries(where)[0]!;
+          return Promise.resolve(
+            ids
+              .filter((id) => stored[name]?.includes(id))
+              .map((id) => ({ [idField]: id })),
+          );
+        },
+        createMany: ({ data }: { data: Row[] }) => {
+          created.push([name, data]);
+          return Promise.resolve();
+        },
+      }),
+    },
+  ),
+}));
+
+const records: Record<string, Row> = {
+  "types/587": { name: { en: "Rifter" }, groupID: 25, published: true },
+  "groups/25": { name: { en: "Frigate" }, categoryID: 6, published: true },
+  "categories/6": { name: { en: "Ship" }, published: true },
+  "mapSolarSystems/30": {
+    name: { en: "Jita" },
+    constellationID: 20,
+    securityStatus: 0.9,
+  },
+};
+const fetchSdeRecord = jest.fn((table: string, key: number) =>
+  Promise.resolve(records[`${table}/${key}`] ?? null),
+);
+jest.mock("../helpers/sdeHttp", () => ({
+  fetchSdeRecord: (table: string, key: number) => fetchSdeRecord(table, key),
+}));
+const createCorpAndItsRefRecords = jest.fn((_missing: unknown) =>
+  Promise.resolve(),
+);
+jest.mock("../helpers/createCorpAndItsRefs", () => ({
+  createCorpAndItsRefRecords: (missing: unknown) =>
+    createCorpAndItsRefRecords(missing),
+}));
+
+let ensureStaticRows: typeof EnsureStaticRows;
+let ensureHolders: typeof EnsureHolders;
+beforeAll(async () => {
+  ({ ensureStaticRows } = await import("../helpers/staticReferences"));
+  ({ ensureHolders } = await import("../helpers/ensureHolders"));
+});
+
+beforeEach(() => {
+  jest.spyOn(console, "log").mockImplementation(() => undefined);
+  jest.clearAllMocks();
+  created.length = 0;
+  stored = {};
+});
+
+describe("ensureStaticRows", () => {
+  it("creates a missing type after the group and category it needs", async () => {
+    await expect(ensureStaticRows("Type", [587])).resolves.toEqual(new Set());
+    expect(created.map(([table]) => table)).toEqual([
+      "category",
+      "group",
+      "type",
+    ]);
+    expect(created[2]?.[1]).toEqual([
+      {
+        typeId: 587,
+        name: "Rifter",
+        description: "",
+        groupId: 25,
+        published: true,
+        isDeleted: false,
+      },
+    ]);
+  });
+
+  it("asks the SDE for nothing we already have", async () => {
+    stored = { solarSystem: [30] };
+    await ensureStaticRows("SolarSystem", [30, 30]);
+    expect(fetchSdeRecord).not.toHaveBeenCalled();
+    expect(created).toEqual([]);
+  });
+
+  it("returns the ids the SDE does not have", async () => {
+    stored = { constellation: [20] };
+    await expect(ensureStaticRows("SolarSystem", [30, 31])).resolves.toEqual(
+      new Set([31]),
+    );
+    expect(created.map(([table]) => table)).toEqual(["solarSystem"]);
+  });
+
+  it("rejects a table it cannot create rows of", async () => {
+    await expect(ensureStaticRows("Icon", [1])).rejects.toThrow("one by one");
+  });
+});
+
+describe("ensureHolders", () => {
+  it("creates only the holders that are missing", async () => {
+    stored = { alliance: [99], faction: [5] };
+    await ensureHolders([
+      { allianceId: 99, corporationId: 98, factionId: null },
+      { allianceId: null, corporationId: null, factionId: 5 },
+    ]);
+    expect(createCorpAndItsRefRecords).toHaveBeenCalledWith({
+      missingCorporationIds: new Set([98]),
+    });
+  });
+
+  it("does nothing when they are all there", async () => {
+    stored = { faction: [5] };
+    await ensureHolders([{ factionId: 5 }]);
+    expect(createCorpAndItsRefRecords).not.toHaveBeenCalled();
+  });
+});

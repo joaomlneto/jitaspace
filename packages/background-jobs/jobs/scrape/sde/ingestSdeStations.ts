@@ -3,12 +3,12 @@ import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
   enString,
+  fillReferences,
   ingestSdeTable,
   loadSdeFiles,
   moonNames,
   optionalNumber,
   planetNames,
-  present,
   requiredBoolean,
   requiredNumber,
   solarSystemNames,
@@ -65,44 +65,25 @@ export const ingestSdeStations = defineJob<
       );
     }
 
-    // Owner and race are real foreign keys. The owner is an NPC corporation —
-    // an ESI-scraped table — and a station's race is its station type's race,
-    // which is what ESI reported (all 61 stations sampled on 2026-11-24). Both
-    // are read back from the database, where `ingest-sde-types` and
-    // `ingest-sde-races` have already written them; a reference to a row that
-    // is not there yet stays null until the next run.
-    const records = Object.values(files["npcStations.yaml"]).map(
-      (value) => value as Record<string, unknown>,
-    );
-    const [ownerIds, typeRaces, raceIds] = await Promise.all([
-      prisma.corporation
-        .findMany({
-          select: { corporationId: true },
-          where: {
-            corporationId: {
-              in: records.map((record) => requiredNumber(record.ownerID)),
-            },
-          },
-        })
-        .then((rows) => new Set(rows.map((row) => row.corporationId))),
-      prisma.type
-        .findMany({
+    // A station's race is its station type's race, which is what ESI reported
+    // (all 61 stations sampled on 2026-11-24). It is read back from the Type
+    // table, so the types have to be there before the rows are built.
+    const typeIds = [
+      ...new Set(
+        Object.values(files["npcStations.yaml"]).map((record) =>
+          requiredNumber((record as Record<string, unknown>).typeID),
+        ),
+      ),
+    ];
+    await fillReferences("Type", typeIds);
+    const typeRaces = new Map(
+      (
+        await prisma.type.findMany({
           select: { typeId: true, raceId: true },
-          where: {
-            typeId: {
-              in: [
-                ...new Set(
-                  records.map((record) => requiredNumber(record.typeID)),
-                ),
-              ],
-            },
-          },
+          where: { typeId: { in: typeIds } },
         })
-        .then((rows) => new Map(rows.map((row) => [row.typeId, row.raceId]))),
-      prisma.race
-        .findMany({ select: { raceId: true } })
-        .then((rows) => new Set(rows.map((row) => row.raceId))),
-    ]);
+      ).map((row) => [row.typeId, row.raceId]),
+    );
 
     const stations = await ingestSdeTable({
       filename: "npcStations.yaml",
@@ -114,7 +95,6 @@ export const ingestSdeStations = defineJob<
       // them alone: existing rows keep ESI's last value, new ones stay null.
       toRow: (record, id): Prisma.StationCreateManyInput => {
         const typeId = requiredNumber(record.typeID);
-        const raceId = typeRaces.get(typeId) ?? null;
         const orbitId = requiredNumber(record.orbitID);
         const operationId = requiredNumber(record.operationID);
         const orbitName =
@@ -135,18 +115,16 @@ export const ingestSdeStations = defineJob<
           name,
           solarSystemId: optionalNumber(record.solarSystemID),
           typeId,
-          ownerId: present(ownerIds, requiredNumber(record.ownerID)),
-          raceId: present(raceIds, raceId),
+          ownerId: requiredNumber(record.ownerID),
+          raceId: typeRaces.get(typeId) ?? null,
           reprocessingEfficiency: requiredNumber(record.reprocessingEfficiency),
           reprocessingStationsTake: requiredNumber(
             record.reprocessingStationsTake,
           ),
           reprocessingHangarFlag: optionalNumber(record.reprocessingHangarFlag),
-          // Plain ids, not relations. `operationId` and `orbitId` are the two
-          // the name above is derived from, now kept so callers can resolve the
-          // StationOperation and the orbited celestial themselves. Every
-          // operationID resolves in stationOperations.yaml; orbitID is a moon
-          // (3,986), a planet (1,223) or — for Zarzakh alone — a star.
+          // The two ids the name above is derived from. `orbitId` cannot be a
+          // foreign key: it is a moon (3,986), a planet (1,223) or, for
+          // Zarzakh alone, a star.
           operationId,
           orbitId,
           positionX: optionalNumber(position.x),

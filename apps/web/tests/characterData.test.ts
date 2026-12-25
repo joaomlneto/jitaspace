@@ -136,7 +136,10 @@ describe("readCharacterRecord", () => {
       }),
     );
     mockPrisma.ancestry.findUnique.mockResolvedValue({ name: "Mercs" });
-    mockPrisma.dungeon.findUnique.mockResolvedValue({ name: "Hidden Outpost" });
+    mockPrisma.dungeon.findUnique.mockResolvedValue({
+      name: "Hidden Outpost",
+      isDeleted: false,
+    });
 
     const record = await loadData().readCharacterRecord(3019582);
     expect(record?.ancestry).toEqual({ id: 7, name: "Mercs" });
@@ -155,6 +158,17 @@ describe("readCharacterRecord", () => {
         { id: 1, name: "Astrometrics" },
         { id: 2, name: "Zoology" },
       ],
+    });
+
+    // One the SDE only names by id is stored deleted, with an empty name.
+    mockPrisma.dungeon.findUnique.mockResolvedValue({
+      name: "",
+      isDeleted: true,
+    });
+    await expect(
+      loadData().readCharacterRecord(3019582),
+    ).resolves.toMatchObject({
+      agent: { inSpace: { dungeon: { id: 4000, name: null } } },
     });
   });
 });

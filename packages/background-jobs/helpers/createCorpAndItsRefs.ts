@@ -31,6 +31,7 @@ import type { EsiCorporationRow } from "./mergeEntriesIntoCorporationsTable";
 import type { SDE_OWNED_CHARACTER_COLUMNS } from "./sdeOwnedColumns";
 import { CharacterGender, prisma } from "../db";
 import { esiTaxRateToFraction } from "./mergeEntriesIntoCorporationsTable";
+import { nullMissingReferences } from "./missingReferences";
 import {
   esiNameOf,
   eveKillBirthday,
@@ -47,6 +48,7 @@ import {
   subRecord,
 } from "./sdeFields";
 import { fetchSdeRecord, fetchSdeTable } from "./sdeHttp";
+import { ensureStaticRows } from "./staticReferences";
 
 // Columns on the ESI-scraped Character table that only an SDE ingest writes, so
 // the ESI row builder here must not claim to supply them (see sdeOwnedColumns.ts).
@@ -602,20 +604,34 @@ export const createCorpAndItsRefRecords = async ({
     skipDuplicates: true,
   });
 
+  // The SDE rows below also point at icons, solar systems and other tables only
+  // the ingest jobs fill. What is not there yet stays null until they run.
   // Factions must be before Race
   //console.log({ factions });
-  await prisma.faction.createMany({ data: factions });
+  await prisma.faction.createMany({
+    data: await nullMissingReferences("Faction", factions),
+  });
   // Race must be before Bloodline and Character
   //console.log({ races });
-  await prisma.race.createMany({ data: races });
+  await prisma.race.createMany({
+    data: await nullMissingReferences("Race", races),
+  });
   //console.log({ bloodlines });
-  await prisma.bloodline.createMany({ data: bloodlines });
+  await prisma.bloodline.createMany({
+    data: await nullMissingReferences("Bloodline", bloodlines),
+  });
   //console.log({ alliances });
   await prisma.alliance.createMany({ data: alliances });
   //console.log({ characters });
   await prisma.character.createMany({ data: characters });
   //console.log({ stations });
-  await prisma.station.createMany({ data: stations });
+  await ensureStaticRows(
+    "Type",
+    stations.map((station) => station.typeId),
+  );
+  await prisma.station.createMany({
+    data: await nullMissingReferences("Station", stations),
+  });
   if (wars.length > 0) {
     const warIds = [
       ...new Set(
@@ -752,17 +768,6 @@ const fetchAlliancesFromEsi = (allianceIds: number[]) =>
  * creates the NPC corporations before the races and bloodlines are ingested.
  * The rows are built the way the matching `ingest-sde-*` job builds them.
  */
-
-/** The subset of `ids` that already exist, for a nullable FK column. */
-const existingSolarSystemIds = async (ids: number[]) =>
-  new Set(
-    (
-      await prisma.solarSystem.findMany({
-        select: { solarSystemId: true },
-        where: { solarSystemId: { in: ids } },
-      })
-    ).map((system) => system.solarSystemId),
-  );
 
 const fetchBloodlinesFromSde = async (
   bloodlineIds: number[],
@@ -940,16 +945,9 @@ const fetchFactionsFromSde = async (
   factionIds: number[],
 ): Promise<Row<Faction>[]> => {
   const factions = await fetchSdeTable("factions");
-  const systemIds = await existingSolarSystemIds(
-    factionIds.flatMap((factionId) => {
-      const systemId = optionalNumber(factions.get(factionId)?.solarSystemID);
-      return systemId === null ? [] : [systemId];
-    }),
-  );
   return factionIds.flatMap((factionId) => {
     const record = factions.get(factionId);
     if (!record) return [];
-    const solarSystemId = optionalNumber(record.solarSystemID);
     return [
       {
         factionId,
@@ -959,11 +957,7 @@ const fetchFactionsFromSde = async (
         corporationId: optionalNumber(record.corporationID),
         militiaCorporationId: optionalNumber(record.militiaCorporationID),
         sizeFactor: requiredNumber(record.sizeFactor),
-        // Set once the map is in: the faction's home system may not be yet.
-        solarSystemId:
-          solarSystemId !== null && systemIds.has(solarSystemId)
-            ? solarSystemId
-            : null,
+        solarSystemId: optionalNumber(record.solarSystemID),
         // ingestSdeFactions counts these from npcStations; it fills them in.
         stationCount: 0,
         stationSystemCount: 0,
@@ -1028,35 +1022,24 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
           };
         }
         const typeId = requiredNumber(record.typeID);
-        const solarSystemId = requiredNumber(record.solarSystemID);
-        const [systemIds, type] = await Promise.all([
-          existingSolarSystemIds([solarSystemId]),
-          prisma.type.findUnique({
-            select: { raceId: true },
-            where: { typeId },
-          }),
-        ]);
-        // A station is its type's race, as ESI reported it. Race is a real FK.
-        const race =
-          type?.raceId == null
-            ? null
-            : await prisma.race.findUnique({
-                select: { raceId: true },
-                where: { raceId: type.raceId },
-              });
+        const type = await prisma.type.findUnique({
+          select: { raceId: true },
+          where: { typeId },
+        });
         const position = subRecord(record.position);
         return {
           stationId,
           // The SDE has no station names; ingestSdeStations builds them from
           // the map, and ESI's name lookup has the same name until it runs.
           name: (await esiNameOf(stationId)) ?? "",
-          solarSystemId: systemIds.has(solarSystemId) ? solarSystemId : null,
+          solarSystemId: requiredNumber(record.solarSystemID),
           typeId,
           // ESI-only, and ESI no longer serves stations.
           maxDockableShipVolume: null,
           officeRentalCost: null,
           ownerId: optionalNumber(record.ownerID),
-          raceId: race?.raceId ?? null,
+          // A station is its type's race, as ESI reported it.
+          raceId: type?.raceId ?? null,
           reprocessingEfficiency: requiredNumber(record.reprocessingEfficiency),
           reprocessingStationsTake: requiredNumber(
             record.reprocessingStationsTake,

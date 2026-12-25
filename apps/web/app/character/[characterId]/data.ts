@@ -101,7 +101,7 @@ async function toAgentDetails(row: CharacterRow): Promise<AgentDetails | null> {
   const inSpace = agent.agentsInSpace[0];
   const dungeon = inSpace
     ? await prisma.dungeon.findUnique({
-        select: { name: true },
+        select: { name: true, isDeleted: true },
         where: { dungeonId: inSpace.dungeonId },
       })
     : null;
@@ -127,7 +127,11 @@ async function toAgentDetails(row: CharacterRow): Promise<AgentDetails | null> {
     },
     inSpace: inSpace
       ? {
-          dungeon: { id: inSpace.dungeonId, name: dungeon?.name ?? null },
+          // A dungeon the SDE only names by id is stored deleted and unnamed.
+          dungeon: {
+            id: inSpace.dungeonId,
+            name: dungeon?.isDeleted === false ? dungeon.name : null,
+          },
           solarSystem: {
             id: inSpace.solarSystemId,
             name: inSpace.solarSystem.name,

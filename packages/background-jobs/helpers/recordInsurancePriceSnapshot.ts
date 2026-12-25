@@ -2,9 +2,11 @@ import { randomInt } from "node:crypto";
 
 import type { InsurancePriceSource } from "@jitaspace/db";
 
+import type { ReferenceId } from "./missingReferences.ts";
 import type { InsurancePriceValues } from "./planInsurancePriceUpdates.ts";
 import { prisma } from "../db";
 import { planInsurancePriceUpdates } from "./planInsurancePriceUpdates.ts";
+import { ensureStaticRows } from "./staticReferences.ts";
 
 export interface InsurancePriceObservation {
   observedAt: Date;
@@ -70,13 +72,22 @@ export function isWriteConflict(error: unknown): boolean {
  * The hourly job and a backfill both rewrite the current rows when prices
  * change, so a run that overlaps the other can be aborted as a write conflict.
  * That is retried here, rather than failing a backfill's whole attempt.
+ *
+ * A type we do not have yet is created from the SDE first; the price of one the
+ * SDE does not have either is left out, since it has no type to point at.
  */
 export async function recordInsurancePriceSnapshot(
   observation: InsurancePriceObservation,
 ): Promise<InsurancePriceRecordResult> {
+  const unknown = await ensureStaticRows("Type", observation.prices.keys());
+  if (unknown.size > 0) {
+    console.warn("Insurance prices of types the SDE does not have", [
+      ...unknown,
+    ]);
+  }
   for (let attempt = 1; ; attempt++) {
     try {
-      return await recordOnce(observation); // NOSONAR: a retry needs the previous attempt to have failed
+      return await recordOnce(observation, unknown); // NOSONAR: a retry needs the previous attempt to have failed
     } catch (error) {
       if (!isWriteConflict(error) || attempt >= CONFLICT_ATTEMPTS) throw error;
       const base = CONFLICT_BACKOFF_MS * attempt;
@@ -86,12 +97,10 @@ export async function recordInsurancePriceSnapshot(
   }
 }
 
-async function recordOnce({
-  observedAt,
-  source,
-  prices,
-  repeatedAt = [],
-}: InsurancePriceObservation): Promise<InsurancePriceRecordResult> {
+async function recordOnce(
+  { observedAt, source, prices, repeatedAt = [] }: InsurancePriceObservation,
+  unknownTypeIds: ReadonlySet<ReferenceId>,
+): Promise<InsurancePriceRecordResult> {
   return prisma.$transaction(
     async (tx) => {
       // One query at a time: a transaction holds a single connection.
@@ -142,7 +151,9 @@ async function recordOnce({
 
       const plan = planInsurancePriceUpdates({
         observedAt,
-        prices,
+        prices: new Map(
+          [...prices].filter(([typeId]) => !unknownTypeIds.has(typeId)),
+        ),
         containing,
         nextObservedAt,
         startingAtNext,

@@ -37,6 +37,17 @@ const tx = {
   },
 };
 const transactionOptions = jest.fn((_options: unknown) => undefined);
+const ensureStaticRows = jest.fn((_table: string, _ids: Iterable<number>) =>
+  Promise.resolve(new Set<number>()),
+);
+jest.mock("../helpers/staticReferences.ts", () => ({
+  ensureStaticRows: (table: string, ids: Iterable<number>) =>
+    ensureStaticRows(table, ids),
+}));
+const ensureHolders = jest.fn((_rows: unknown) => Promise.resolve());
+jest.mock("../helpers/ensureHolders.ts", () => ({
+  ensureHolders: (rows: unknown) => ensureHolders(rows),
+}));
 jest.mock("../db", () => ({
   prisma: {
     ...tx,
