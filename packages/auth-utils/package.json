@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@jitaspace/esi-metadata": "workspace:*",
+    "@noble/hashes": "^2",
     "jose": "^6.2.3"
   },
   "devDependencies": {

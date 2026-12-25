@@ -53,3 +53,38 @@ export function base64UrlToUtf8(input: string): string {
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   return new TextDecoder().decode(bytes);
 }
+
+/**
+ * Encode bytes as unpadded base64url.
+ *
+ * `String.fromCharCode` runs per byte rather than over a spread array: a GQ
+ * proof is over 4 KB, and engines cap how many arguments a call may take.
+ */
+export function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
+/**
+ * Decode unpadded base64url to bytes, or return `null` if it is not exactly
+ * what {@link bytesToBase64Url} would have written.
+ *
+ * Stricter than {@link base64UrlToUtf8} on purpose. `atob` ignores the unused
+ * low bits of the final character, so without the round trip several different
+ * strings would decode to the same bytes, and a proof could be altered and
+ * still verify.
+ */
+export function base64UrlToBytes(input: string): Uint8Array | null {
+  if (!/^[\w-]+$/.test(input) || input.length % 4 === 1) return null;
+
+  const base64 = input.replaceAll("-", "+").replaceAll("_", "/");
+  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return bytesToBase64Url(bytes) === input ? bytes : null;
+}
