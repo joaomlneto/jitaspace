@@ -64,7 +64,7 @@ export interface ChangeLogBackfill<Key, Values> {
     latest: LatestRows<Key, Values>,
     reading: ReadonlyMap<Key, Values>,
     validFrom: Date,
-  ) => Promise<{ rows: number; placeholderTypes: number }>;
+  ) => Promise<{ rows: number; placeholderTypes?: number }>;
   /**
    * Deletes each key's row at `boundary`, the first poll, that repeats the
    * key's last row before it, the replay's: the earlier row already holds
@@ -79,7 +79,7 @@ class Replay<Key, Values> {
     readings: 0,
     /** Readings identical to the one before, so not read. */
     repeats: 0,
-    /** Files holding an error, or an empty list, instead of a reading. */
+    /** Files holding an error instead of a reading. */
     archivedErrors: 0,
     rows: 0,
     placeholderTypes: 0,
@@ -123,7 +123,7 @@ class Replay<Key, Values> {
     this.latest ??= await this.log.loadLatest(fetchedAt);
     const stored = await this.log.store(this.latest, reading, fetchedAt);
     this.stats.rows += stored.rows;
-    this.stats.placeholderTypes += stored.placeholderTypes;
+    this.stats.placeholderTypes += stored.placeholderTypes ?? 0;
     return true;
   }
 

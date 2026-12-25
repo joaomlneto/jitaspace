@@ -614,6 +614,8 @@ model Alliance {
 
   sovereigntySystems SolarSystemSovereignty[] @relation("SolarSystemSovereigntyAlliance")
 
+  sovereigntyCampaigns SovereigntyCampaign[]
+
   @@index([creatorCorporationId])
   @@index([factionId])
 }
@@ -904,6 +906,8 @@ model Constellation {
   updatedAt       DateTime      @updatedAt()
   isDeleted       Boolean       @default(false)
 
+  sovereigntyCampaigns SovereigntyCampaign[]
+
   @@index([regionId])
 }
 
@@ -960,6 +964,7 @@ model SolarSystem {
   contracts                  Contract[]                            @relation("ContractSolarSystem")
   jumps                      SolarSystemJumps[]
   kills                      SolarSystemKills[]
+  sovereigntyCampaigns       SovereigntyCampaign[]
 
   @@index([constellationId])
   @@index([factionId])
@@ -4531,6 +4536,57 @@ model MarketPrice {
   isDeleted     Boolean  @default(false)
 
   @@id([typeId, validFrom])
+}
+
+/// The sovereignty campaigns ESI lists (GET /sovereignty/campaigns), kept as a
+/// change log: a row each time anything about a campaign changes, which while
+/// it is being fought is its score, holding from `validFrom` until the
+/// campaign's next row. Kept by `esi-track-sovereignty-campaigns`, and back to
+/// November 2017 by the one-off `backfill-everef-sovereignty-campaigns`.
+///
+/// The campaigns at time T are each campaign's latest row with
+/// `validFrom <= T`, unless that row is `isDeleted`. The current ones are each
+/// campaign's latest row, unless it is `isDeleted`.
+///
+/// An `isDeleted` row marks the reading from which ESI no longer listed the
+/// campaign: it is over, and the row before holds the score it was last seen
+/// with. The other columns are null in it, and only in it (`defenderId` and
+/// the scores aside).
+///
+/// Readings are about an hour apart, so this is each campaign and how it went,
+/// not every node captured. EVE Ref's archive has two long holes, a month in
+/// mid-2018 and January 2019 to July 2021. A campaign listed just before a hole
+/// is marked over by the first reading after it.
+///
+/// Not kept: `participants`, the score of each alliance in a freeport event.
+///
+/// An alliance the database does not hold yet is created from ESI.
+model SovereigntyCampaign {
+  campaignId      Int
+  /// ESI's Last-Modified for a polled reading. For one imported from EVE Ref,
+  /// when EVE Ref fetched it.
+  validFrom       DateTime
+  /// tcu_defense, ihub_defense, station_defense or station_freeport.
+  eventType       String?
+  /// The structure fought over: a player's, so it has no table to point at.
+  structureId     BigInt?
+  solarSystem     SolarSystem?   @relation(fields: [solarSystemId], references: [solarSystemId])
+  solarSystemId   Int?
+  /// The constellation the command nodes spawn in.
+  constellation   Constellation? @relation(fields: [constellationId], references: [constellationId])
+  constellationId Int?
+  /// The defending alliance. Null for a freeport event, which has none.
+  defender        Alliance?      @relation(fields: [defenderId], references: [allianceId])
+  defenderId      Int?
+  /// When the fight starts.
+  startTime       DateTime?
+  /// A share: 0.4 is 40%. Null for a freeport event.
+  attackersScore  Float?
+  /// Null for a freeport event.
+  defenderScore   Float?
+  isDeleted       Boolean        @default(false)
+
+  @@id([campaignId, validFrom])
 }
 
 /// Routes a notification event (a deploy, a failed background job, …) to a

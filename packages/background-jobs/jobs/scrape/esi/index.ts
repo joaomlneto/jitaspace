@@ -17,3 +17,4 @@ export * from "./updateAlliances.ts";
 export * from "./trackSystemJumps";
 export * from "./trackSystemKills";
 export * from "./trackMarketPrices";
+export * from "./trackSovereigntyCampaigns";
