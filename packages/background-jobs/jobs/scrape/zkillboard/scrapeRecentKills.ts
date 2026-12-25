@@ -104,7 +104,7 @@ const fetchHeadSequence = async (): Promise<number> => {
     getEphemeralSequence({ timeout: REQUEST_TIMEOUT_MS }),
   );
   if (typeof head?.sequence !== "number") {
-    throw new Error("R2Z2 sequence.json has no sequence");
+    throw new TypeError("R2Z2 sequence.json has no sequence");
   }
   return head.sequence;
 };
@@ -494,6 +494,26 @@ const storeKillmails = async (
   return rows.killmailRows.length;
 };
 
+/** Store killmails separately, to tell the ones that fail from the rest. */
+const storeOneByOne = async (
+  ctx: JobContext,
+  killmails: EphemeralKillmail[],
+) => {
+  let stored = 0;
+  const failed: { sequence: number; error: string }[] = [];
+  for (const killmail of killmails) {
+    try {
+      stored += await storeKillmails(ctx, [killmail]);
+    } catch (error) {
+      failed.push({
+        sequence: killmail.sequence_id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return { stored, failed };
+};
+
 /**
  * Store a batch without letting one bad killmail hold up the feed.
  *
@@ -517,18 +537,7 @@ const storeBatch = async (
     const failures = await countBatchFailure(redis, startCursor);
     if (failures < MAX_BATCH_FAILURES) throw batchError;
 
-    let stored = 0;
-    const failed: { sequence: number; error: string }[] = [];
-    for (const killmail of killmails) {
-      try {
-        stored += await storeKillmails(ctx, [killmail]);
-      } catch (error) {
-        failed.push({
-          sequence: killmail.sequence_id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
+    const { stored, failed } = await storeOneByOne(ctx, killmails);
     if (failed.length === killmails.length) throw batchError;
 
     for (const { sequence, error } of failed) {
