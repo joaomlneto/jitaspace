@@ -1,94 +1,72 @@
 "use client";
 
-import { useParams } from "next/navigation";
 import { Container, Group, Stack, Text, Title } from "@mantine/core";
 
-import {
-  CorporationName,
-  TypeAvatar,
-  TypeName,
-} from "@jitaspace/eve-components";
-import { useBloodline, useRace } from "@jitaspace/hooks";
+import { TypeAvatar } from "@jitaspace/eve-components";
 import { sanitizeFormattedEveString } from "@jitaspace/tiptap-eve";
-import { CorporationAvatar } from "@jitaspace/ui";
+import { CorporationAvatar, RaceAvatar } from "@jitaspace/ui";
 
 import { CorporationAnchor, RaceAnchor, TypeAnchor } from "~/components/Anchor";
-import { RaceAvatar } from "~/components/Avatar";
+import { InfoRow } from "~/components/Celestial";
 import { MailMessageViewer } from "~/components/EveMail";
 import { characterAttributes } from "~/components/Skills";
-import { BloodlineName, RaceName } from "~/components/Text";
 
-export default function Page() {
-  const params = useParams();
-  const rawBloodlineId = params.bloodlineId;
-  const bloodlineId = Number(
-    typeof rawBloodlineId === "string" ? rawBloodlineId : rawBloodlineId?.[0],
-  );
+/** Everything the page shows, read on the server from our database. */
+export interface BloodlineInfo {
+  name: string;
+  description: string;
+  corporation: { id: number; name: string };
+  race: { id: number; name: string; factionId: number | null };
+  /** The corvette; null for a bloodline without one. */
+  ship: { id: number; name: string } | null;
+  attributes: Record<(typeof characterAttributes)[number], number>;
+}
 
-  const { data: bloodline } = useBloodline(bloodlineId);
-  // A bloodline's corvette is its race's.
-  const { data: race } = useRace(bloodline?.raceID);
-  const shipTypeId = race?.shipTypeID;
-  if (!Number.isFinite(bloodlineId)) {
-    return null;
-  }
-
+export default function Page({
+  bloodline,
+}: Readonly<{ bloodline: BloodlineInfo }>) {
+  const { corporation, race, ship } = bloodline;
   return (
     <Container size="sm">
       <Stack>
-        <Group gap="xl">
-          <Title order={3}>
-            <BloodlineName bloodlineId={bloodlineId} />
-          </Title>
-        </Group>
-        {bloodline?.description && (
+        <Title order={1} size="h3">
+          {bloodline.name}
+        </Title>
+        {bloodline.description && (
           <MailMessageViewer
-            content={
-              bloodline.description
-                ? sanitizeFormattedEveString(bloodline.description)
-                : "No description"
-            }
+            content={sanitizeFormattedEveString(bloodline.description)}
           />
         )}
-        <Group justify="space-between">
-          <Text>Corporation</Text>
+        <InfoRow label="Corporation">
           <Group wrap="nowrap">
-            <CorporationAvatar corporationId={bloodline?.corporationID} />
-            <CorporationAnchor corporationId={bloodline?.corporationID}>
-              <CorporationName corporationId={bloodline?.corporationID} />
+            <CorporationAvatar corporationId={corporation.id} />
+            <CorporationAnchor corporationId={corporation.id}>
+              {corporation.name}
             </CorporationAnchor>
           </Group>
-        </Group>
-        <Group justify="space-between">
-          <Text>Race</Text>
+        </InfoRow>
+        <InfoRow label="Race">
           <Group wrap="nowrap">
-            <RaceAvatar raceId={bloodline?.raceID} />
-            <RaceAnchor raceId={bloodline?.raceID}>
-              <RaceName raceId={bloodline?.raceID} />
-            </RaceAnchor>
+            <RaceAvatar factionId={race.factionId?.toString()} />
+            <RaceAnchor raceId={race.id}>{race.name}</RaceAnchor>
           </Group>
-        </Group>
-        <Group justify="space-between">
-          <Text>Corvette</Text>
-          <Group wrap="nowrap">
-            <TypeAvatar typeId={shipTypeId} radius="xl" />
-            <TypeAnchor typeId={shipTypeId}>
-              <TypeName typeId={shipTypeId} />
-            </TypeAnchor>
-          </Group>
-        </Group>
-        {bloodline &&
-          characterAttributes.map((attributeName) => (
-            <Group key={attributeName} justify="space-between">
-              <Text>
-                {(attributeName as string)
-                  .substring(0, 1)
-                  .toUpperCase()
-                  .concat((attributeName as string).substring(1))}
-              </Text>
-              <Text>{bloodline[attributeName]}</Text>
+        </InfoRow>
+        {ship && (
+          <InfoRow label="Corvette">
+            <Group wrap="nowrap">
+              <TypeAvatar typeId={ship.id} radius="xl" />
+              <TypeAnchor typeId={ship.id}>{ship.name}</TypeAnchor>
             </Group>
-          ))}
+          </InfoRow>
+        )}
+        {characterAttributes.map((attribute) => (
+          <InfoRow
+            key={attribute}
+            label={attribute.charAt(0).toUpperCase() + attribute.slice(1)}
+          >
+            <Text>{bloodline.attributes[attribute]}</Text>
+          </InfoRow>
+        ))}
       </Stack>
     </Container>
   );

@@ -9,6 +9,7 @@ import { systemFactionId } from "~/lib/factionTerritory";
 import { pageMetadata, withArticle } from "~/lib/metadata";
 import { parsePositiveEntityId } from "~/lib/routeParams";
 import { cacheSdeRead } from "~/lib/sdeCache";
+import { starName } from "~/lib/systemLocation";
 import PageClient from "./page.client";
 
 export async function generateMetadata({
@@ -102,7 +103,6 @@ async function readSolarSystemPageData(
       star: {
         select: {
           starId: true,
-          name: true,
           typeId: true,
           spectralClass: true,
           temperature: true,
@@ -184,7 +184,11 @@ async function readSolarSystemPageData(
         factionId === null || !faction
           ? null
           : { id: factionId, name: faction.name },
-      star: star && { ...star, temperature: Number(star.temperature) },
+      star: star && {
+        ...star,
+        name: starName(system.name),
+        temperature: Number(star.temperature),
+      },
       planets: system.Planet.map((planet) => ({
         planetId: planet.planetId,
         name: planet.name,

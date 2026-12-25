@@ -1,14 +1,12 @@
 import "@testing-library/jest-dom/jest-globals";
 
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Suspense } from "react";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { MantineProvider } from "@mantine/core";
 import { render, screen } from "@testing-library/react";
 
-const mockUsePlanet = jest.fn();
-const mockPlanetFindUnique =
-  jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockFindUnique = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 jest.mock("next/navigation", () => ({
   notFound: () => {
@@ -18,153 +16,150 @@ jest.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 
-// The server wrapper reads the planet (through a "use cache" helper) to 404 an
-// id with no planet; `generateMetadata` shares that read.
 jest.mock("~/lib/db", () => ({
   prisma: {
-    planet: { findUnique: (...a: unknown[]) => mockPlanetFindUnique(...a) },
+    planet: { findUnique: (...a: unknown[]) => mockFindUnique(...a) },
   },
 }));
 
-jest.mock("@jitaspace/hooks", () => ({
-  usePlanet: (planetId: number) => mockUsePlanet(planetId),
-}));
+// No hook may supply what the page shows: ESI bars search engines.
+jest.mock("@jitaspace/hooks", () => ({}));
 
-jest.mock("@jitaspace/ui", () => new Proxy({}, { get: () => () => null }));
-
-jest.mock("~/components/Badge", () => ({
+jest.mock("@jitaspace/ui", () => ({
+  Position3DText: ({ position }: { position?: number[] }) => (
+    <span>{`Position ${position?.join(" ")}`}</span>
+  ),
   SolarSystemSecurityStatusBadge: ({
-    solarSystemId,
+    securityStatus,
   }: {
-    solarSystemId?: number;
-  }) => <span>{`SecBadge ${solarSystemId}`}</span>,
+    securityStatus?: number;
+  }) => <span>{`Security ${securityStatus}`}</span>,
+  TypeAvatar: () => null,
 }));
 
 jest.mock("next/link", () => ({
   __esModule: true,
-  default: ({
-    href,
-    children,
-  }: {
-    href?: string | object;
-    children?: ReactNode;
-  }) => <a href={typeof href === "string" ? href : ""}>{children}</a>,
+  default: ({ href, children }: { href?: string; children?: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
 }));
 
+/** Tanoo I, as the SDE has it. */
+const TANOO_I = {
+  name: "Tanoo I",
+  typeId: 11,
+  type: { name: "Planet (Temperate)" },
+  solarSystem: {
+    solarSystemId: 30000001,
+    name: "Tanoo",
+    securityStatus: 0.8583,
+    constellation: {
+      constellationId: 20000001,
+      name: "San Matar",
+      region: { regionId: 10000001, name: "Derelik" },
+    },
+  },
+  temperature: 289.362122,
+  radius: 5060000,
+  surfaceGravity: 8.389388,
+  escapeVelocity: 9214.152344,
+  orbitRadius: 179077005312,
+  orbitPeriod: 348324992,
+  positionX: 1,
+  positionY: 2,
+  positionZ: 3,
+  _count: { moons: 1, asteroidBelts: 2 },
+};
+
+// `params` is awaited in the async child, never in `Page` itself, so the route
+// keeps a synchronous shell that Next can prerender.
+function resolvePage(planetId: string) {
+  const Page = require("~/app/planet/[planetId]/page").default;
+  const tree = Page({ params: Promise.resolve({ planetId }) });
+  expect(tree.type).toBe(Suspense);
+  const child = tree.props.children;
+  return child.type(child.props) as Promise<ReactElement>;
+}
+
+async function renderPage() {
+  render(<MantineProvider>{await resolvePage("40000002")}</MantineProvider>);
+}
+
+const hrefs = () =>
+  screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+
+beforeEach(() => {
+  mockFindUnique.mockReset();
+  mockFindUnique.mockResolvedValue(TANOO_I);
+});
+
 describe("planet page", () => {
-  beforeEach(() => {
-    mockUsePlanet.mockReset();
+  it("server-renders the planet from our database", async () => {
+    await renderPage();
+
+    for (const text of [
+      "Tanoo I",
+      "Security 0.8583",
+      "Planet (Temperate)",
+      "289 K",
+      "5,060 km",
+      "8.4 m/s²",
+      "9.2 km/s",
+      "1.20 AU",
+      "4,031.5 days",
+      "Position 1 2 3",
+    ]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    for (const text of ["San Matar", "Derelik"]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    // The constellation and region anchors are stubbed without an href.
+    expect(hrefs()).toEqual(["/system/30000001", "/type/11"]);
   });
 
-  it("renders rich planet details when data is available", () => {
-    mockUsePlanet.mockReturnValue({
-      data: {
-        name: "Jita IV",
-        typeID: 13,
-        solarSystemID: 30000142,
-        position: { x: 1.1, y: 2.2, z: 3.3 },
+  it("leaves out what the SDE does not know", async () => {
+    mockFindUnique.mockResolvedValue({
+      ...TANOO_I,
+      solarSystem: {
+        ...TANOO_I.solarSystem,
+        constellation: { ...TANOO_I.solarSystem.constellation, region: null },
       },
+      temperature: null,
+      positionX: null,
     });
+    await renderPage();
 
-    const Page = require("~/app/planet/[planetId]/page.client").default;
-    render(
-      <MantineProvider>
-        <Page planetId={40009081} />
-      </MantineProvider>,
-    );
-
-    expect(mockUsePlanet).toHaveBeenCalledWith(40009081);
-    expect(screen.getByText("Jita IV")).toBeInTheDocument();
-    expect(screen.getByText("Solar System")).toBeInTheDocument();
-    expect(screen.getByText("SecBadge 30000142")).toBeInTheDocument();
-    expect(screen.getByText("Planet Type")).toBeInTheDocument();
-    expect(screen.getByText("Position")).toBeInTheDocument();
-
-    const hrefs = screen
-      .getAllByRole("link")
-      .map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain("/system/30000142");
-    expect(hrefs).toContain("/type/13");
-  });
-
-  it("renders with undefined position and missing data", () => {
-    mockUsePlanet.mockReturnValue({
-      data: {
-        name: undefined,
-        typeID: undefined,
-        solarSystemID: undefined,
-        position: undefined,
-      },
-    });
-
-    const Page = require("~/app/planet/[planetId]/page.client").default;
-    render(
-      <MantineProvider>
-        <Page planetId={40009081} />
-      </MantineProvider>,
-    );
-
-    expect(screen.getByText("Solar System")).toBeInTheDocument();
-    expect(screen.getByText("Planet Type")).toBeInTheDocument();
-    expect(screen.getByText("Position")).toBeInTheDocument();
-    // badge renders with undefined id (exercises the undefined branch)
-    expect(screen.getByText(/SecBadge/)).toBeInTheDocument();
-    expect(screen.queryByText("Jita IV")).not.toBeInTheDocument();
+    expect(screen.queryByText("Region")).not.toBeInTheDocument();
+    expect(screen.queryByText("Temperature")).not.toBeInTheDocument();
+    expect(screen.queryByText("Position")).not.toBeInTheDocument();
+    expect(screen.getByText("Radius")).toBeInTheDocument();
   });
 });
 
 describe("planet page server wrapper", () => {
-  beforeEach(() => {
-    mockPlanetFindUnique.mockReset();
-  });
-
-  // `params` is awaited in the async child, never in `Page` itself, so the
-  // route keeps a synchronous shell that Next can prerender.
-  function runWrapper(planetId: string) {
-    const Page = require("~/app/planet/[planetId]/page").default;
-    const tree = Page({ params: Promise.resolve({ planetId }) });
-    expect(tree.type).toBe(Suspense);
-    const child = tree.props.children;
-    return child.type(child.props) as Promise<unknown>;
-  }
-
-  it("passes the parsed id to the client page", async () => {
-    mockPlanetFindUnique.mockResolvedValue({ name: "Jita IV" });
-    const element = (await runWrapper("40009081")) as {
-      props: { planetId: number };
-    };
-    expect(element.props.planetId).toBe(40009081);
-    expect(mockPlanetFindUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { planetId: 40009081 } }),
-    );
-  });
-
-  it("404s an id that isn't the canonical spelling", async () => {
-    // `/planet/40009081.0` used to serve the same planet as `/planet/40009081`.
-    await expect(runWrapper("40009081.0")).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(mockPlanetFindUnique).not.toHaveBeenCalled();
-  });
+  it.each(["0", "-1", "040000002", "40000002.0", "bad", ""])(
+    "404s %p without a query, rather than serving a second URL",
+    async (id) => {
+      await expect(resolvePage(id)).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(mockFindUnique).not.toHaveBeenCalled();
+    },
+  );
 
   it("404s an id with no planet", async () => {
-    mockPlanetFindUnique.mockResolvedValue(null);
-    await expect(runWrapper("40009081")).rejects.toThrow("NEXT_NOT_FOUND");
+    mockFindUnique.mockResolvedValue(null);
+    await expect(resolvePage("40000002")).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   // The route is cached whole, so a 404 rendered for a failed read would be
   // stored and served after the database recovers. The error must propagate.
   it("lets a failed read throw instead of rendering a 404", async () => {
-    mockPlanetFindUnique.mockRejectedValue(new Error("db"));
-    await expect(runWrapper("40009081")).rejects.toThrow("db");
+    mockFindUnique.mockRejectedValue(new Error("db"));
+    await expect(resolvePage("40000002")).rejects.toThrow("db");
   });
 
-  it("lists one placeholder param, which 404s without a query", async () => {
+  it("lists one placeholder param, which 404s without a query", () => {
     const { generateStaticParams } = require("~/app/planet/[planetId]/page");
-    const params = generateStaticParams() as { planetId: string }[];
-    expect(params).toEqual([{ planetId: "0" }]);
-
-    await expect(runWrapper(params[0]!.planetId)).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
-    expect(mockPlanetFindUnique).not.toHaveBeenCalled();
+    expect(generateStaticParams()).toEqual([{ planetId: "0" }]);
   });
 });

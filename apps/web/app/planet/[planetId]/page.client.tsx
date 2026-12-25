@@ -2,56 +2,56 @@
 
 import { Container, Group, Stack, Text, Title } from "@mantine/core";
 
-import {
-  SolarSystemName,
-  TypeAvatar,
-  TypeName,
-} from "@jitaspace/eve-components";
-import { usePlanet } from "@jitaspace/hooks";
+import { TypeAvatar } from "@jitaspace/eve-components";
 import { Position3DText } from "@jitaspace/ui";
 
-import { SolarSystemAnchor, TypeAnchor } from "~/components/Anchor";
-import { SolarSystemSecurityStatusBadge } from "~/components/Badge";
+import type { SystemLocation } from "~/lib/systemLocation";
+import { TypeAnchor } from "~/components/Anchor";
+import { InfoRow, SystemLocationRows } from "~/components/Celestial";
 
-export default function Page({ planetId }: Readonly<{ planetId: number }>) {
-  const { data: planet } = usePlanet(planetId);
+/** Everything the page shows, read on the server from our database. */
+export interface PlanetInfo {
+  name: string;
+  type: { id: number; name: string };
+  system: SystemLocation;
+  moonCount: number;
+  beltCount: number;
+  /** Labelled measurements, already formatted. Unknown ones are left out. */
+  measurements: { label: string; value: string }[];
+  position: number[] | null;
+}
 
+export default function Page({ planet }: Readonly<{ planet: PlanetInfo }>) {
+  const { type, position } = planet;
   return (
     <Container size="sm">
       <Stack>
         <Group gap="xl">
-          <TypeAvatar typeId={planet?.typeID} size="xl" radius={256} />
-          <Title order={3}>
-            <Text>{planet?.name}</Text>
+          <TypeAvatar typeId={type.id} size="xl" radius={256} />
+          <Title order={1} size="h3">
+            {planet.name}
           </Title>
         </Group>
-        <Group justify="space-between">
-          <Text>Solar System</Text>
-          <Group gap="xs">
-            <SolarSystemSecurityStatusBadge
-              solarSystemId={planet?.solarSystemID}
-              size="sm"
-            />
-            <SolarSystemAnchor solarSystemId={planet?.solarSystemID}>
-              <SolarSystemName span solarSystemId={planet?.solarSystemID} />
-            </SolarSystemAnchor>
-          </Group>
-        </Group>
-        <Group justify="space-between">
-          <Text>Planet Type</Text>
-          <TypeAnchor typeId={planet?.typeID}>
-            <TypeName span typeId={planet?.typeID} />
-          </TypeAnchor>
-        </Group>
-        <Group justify="space-between">
-          <Text>Position</Text>
-          <Position3DText
-            size="xs"
-            position={
-              planet?.position ? Object.values(planet.position) : undefined
-            }
-          />
-        </Group>
+        <SystemLocationRows system={planet.system} />
+        <InfoRow label="Planet Type">
+          <TypeAnchor typeId={type.id}>{type.name}</TypeAnchor>
+        </InfoRow>
+        <InfoRow label="Moons">
+          <Text>{planet.moonCount}</Text>
+        </InfoRow>
+        <InfoRow label="Asteroid Belts">
+          <Text>{planet.beltCount}</Text>
+        </InfoRow>
+        {planet.measurements.map(({ label, value }) => (
+          <InfoRow key={label} label={label}>
+            <Text>{value}</Text>
+          </InfoRow>
+        ))}
+        {position && (
+          <InfoRow label="Position">
+            <Position3DText size="xs" position={position} />
+          </InfoRow>
+        )}
       </Stack>
     </Container>
   );
