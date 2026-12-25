@@ -68,7 +68,8 @@ jest.mock("../helpers/createCorpAndItsRefs.ts", () => ({
     createCorpAndItsRefRecords(args),
 }));
 
-let highestStoredId: number | null;
+/** IDs in the database before the run, and the ones the run adds, in order. */
+let database: Set<number>;
 const stored: number[] = [];
 const characterCreateMany = jest.fn(
   (args: { data: { characterId: number }[] }) => {
@@ -81,7 +82,23 @@ jest.mock("../db", () => ({
   prisma: {
     character: {
       aggregate: () =>
-        Promise.resolve({ _max: { characterId: highestStoredId } }),
+        Promise.resolve({
+          _max: {
+            characterId: database.size > 0 ? Math.max(...database) : null,
+          },
+        }),
+      findMany: ({
+        where,
+      }: {
+        where: { characterId: { gt: number; lte: number } };
+      }) =>
+        Promise.resolve(
+          [...database]
+            .filter(
+              (id) => id > where.characterId.gt && id <= where.characterId.lte,
+            )
+            .map((characterId) => ({ characterId })),
+        ),
       createMany: (args: { data: { characterId: number }[] }) =>
         characterCreateMany(args),
     },
@@ -127,27 +144,36 @@ const allocate = (from: number, count: number) => {
   }
 };
 
+/** Fills the database with every ID from well below `highest` up to it. */
+const storeUpTo = (highest: number) => {
+  database = new Set(Array.from({ length: 300 }, (_, n) => highest - n));
+};
+
+const requestedIds = () => getCharactersDetail.mock.calls.map(([id]) => id);
+
 beforeEach(() => {
   esi = new Map();
-  highestStoredId = BASE;
+  storeUpTo(BASE);
   stored.length = 0;
   jest.clearAllMocks();
 });
 
 describe("discoverNewCharacters", () => {
-  it("stores every character after the highest stored one and stops at the first unknown ID", async () => {
+  it("stores every character after the highest stored one and stops after 20 unknown IDs in a row", async () => {
     allocate(BASE + 1, 5);
 
     const result = await run();
 
     expect(stored).toEqual([1, 2, 3, 4, 5].map((n) => BASE + n));
-    // Five characters, then exactly one 404 for the first free ID.
-    expect(getCharactersDetail).toHaveBeenCalledTimes(6);
+    // Five characters, then exactly 20 free IDs; none of the stored ones.
+    expect(requestedIds()).toEqual(
+      Array.from({ length: 25 }, (_, n) => BASE + 1 + n),
+    );
     expect(result).toMatchObject({
-      startedAfter: BASE,
-      lastProbedId: BASE + 6,
+      startedAfter: BASE - 100,
+      lastProbedId: BASE + 25,
       reachedNewestCharacter: true,
-      stats: { characters: { probed: 6, added: 5, deleted: 0 } },
+      stats: { characters: { probed: 25, added: 5, deleted: 0 } },
     });
     expect(createCorpAndItsRefRecords).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -159,14 +185,65 @@ describe("discoverNewCharacters", () => {
     );
   });
 
-  it("costs a single request when no character was created since the last run", async () => {
+  it("walks past an ID that was never used", async () => {
+    allocate(BASE + 1, 5);
+    esi.delete(BASE + 1);
+
     const result = await run();
 
-    expect(getCharactersDetail).toHaveBeenCalledTimes(1);
-    expect(getCharactersDetail).toHaveBeenCalledWith(BASE + 1);
+    expect(stored).toEqual([2, 3, 4, 5].map((n) => BASE + n));
+    expect(result.reachedNewestCharacter).toBe(true);
+  });
+
+  it("counts only consecutive unknown IDs towards the stop", async () => {
+    // 19 unused IDs, a character, 19 more, a character, then 20: the last one
+    // is out of reach.
+    allocate(BASE + 20, 1);
+    allocate(BASE + 40, 1);
+    allocate(BASE + 61, 1);
+
+    const result = await run();
+
+    expect(stored).toEqual([BASE + 20, BASE + 40]);
+    expect(result.lastProbedId).toBe(BASE + 60);
+    expect(result.reachedNewestCharacter).toBe(true);
+  });
+
+  it("picks up characters missing just below the highest stored one", async () => {
+    // Another job stored BASE first; BASE - 3 is an ID that was never used.
+    for (const n of [1, 2, 3]) database.delete(BASE - n);
+    allocate(BASE - 2, 2);
+
+    const result = await run();
+
+    expect(stored).toEqual([BASE - 2, BASE - 1]);
+    expect(requestedIds().slice(0, 4)).toEqual(
+      [-3, -2, -1, 1].map((n) => BASE + n),
+    );
+    expect(result.stats.characters).toEqual({
+      probed: 23,
+      added: 2,
+      deleted: 0,
+    });
+  });
+
+  it("doesn't stop at a long run of unused IDs below the highest stored one", async () => {
+    for (let n = 1; n <= 30; n++) database.delete(BASE - n);
+    allocate(BASE + 1, 1);
+
+    const result = await run();
+
+    expect(stored).toEqual([BASE + 1]);
+    expect(result.reachedNewestCharacter).toBe(true);
+  });
+
+  it("costs 20 requests when no character was created since the last run", async () => {
+    const result = await run();
+
+    expect(getCharactersDetail).toHaveBeenCalledTimes(20);
     expect(characterCreateMany).not.toHaveBeenCalled();
     expect(result.stats.characters).toEqual({
-      probed: 1,
+      probed: 20,
       added: 0,
       deleted: 0,
     });
@@ -203,8 +280,8 @@ describe("discoverNewCharacters", () => {
   });
 
   it("starts after afterCharacterId when one is given", async () => {
-    highestStoredId = null;
-    allocate(BASE + 101, 1);
+    database.clear();
+    allocate(BASE + 100, 2);
 
     await run({ afterCharacterId: BASE + 100 });
 
@@ -213,7 +290,7 @@ describe("discoverNewCharacters", () => {
 
   it("never requests an ID past the INT32 limit", async () => {
     const INT32_MAX = 2_147_483_647;
-    highestStoredId = INT32_MAX - 1;
+    storeUpTo(INT32_MAX - 1);
     allocate(INT32_MAX, 1);
 
     const result = await run();
@@ -224,7 +301,7 @@ describe("discoverNewCharacters", () => {
   });
 
   it("refuses to guess a start when no character in the range is stored", async () => {
-    highestStoredId = null;
+    database.clear();
 
     await expect(run()).rejects.toThrow("afterCharacterId");
     expect(getCharactersDetail).not.toHaveBeenCalled();

@@ -135,6 +135,7 @@ Changesets — documenting changes
 - **All other packages** should use a more technical description aimed at developers (e.g. "Add `renderEveHref` export", "Fix `EveLink` protocol list missing `joinChannel`").
 - **If a change in a dependency produces a visible improvement in the web app** (e.g. a bug fix in `tiptap-eve` that changes editor behaviour), also add `"@jitaspace/web": patch` to the same changeset with a human-readable description of what users will notice.
 - Do not create changesets for private packages (`"private": true` in their `package.json`).
+- Versions and changelogs come from `pnpm version-packages`, run by hand on `main`: one release per commit that added changesets, dated the day it landed. `@jitaspace/web` is versioned `YYYY-MM-DD-NN`; every other package by semver. Do not run `changeset version`.
 
 Safety and change rules for automated agents
 
