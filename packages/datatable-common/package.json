@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/datatable-common",
   "description": "Sort and filter semantics plus the Mantine toolbar and filter controls shared by the JitaSpace DataTable engines",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "./index.ts",
