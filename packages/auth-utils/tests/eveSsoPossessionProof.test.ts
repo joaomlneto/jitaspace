@@ -163,16 +163,19 @@ describe("fixed vector", () => {
     jwks: vectorJwks,
   };
 
-  // The first 16 draws are the rounds' randomness; the one after them blinds an
-  // inversion and cannot affect the result.
+  // The first 16 draws are the rounds' randomness. The one after them blinds an
+  // inversion: it cannot affect the result, so only the count shows it is there.
   it("is reproduced byte for byte by the public function", async () => {
-    const draws = [...VECTOR_RANDOMNESS];
-    jest.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
-      (array as Uint8Array).set(numberToBytesBE(draws.shift() ?? 12345n, 256));
-      return array;
-    });
+    const draws = [...VECTOR_RANDOMNESS, 12345n];
+    const spy = jest
+      .spyOn(crypto, "getRandomValues")
+      .mockImplementation((array) => {
+        (array as Uint8Array).set(numberToBytesBE(draws.shift() ?? 0n, 256));
+        return array;
+      });
 
     const result = await createEveSsoPossessionProof(VECTOR.token, options);
+    expect(spy).toHaveBeenCalledTimes(17);
     expect(result).toHaveLength(VECTOR.proofLength);
     expect(bytesToHex(sha256(new TextEncoder().encode(result)))).toBe(
       VECTOR.sha256OfProof,
@@ -476,16 +479,76 @@ describe("verifyEveSsoPossessionProof", () => {
     );
   });
 
+  describe.each([
+    ["audience", "pop_aud", "audience_mismatch"],
+    ["nonce", "pop_nonce", "nonce_mismatch"],
+  ] as const)("comparing the %s", (option, member, code) => {
+    const value = `https://Verifier.example/${"a".repeat(100)}`;
+
+    it.each([
+      ["a different last character", `${value.slice(0, -1)}b`],
+      ["a different first character", `x${value.slice(1)}`],
+      ["one character fewer", value.slice(0, -1)],
+      ["one character more", `${value}a`],
+      ["one character before it", `a${value}`],
+      ["another letter case", value.toLowerCase()],
+      ["a space after it", `${value} `],
+    ])("rejects %s, on either side", async (_, other) => {
+      const [forValue, forOther] = await Promise.all([
+        createProof(token, { [option]: value }),
+        createProof(token, { [option]: other }),
+      ]);
+      await expect(
+        verifyProof(forValue, { [option]: value }),
+      ).resolves.toBeDefined();
+      await expectCode(verifyProof(forValue, { [option]: other }), code);
+      await expectCode(verifyProof(forOther, { [option]: value }), code);
+    });
+
+    it("rejects an empty one in the proof", async () => {
+      const header = encodeJson({ ...proofHeaderFor(token), [member]: "" });
+      await expectCode(verifyProof(await proveWithHeader(token, header)), code);
+    });
+  });
+
   describe("claims", () => {
     it.each<[string, string, Record<string, unknown>]>([
       ["iss", "another issuer", { iss: "https://evil.example" }],
+      ["iss", "text before it", { iss: "https://evil-login.eveonline.com" }],
+      ["iss", "text after it", { iss: "https://login.eveonline.com.example" }],
+      ["iss", "another letter case", { iss: "https://LOGIN.eveonline.com" }],
+      ["iss", "a slash after it", { iss: "https://login.eveonline.com/" }],
+      ["iss", "empty text", { iss: "" }],
       ["iss", "no issuer", { iss: undefined }],
       ["iss", "a list", { iss: ["login.eveonline.com"] }],
       ["aud", "another audience", { aud: "Some Other App" }],
       ["aud", "only the client id", { aud: [CLIENT_ID] }],
       ["aud", "text that contains it", { aud: `x${EVE_SSO_AUDIENCE}` }],
+      [
+        "aud",
+        "a list with text that contains it",
+        { aud: [`${EVE_SSO_AUDIENCE}x`] },
+      ],
+      ["aud", "text that starts with it", { aud: `${EVE_SSO_AUDIENCE}x` }],
+      [
+        "aud",
+        "a list with text that ends with it",
+        { aud: [`x${EVE_SSO_AUDIENCE}`] },
+      ],
+      ["aud", "another letter case", { aud: EVE_SSO_AUDIENCE.toLowerCase() }],
+      [
+        "aud",
+        "a list with another letter case",
+        { aud: [EVE_SSO_AUDIENCE.toLowerCase()] },
+      ],
       ["aud", "no audience", { aud: undefined }],
       ["azp", "another application", { azp: "some-other-eve-app" }],
+      ["azp", "text before it", { azp: `x${CLIENT_ID}` }],
+      ["azp", "text after it", { azp: `${CLIENT_ID}x` }],
+      ["azp", "the start of it", { azp: CLIENT_ID.slice(0, -1) }],
+      ["azp", "another letter case", { azp: CLIENT_ID.toUpperCase() }],
+      ["azp", "a list", { azp: [CLIENT_ID] }],
+      ["azp", "empty text", { azp: "" }],
       ["azp", "no application", { azp: undefined }],
       ["exp", "a past time", { exp: 1 }],
       ["exp", "no expiry", { exp: undefined }],

@@ -1,4 +1,4 @@
-import { pow } from "@noble/curves/abstract/modular.js";
+import { invert, pow } from "@noble/curves/abstract/modular.js";
 import { bytesToNumberBE, numberToBytesBE } from "@noble/curves/utils.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { shake256 } from "@noble/hashes/sha3.js";
@@ -52,6 +52,17 @@ describe("gqRandomness", () => {
     expect((await gqRandomness(n))[0]).toBe(1n);
   });
 
+  // Too few would still give valid proofs, but ones that leak the signature.
+  it.each([2048, 2049, 3072, 4096])(
+    "draws enough bytes for a %i-bit modulus",
+    async (bits) => {
+      const spy = jest.spyOn(crypto, "getRandomValues");
+      await gqRandomness((1n << BigInt(bits)) - 1n);
+      const lengths = spy.mock.calls.map(([array]) => array.byteLength);
+      expect(new Set(lengths)).toEqual(new Set([Math.ceil(bits / 8)]));
+    },
+  );
+
   it("gives every round its own value", async () => {
     const values = await gqRandomness(n);
     expect(values).toHaveLength(16);
@@ -84,6 +95,30 @@ describe("gqSign and gqVerify", () => {
     await expect(
       gqVerify({ proof, identity: "other", message, n }),
     ).resolves.toBe(false);
+  });
+
+  // Whoever knows the signature can answer any challenge, and so make a proof
+  // that is right but for one byte of the hash. Each byte left out of the
+  // comparison makes forging a proof without a token 256 times easier.
+  it("compares every byte of the challenges", async () => {
+    const proof = await sign();
+    const q = invert(bytesToNumberBE(signature), n);
+    const answer = (challenges: Uint8Array, round: number) => {
+      const challenge = challenges.subarray(2 * round, 2 * round + 2);
+      const r = VECTOR_RANDOMNESS[round] ?? 0n;
+      return (r * pow(q, bytesToNumberBE(challenge), n)) % n;
+    };
+
+    for (let i = 0; i < 32; i++) {
+      const round = Math.floor(i / 2);
+      expect(answer(proof, round)).toBe(responseOf(proof, round));
+
+      const altered = proof.slice();
+      altered.set([(proof[i] ?? 0) ^ 1], i);
+      await expect(
+        verify(withResponse(altered, round, answer(altered, round))),
+      ).resolves.toBe(false);
+    }
   });
 
   it("rejects a proof of the wrong length", async () => {
@@ -137,6 +172,26 @@ describe("gqSign and gqVerify", () => {
       return;
     }
     throw new Error("No response was small enough to have n added");
+  });
+
+  // Blinding cannot affect a proof. But 3 has no inverse modulo 15, so a failure
+  // shows that the value inverted is the blinded one, not the signature itself.
+  it("inverts a blinded signature", async () => {
+    const signWithBlinding = (blinding: number) => {
+      jest.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+        const bytes = array as Uint8Array;
+        bytes.set([blinding], bytes.length - 1);
+        return array;
+      });
+      return gqSign({
+        signature: Uint8Array.of(2),
+        message,
+        n: 15n,
+        randomness: Array<bigint>(16).fill(1n),
+      });
+    };
+    await expect(signWithBlinding(2)).resolves.toHaveLength(32 + 16);
+    await expect(signWithBlinding(3)).rejects.toThrow("invert");
   });
 
   it.each([

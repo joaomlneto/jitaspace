@@ -239,8 +239,9 @@ function assertClaims(payload: JsonObject, clientId: string): void {
  *
  * The result is the token with its RSA signature replaced by a zero-knowledge
  * proof of knowing that signature. Whoever receives it can read the token's
- * claims, but has nothing ESI would accept. Send it *instead of* the token,
- * never alongside it.
+ * claims, but has nothing ESI would accept. They can also pass it on: anyone can
+ * check it against EVE's public key, at any later time. Send it *instead of* the
+ * token, never alongside it.
  *
  * Runs in a browser. The token's claims are not checked here — an expired token
  * yields a proof that {@link verifyEveSsoPossessionProof} rejects — but its
@@ -314,7 +315,10 @@ export async function createEveSsoPossessionProof(
  *
  * @throws {EveSsoPossessionProofError} if the proof is not acceptable.
  * @throws {TypeError} if `audience`, `nonce` or `clientId` is missing or empty.
- * @throws whatever the key resolver throws, unchanged, so it can be retried.
+ * @throws whatever the key resolver throws, unchanged. A failed fetch can be
+ * retried, but jose's `ERR_JWKS_NO_MATCHING_KEY` and
+ * `ERR_JWKS_MULTIPLE_MATCHING_KEYS` depend on the key the proof names, so any
+ * sender can cause them: treat those as a rejection.
  */
 export async function verifyEveSsoPossessionProof(
   proof: string,

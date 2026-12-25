@@ -14,9 +14,9 @@ npm install @jitaspace/auth-utils
 pnpm add @jitaspace/auth-utils
 ```
 
-Requires only web-standard globals — `fetch`, `atob`/`btoa` and `TextEncoder`/`TextDecoder` — so it runs unmodified on Node.js 18+, in browsers, on Deno, and on edge runtimes such as Cloudflare Workers. No Node `Buffer`, and no framework dependency. The two possession-proof functions, `createEveSsoPossessionProof` and `verifyEveSsoPossessionProof`, need Node.js 20.19 or later.
+Requires only web-standard globals — `fetch`, `atob`/`btoa` and `TextEncoder`/`TextDecoder` — so it runs unmodified on Node.js 18+, in browsers, on Deno, and on edge runtimes such as Cloudflare Workers. No Node `Buffer`, and no framework dependency. The two possession-proof functions, `createEveSsoPossessionProof` and `verifyEveSsoPossessionProof`, need Node.js 20.19 or later, because the `@noble` packages they use do. Package managers that enforce a dependency's `engines` (Yarn 1, or npm and pnpm with `engine-strict`) will not install this package at all on an older version.
 
-`verifyEveSsoAccessToken` and `verifyEveSsoPossessionProof` belong on a server: a check that runs on the user's machine proves nothing to you. `createEveSsoPossessionProof` is meant to run wherever the token is, browsers included. All three load `jose` on first use, fetch EVE's JWKS, and need Web Crypto, which browsers only offer on secure pages (HTTPS or localhost). Everything else, including `getEveSsoAccessTokenPayload`, is safe to run client-side.
+`verifyEveSsoAccessToken` and `verifyEveSsoPossessionProof` belong on a server: a check that runs on the user's machine proves nothing to you. `createEveSsoPossessionProof` is meant to run wherever the token is, browsers included. All three load `jose` on first use, fetch EVE's JWKS, and need Web Crypto, which browsers only offer on secure pages (HTTPS or localhost). `exchangeEveSsoToken` and `refreshEveSsoToken` also belong on a server, because they take your EVE client secret. `getEveSsoAccessTokenPayload`, the error classes and the constants are safe to use client-side.
 
 ## Overview
 
@@ -149,6 +149,17 @@ try {
   if (error instanceof EveSsoPossessionProofError) {
     return reject(error.code); // the proof is no good
   }
+  if (error instanceof Error && "code" in error) {
+    // The proof does not name exactly one of EVE's keys. Anyone can send such a
+    // proof, so reject it too. If EVE has just changed its keys an honest proof
+    // can end up here, and a new challenge will work shortly.
+    if (
+      error.code === "ERR_JWKS_NO_MATCHING_KEY" ||
+      error.code === "ERR_JWKS_MULTIPLE_MATCHING_KEYS"
+    ) {
+      return reject("unknown_key");
+    }
+  }
   // The proof was not judged, e.g. because EVE's keys could not be fetched.
   // Verify it again with the same `nonce`, or issue a new challenge.
   throw error;
@@ -166,8 +177,14 @@ Know what a proof does and does not tell you:
 - **The prover sets `audience` from its own knowledge of who it is talking to.**
   Copying it from the challenge message would let a malicious site relay a proof
   to another one.
-- **Claims are visible.** The verifier sees the character name, owner hash,
-  scopes and client ID.
+- **Claims are visible.** Whoever sees the proof can read every claim in the
+  token, including the character's name and ID, owner hash, scopes, client ID and
+  token ID.
+- **A proof is lasting evidence, and not only for you.** Anyone who gets hold of
+  one can check it against EVE's public key, and so learn that a holder of this
+  token answered your challenge. Using up the nonce does not change that, nor
+  does the token expiring. Do not log, store or forward proofs: discard them once
+  verified.
 - **Revocation is not visible.** A proof can be made from a revoked token until
   the token's `exp`.
 - **`BigInt` arithmetic is not constant-time.** Do not run the prover where an
