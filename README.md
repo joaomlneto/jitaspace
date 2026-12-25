@@ -64,7 +64,8 @@ packages/
   ├─ evekill-client/          ├─ hooks/
   ├─ fuzzworks-market-client/ ├─ chat/
   ├─ evetycoon-client/        ├─ background-jobs/
-  ├─ sde-client/              └─ utils/
+  ├─ zkillboard-client/       └─ utils/
+  ├─ sde-client/
   └─ sde-utils/
 
 tooling/
@@ -94,6 +95,7 @@ tooling/
 | `@jitaspace/evekill-client`          | [EVE-KILL](https://eve-kill.com/) killmail data                               |
 | `@jitaspace/fuzzworks-market-client` | [Fuzzwork](https://market.fuzzwork.co.uk/) market aggregates                  |
 | `@jitaspace/evetycoon-client`        | [EveTycoon](https://evetycoon.com/) market data _(currently blocked by CORS)_ |
+| `@jitaspace/zkillboard-client`       | [zKillboard](https://zkillboard.com/) live killmail feed                      |
 | `@jitaspace/sde-client`              | [SDE over HTTP](https://sde.evetech.net/) — one record of any SDE table       |
 
 ### Data & UI

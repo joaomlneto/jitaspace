@@ -14,7 +14,7 @@ export const REPO_URL = `https://github.com/${REPO}`;
 /** The site's origin, without a trailing slash. */
 export const siteUrl = CONFIG.SITE_URL.replace(/\/+$/, "");
 
-/** Discord user ids allowed to run `/notify`, from DISCORD_ADMIN_USER_IDS. */
+/** Discord user ids allowed to run the subscription commands, from DISCORD_ADMIN_USER_IDS. */
 export const discordAdminUserIds: ReadonlySet<string> = new Set(
   (env.DISCORD_ADMIN_USER_IDS ?? "")
     .split(",")
