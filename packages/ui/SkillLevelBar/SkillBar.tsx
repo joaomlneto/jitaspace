@@ -74,14 +74,20 @@ export const SkillBar = memo(
             </Group>
             {!!requiredLevel && (
               <Group justify="space-between">
-                <Text size="xs">Level required:</Text>
+                <Text size="xs">
+                  {requirementType === "queued"
+                    ? "Level queued:"
+                    : "Level required:"}
+                </Text>
                 <Text size="xs">{requiredLevel}</Text>
               </Group>
             )}
           </Stack>
         }
       >
-        <Group gap={0}>{[1, 2, 3, 4, 5].map((level) => getIcon(level))}</Group>
+        <Group gap={0} wrap="nowrap">
+          {[1, 2, 3, 4, 5].map((level) => getIcon(level))}
+        </Group>
       </Tooltip>
     );
   },

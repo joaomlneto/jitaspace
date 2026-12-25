@@ -102,4 +102,14 @@ describe("SkillBar", () => {
     const { screen } = await import("@testing-library/react");
     expect(screen.getByText("Level required:")).toBeInTheDocument();
   });
+
+  it("calls the levels queued, not required, for a queued skill", async () => {
+    const { container } = renderWithMantine(
+      <SkillBar activeLevel={3} requiredLevel={5} requirementType="queued" />,
+    );
+    await userEvent.hover(container.querySelector(".mantine-Group-root")!);
+    const { screen } = await import("@testing-library/react");
+    expect(await screen.findByText("Level queued:")).toBeInTheDocument();
+    expect(screen.queryByText("Level required:")).not.toBeInTheDocument();
+  });
 });

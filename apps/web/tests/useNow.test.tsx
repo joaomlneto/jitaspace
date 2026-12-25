@@ -17,8 +17,7 @@ describe("useNow", () => {
     jest.useRealTimers();
   });
 
-  const { useNow } =
-    require("~/components/PlanetaryInteraction/useNow") as typeof import("~/components/PlanetaryInteraction/useNow");
+  const { useNow } = require("~/lib/useNow") as typeof import("~/lib/useNow");
 
   it("reads the clock in the browser and ticks every 30 seconds", () => {
     const { result } = renderHook(() => useNow());

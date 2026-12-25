@@ -17,8 +17,6 @@ import {
   compareColonyStatus,
   EXPIRING_SOON_MS,
   extractorStatus,
-  formatDuration,
-  formatRelative,
   parseColonyRowKey,
   summarizeColony,
   toColonyRows,
@@ -38,6 +36,7 @@ import {
   schematicEntries,
   schematicMatches,
 } from "~/components/PlanetaryInteraction/schematics";
+import { formatDuration, formatRelative } from "~/lib/format";
 import {
   AQUEOUS_LIQUIDS,
   BASIC_PROCESSOR,

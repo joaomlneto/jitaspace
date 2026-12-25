@@ -15,6 +15,7 @@ import type { DataTableColumn } from "@jitaspace/datatable";
 import type { ColonyRow } from "./colonies";
 import { DataTable } from "~/components/DataTable";
 import { PlanetName } from "~/components/Text";
+import { formatRelative } from "~/lib/format";
 import {
   CharacterCell,
   DimmedText,
@@ -29,7 +30,6 @@ import {
   COLONY_STATUS_LABELS,
   COLONY_STATUSES,
   compareColonyStatus,
-  formatRelative,
 } from "./colonies";
 
 const STATUS_OPTIONS = COLONY_STATUSES.map((status) => ({
