@@ -4579,3 +4579,22 @@ model IndustryFacility {
 
   @@id([facilityId, validFrom])
 }
+
+/// Routes a notification event (a deploy, a failed background job, …) to a
+/// Discord channel. Managed with the bot's `/notify` slash commands.
+model DiscordNotificationRoute {
+  /// Discord snowflake ids are kept as strings: they do not fit safely in a
+  /// JavaScript number, and Discord's API sends them as strings.
+  guildId   String
+  channelId String
+  /// Event key, such as "deploy" or "job-failed". The valid keys are a union in
+  /// `@jitaspace/discord`, so adding an event needs no schema change.
+  event     String
+  /// Discord user id of whoever added the route.
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt()
+
+  @@id([channelId, event])
+  @@index([guildId])
+}

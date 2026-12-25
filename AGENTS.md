@@ -4,7 +4,7 @@ This file is a concise, actionable guide for automated coding agents (or humans)
 
 Big picture
 
-- Monorepo (Turborepo) containing two apps (apps/web, apps/cli) and many internal packages under `packages/` (db, auth, esi-client, esi-metadata, ui, eve-components, utils, etc. — `ui` is presentational only; the data-aware EVE components live in `eve-components`; components that link to app routes, such as the entity anchors, live in `apps/web/components`). Background jobs run on Trigger.dev (the `background-jobs-triggerdev` adapter over the platform-agnostic `background-jobs` package); there is no `apps/worker`. See `CLAUDE.md` for a short overview.
+- Monorepo (Turborepo) containing two apps (apps/web, apps/cli) and many internal packages under `packages/` (db, auth, esi-client, esi-metadata, ui, eve-components, utils, etc. — `ui` is presentational only; the data-aware EVE components live in `eve-components`; components that link to app routes, such as the entity anchors, live in `apps/web/components`). Background jobs run on Trigger.dev (the `background-jobs-triggerdev` adapter over the platform-agnostic `background-jobs` package); there is no `apps/worker`. The Discord bot (`packages/discord`) answers slash commands at `apps/web/app/api/discord/interactions`. See `CLAUDE.md` for a short overview.
 - The web app (`apps/web`) is a Next.js 16 app that imports many local packages via `@jitaspace/*`. Local packages are consumed directly in source (see `apps/web/next.config.mjs` → `transpilePackages`).
 - Data layer: Prisma (packages/db) with a large schema at `packages/db/prisma/schema.prisma`. Database client is generated into the package (run `pnpm db:generate`). The database is PostgreSQL, reached through `DATABASE_URL`; the code assumes nothing about where it is hosted (see CLAUDE.md → "Database").
 - API clients: generated with Kubb from OpenAPI specs (see `packages/esi-client/kubb.config.ts` and `packages/*-client/*/swagger.json`). Generated code lives under each client package (e.g. `packages/esi-client/src/generated`). Do NOT edit generated files.
@@ -135,6 +135,7 @@ Changesets — documenting changes
 - **All other packages** should use a more technical description aimed at developers (e.g. "Add `renderEveHref` export", "Fix `EveLink` protocol list missing `joinChannel`").
 - **If a change in a dependency produces a visible improvement in the web app** (e.g. a bug fix in `tiptap-eve` that changes editor behaviour), also add `"@jitaspace/web": patch` to the same changeset with a human-readable description of what users will notice.
 - Do not create changesets for private packages (`"private": true` in their `package.json`).
+- Versions and changelogs come from `pnpm version-packages`, run by hand on `main`: one release per commit that added changesets, dated the day it landed. `@jitaspace/web` is versioned `YYYY-MM-DD-NN`; every other package by semver. Do not run `changeset version`.
 
 Safety and change rules for automated agents
 

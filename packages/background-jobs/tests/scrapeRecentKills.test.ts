@@ -89,7 +89,7 @@ const prisma = {
 
 jest.mock("../kv", () => ({ getRedis: () => Promise.resolve(redis) }));
 jest.mock("../db", () => ({ prisma }));
-jest.mock("../chat", () => ({ postUpdateCard }));
+jest.mock("../discord", () => ({ postUpdateCard }));
 jest.mock("../helpers/createCorpAndItsRefs.ts", () => ({
   createCorpAndItsRefRecords,
 }));

@@ -56,6 +56,7 @@ jest.mock("~/components/Fitting", () => ({
 
 jest.mock("~/components/ScopeGuard", () => ({
   ScopeGuard: ({ children }: { children?: React.ReactNode }) => children,
+  scopeGuardFeature: () => undefined,
 }));
 
 const CHARACTER = {

@@ -1,9 +1,18 @@
 import type { SkillsPageProps } from "./page.client";
 import { prisma } from "~/lib/db";
+import { pageMetadata } from "~/lib/metadata";
 import { cacheSdeRead } from "~/lib/sdeCache";
 import SkillsPage from "./page.client";
 
 const SKILLS_CATEGORY_ID = 16;
+
+export const metadata = pageMetadata({
+  title: "Skills",
+  description:
+    "See your EVE Online characters' trained skills, skill points and skill queue in the browser.",
+  path: "/skills",
+  badge: "Skills",
+});
 
 export default async function Page() {
   "use cache";
