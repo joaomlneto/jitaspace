@@ -225,10 +225,9 @@ describe("market item route", () => {
     expect(
       screen.getByRole("heading", { name: "About Rifter" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText("A very powerful combat frigate."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Made by the Republic.")).toBeInTheDocument();
+    expect(screen.getByText(/A very powerful combat frigate/).textContent).toBe(
+      "A very powerful combat frigate.\n\nMade by the Republic.",
+    );
     expect(screen.queryByText("No orders")).not.toBeInTheDocument();
   });
 

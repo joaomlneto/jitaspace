@@ -72,8 +72,8 @@ function TabLabel({ short, rest }: Readonly<{ short: string; rest: string }>) {
 export interface MarketItem {
   typeId: number;
   name: string;
-  /** Plain-text paragraphs; empty for an item without a description. */
-  description: string[];
+  /** Plain text with line breaks; empty for an item without a description. */
+  description: string;
   volume: number | null;
   group: string;
   category: string;
@@ -143,6 +143,8 @@ function BestPrice({
   order?: RegionalMarketOrder;
   isLoading: boolean;
 }>) {
+  // Loading is not "No orders": the server's HTML is always loading.
+  const placeholder = isLoading ? "\u00A0" : "No orders";
   return (
     <Paper withBorder p="sm" radius="md" miw={0}>
       <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
@@ -151,8 +153,7 @@ function BestPrice({
       {/* Skeletons sized like the loaded text, so nothing shifts on arrival. */}
       <Skeleton visible={isLoading}>
         <Text fw={700} size="lg" truncate>
-          {/* Loading is not "No orders": the server's HTML is always loading. */}
-          {order ? formatIsk(order.price) : isLoading ? "\u00A0" : "No orders"}
+          {order ? formatIsk(order.price) : placeholder}
         </Text>
       </Skeleton>
       <Skeleton visible={isLoading} mt={4}>
@@ -293,16 +294,14 @@ export default function MarketTypePage({
         </Tabs.Panel>
       </Tabs>
 
-      {item.description.length > 0 && (
+      {item.description && (
         <Stack gap="xs" component="section">
           <Title order={2} size="h4">
             About {name}
           </Title>
-          {item.description.map((paragraph, index) => (
-            <Text key={index} size="sm">
-              {paragraph}
-            </Text>
-          ))}
+          <Text size="sm" style={{ whiteSpace: "pre-line" }}>
+            {item.description}
+          </Text>
         </Stack>
       )}
     </Stack>

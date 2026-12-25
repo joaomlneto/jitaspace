@@ -70,11 +70,12 @@ async function readMarketItem(typeId: number): Promise<MarketItem | null> {
   return {
     typeId,
     name: type.name,
-    // Plain text, a paragraph per line: the item page has the formatted one.
+    // Plain text with its line breaks: the item page has the formatted one.
     description: type.description
       .split(/<br\s*\/?>|\n/i)
       .map(stripEveMarkup)
-      .filter((paragraph) => paragraph !== ""),
+      .filter((paragraph) => paragraph !== "")
+      .join("\n\n"),
     // What it takes up when hauled, which for a ship is far less than flown.
     volume: type.packagedVolume ?? type.volume,
     group: type.group.name,
