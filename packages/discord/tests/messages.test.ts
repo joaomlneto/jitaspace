@@ -192,4 +192,41 @@ describe("sdeSchemaDriftMessage", () => {
       }).embeds ?? [];
     expect(embed?.description).toContain("…and 4 more");
   });
+
+  it("lists removed tables and fields, and leaves out an empty changelog", () => {
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        addedTables: [],
+        removedTables: ["mapPlanets"],
+        changedTables: [
+          {
+            table: "types",
+            added: [],
+            removed: ["`odd`name: string"],
+            changed: [],
+          },
+        ],
+        changelog: [],
+      }).embeds ?? [];
+    const description = embed?.description ?? "";
+    expect(description).toContain("**Removed tables:** `mapPlanets`");
+    // A backtick in a name would end the code span early.
+    expect(description).toContain("− `'odd'name: string`");
+    expect(description).not.toContain("New tables");
+    expect(description).not.toContain("changelog");
+  });
+
+  it("counts the changelog notes it does not list", () => {
+    const notes = Array.from({ length: 10 }, (_, i) => `note ${i}`);
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        changelog: [{ date: "2026-11-13", afterBuildNumber: 1, notes }],
+      }).embeds ?? [];
+    const description = embed?.description ?? "";
+    expect(description).toContain("• note 7");
+    expect(description).not.toContain("• note 8");
+    expect(description).toContain("…and 2 more");
+  });
 });
