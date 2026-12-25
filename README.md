@@ -29,7 +29,7 @@
 | Layer           | Technology                            |
 | --------------- | ------------------------------------- |
 | Runtime         | Node.js ≥ 24                          |
-| Language        | TypeScript 5                          |
+| Language        | TypeScript 6                          |
 | Monorepo        | Turborepo + pnpm                      |
 | Frontend        | Next.js 16 (App Router) + React 19    |
 | UI              | Mantine 8                             |

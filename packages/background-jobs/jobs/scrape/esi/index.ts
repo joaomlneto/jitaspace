@@ -1,4 +1,5 @@
 export * from "./refreshLoyaltyStoreOffers";
+export * from "./discoverNewCharacters";
 export * from "./revalidateAllianceCache";
 export * from "./scrapeEsiCorporations";
 export * from "./scrapeEsiDogmaAttributes";

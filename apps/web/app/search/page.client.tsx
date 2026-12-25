@@ -14,6 +14,7 @@ import { debounce, parseAsString, useQueryState } from "nuqs";
 
 import { SystemSearchIcon } from "@jitaspace/eve-icons";
 
+import { PageSkeleton } from "~/components/PageSkeleton";
 import { SearchScopeNotice } from "~/components/Spotlight/SearchScopeNotice";
 import { useSearchActions } from "~/components/Spotlight/useSearchActions";
 
@@ -117,9 +118,11 @@ function SearchActionList({
 }
 
 export default function PageClient() {
-  // useSearchParams requires a Suspense boundary in the App Router.
+  // useSearchParams requires a Suspense boundary in the App Router. The
+  // fallback is what the server HTML shows, so it holds the page's height:
+  // with nothing there, the footer would show until the search view mounts.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<PageSkeleton size="sm" />}>
       <SearchView />
     </Suspense>
   );
