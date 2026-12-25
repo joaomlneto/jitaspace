@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 import type * as RouteModule from "../app/api/corporation/[corporationId]/route";
 import type * as DataModule from "../app/corporation/[corporationId]/data";
-import { isNpcCorporationId } from "~/app/corporation/[corporationId]/ids";
 import { splitCorporationProfile } from "~/app/corporation/[corporationId]/split";
 
 const mockCacheLife = jest.fn();
@@ -109,14 +108,6 @@ beforeEach(() => {
   mockCacheTag.mockReset();
 });
 
-describe("isNpcCorporationId", () => {
-  it("knows the NPC id range", () => {
-    expect(isNpcCorporationId(1000035)).toBe(true);
-    expect(isNpcCorporationId(999999)).toBe(false);
-    expect(isNpcCorporationId(98000001)).toBe(false);
-  });
-});
-
 describe("readCorporationProfile", () => {
   it("is null for a corporation we have not stored", async () => {
     mockPrisma.corporation.findUnique.mockResolvedValue(null);
@@ -182,18 +173,17 @@ describe("readCorporationProfile", () => {
       },
     });
     expect(profile?.wars[0]).toMatchObject({ role: "defender", allyCount: 1 });
-    // The corporation's own wars, not its alliance's.
-    expect(mockPrisma.war.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          OR: [
-            { aggressorCorporationId: 98000001 },
-            { defenderCorporationId: 98000001 },
-            { corporationAllies: { some: { corporationId: 98000001 } } },
-          ],
-        },
-      }),
-    );
+    // The corporation's own wars, not its alliance's: one query per role, so
+    // each can use its index (an OR with the ally EXISTS scans every war).
+    expect(
+      mockPrisma.war.findMany.mock.calls.map(
+        ([args]) => (args as { where: unknown }).where,
+      ),
+    ).toEqual([
+      { aggressorCorporationId: 98000001 },
+      { defenderCorporationId: 98000001 },
+      { corporationAllies: { some: { corporationId: 98000001 } } },
+    ]);
     expect(mockPrisma.station.findMany).not.toHaveBeenCalled();
     // Player corporations skip the NPC-only relations query entirely.
     expect(mockPrisma.corporation.findUniqueOrThrow).not.toHaveBeenCalled();

@@ -1,8 +1,10 @@
 import React from "react";
+import { IconBrandDiscordFilled } from "@tabler/icons-react";
 
 import type { ESIScope } from "@jitaspace/esi-metadata";
 import type { EveIconProps } from "@jitaspace/eve-icons";
 import {
+  AccessGroupsIcon,
   AgencyIcon,
   AgentFinderIcon,
   AlliancesIcon,
@@ -11,20 +13,46 @@ import {
   CalendarIcon,
   CharacterSheetIcon,
   ContactsIcon,
-  CorporationIcon,
+  ContractsIcon,
   EveMailIcon,
   FactionalWarfareIcon,
   FittingIcon,
+  HelpIcon,
+  IncursionsIcon,
+  InfoIcon,
   ItemsIcon,
   JournalIcon,
   LPStoreIcon,
   MapIcon,
   MarketIcon,
+  PlanetsIcon,
+  ScopeNetworkIcon,
   ShipsIcon,
   SkillsIcon,
+  SystemFreelanceProjectsIcon,
+  VotesIcon,
   WalletIcon,
+  WarReportIcon,
   WarsIcon,
+  WindowGiftIcon,
+  WindowMercenaryIcon,
 } from "@jitaspace/eve-icons";
+
+import { env } from "~/env";
+
+/**
+ * Everything "Your freelance jobs" can use. Corporation jobs are gated on the
+ * Project_Manager role, which is only known once the roles scope is granted.
+ */
+export const FREELANCE_SCOPES: ESIScope[] = [
+  "esi-characters.read_freelance_jobs.v1",
+  "esi-corporations.read_freelance_jobs.v1",
+  "esi-characters.read_corporation_roles.v1",
+];
+
+const FreelanceIcon = (props: EveIconProps) => (
+  <SystemFreelanceProjectsIcon color="currentColor" {...props} />
+);
 
 export interface AppScopeSet {
   reason: string;
@@ -36,6 +64,11 @@ export interface JitaApp {
   name: string;
   description: string;
   url?: string;
+  /**
+   * The app's page for one corporation or alliance, for the menus that list a
+   * single entity's apps. Falls back to `url`.
+   */
+  subjectUrl?: (subjectId: number) => string;
   onClick?: () => void;
   Icon: (props: EveIconProps) => React.ReactElement;
   hotKey?: string[];
@@ -45,7 +78,7 @@ export interface JitaApp {
   };
 }
 
-export const characterApps: Record<string, JitaApp> = {
+const characterAppsDefinition = {
   mail: {
     name: "EveMail",
     description: "Access your correspondence whilst out of the game.",
@@ -114,8 +147,8 @@ export const characterApps: Record<string, JitaApp> = {
   },
   contacts: {
     name: "Contacts",
-    description: "View and manage your character's contacts.",
-    url: "/contacts/character",
+    description: "View your character, corporation and alliance contacts.",
+    url: "/contacts",
     Icon: (props: EveIconProps) => React.createElement(ContactsIcon, props),
     scopes: {
       optional: [
@@ -154,6 +187,23 @@ export const characterApps: Record<string, JitaApp> = {
         {
           reason: "Update Character Fittings",
           scopes: ["esi-fittings.write_fittings.v1"],
+        },
+      ],
+    },
+  },
+  accessLists: {
+    name: "Access Lists",
+    description:
+      "Browse the access lists your characters manage, and who each one allows or blocks.",
+    url: "/access-lists",
+    Icon: (props) => React.createElement(AccessGroupsIcon, props),
+    scopes: {
+      required: [
+        {
+          reason: "Read Access Lists",
+          description:
+            "Read the access lists your characters are a Manager or Admin of, with their members.",
+          scopes: ["esi-access.read_lists.v1"],
         },
       ],
     },
@@ -206,47 +256,133 @@ export const characterApps: Record<string, JitaApp> = {
       ],
     },
   },
-  /*
-  notifications: {
-    name: "Notifications",
-    description: "View your character in-game notifications",
-    url: "/notifications",
-    Icon: (props: EveIconProps) => React.createElement(MemberIcon, props),    scopes: {
+  mercenaryTacticalOperations: {
+    name: "Mercenary Operations",
+    description:
+      "See the Mercenary Tactical Operations your Mercenary Dens are offering.",
+    url: "/mercenary-tactical-operations",
+    Icon: (props) => React.createElement(WindowMercenaryIcon, props),
+    scopes: {
       required: [
         {
-          reason: "Read Character Notifications",
-          description:
-            "Allows you to read a character's in-game notifications.",
-          scopes: ["esi-characters.read_notifications.v1"],
+          reason: "Read Mercenary Tactical Operations",
+          scopes: ["esi-activities.read_character.v1"],
         },
       ],
+      // The den locations (esi-structures.read_character.v1) are not listed
+      // as optional: getEnabledApps treats an app with optional sets as
+      // needing one of them, which would hide this app from a character that
+      // granted only the activities scope. They are in extraJitaFeatures, so
+      // the login modal asks for them, and the page asks for them itself.
     },
-  },*/
-};
-
-export const corporationApps: Record<string, JitaApp> = {
-  contacts: {
-    name: "Contacts",
-    description: "View and manage your corporation's contacts.",
-    url: "/contacts/corporation",
-    Icon: (props: EveIconProps) => React.createElement(ContactsIcon, props),
+  },
+  planetaryInteraction: {
+    name: "Planetary Interaction",
+    description:
+      "Track your colonies: extractor programs, factories, storage and daily production.",
+    url: "/planetary-interaction",
+    Icon: (props) => React.createElement(PlanetsIcon, props),
+    scopes: {
+      required: [
+        {
+          reason: "View your planetary colonies",
+          scopes: ["esi-planets.manage_planets.v1"],
+        },
+      ],
+      // The corporation's customs offices are in extraJitaFeatures, not here
+      // as optional: getEnabledApps would then hide this app from every
+      // character that is not a Director.
+    },
+  },
+  freelance: {
+    name: "Freelance Jobs",
+    description:
+      "Track the freelance jobs your characters have joined and the ones your corporations have posted.",
+    url: "/freelance/mine",
+    Icon: FreelanceIcon,
     scopes: {
       optional: [
         {
-          reason: "Read Character Contacts",
-          scopes: ["esi-characters.read_contacts.v1"],
+          reason: "Read your freelance jobs",
+          description: "The jobs your characters are participating in.",
+          scopes: ["esi-characters.read_freelance_jobs.v1"],
         },
+        {
+          reason: "Read your corporation's freelance jobs",
+          description:
+            "Every job your corporation has posted, and who joined it. Needs the Project Manager role.",
+          scopes: [
+            "esi-corporations.read_freelance_jobs.v1",
+            "esi-characters.read_corporation_roles.v1",
+          ],
+        },
+      ],
+    },
+  },
+} satisfies Record<string, JitaApp>;
+
+// Keyed by the entries above, so `characterApps.x` is checked, but valued as plain
+// `JitaApp`s, so code reading any entry sees every optional field.
+export const characterApps: Record<
+  keyof typeof characterAppsDefinition,
+  JitaApp
+> = characterAppsDefinition;
+
+const corporationAppsDefinition = {
+  contacts: {
+    name: "Contacts",
+    description: "View and manage your corporation's contacts.",
+    url: "/contacts",
+    subjectUrl: (id) => `/contacts?sources=corporation:${id}`,
+    Icon: (props: EveIconProps) => React.createElement(ContactsIcon, props),
+    scopes: {
+      // Only the corporation's own contacts scope: the link opens /contacts
+      // filtered to this corporation, which needs that list to be readable.
+      optional: [
         {
           reason: "Read Corporation Contacts",
           scopes: ["esi-corporations.read_contacts.v1"],
         },
+      ],
+    },
+  },
+  customsOffices: {
+    name: "Customs Offices",
+    description: "Review your corporation's customs office taxes and access.",
+    url: "/planetary-interaction/customs-offices",
+    subjectUrl: (id) =>
+      `/planetary-interaction/customs-offices?corporations=${id}`,
+    Icon: (props: EveIconProps) => React.createElement(PlanetsIcon, props),
+    scopes: {
+      optional: [
         {
-          reason: "Read Alliance Contacts",
-          scopes: ["esi-alliances.read_contacts.v1"],
+          reason: "Read Corporation Customs Offices",
+          description:
+            "Only a corporation's Directors can read them, so your roles are read too.",
+          scopes: [
+            "esi-planets.read_customs_offices.v1",
+            "esi-characters.read_corporation_roles.v1",
+          ],
         },
+      ],
+    },
+  },
+  freelance: {
+    name: "Freelance Jobs",
+    description: "Every freelance job your corporation has posted.",
+    url: "/freelance/mine",
+    subjectUrl: (id) => `/freelance/mine?sources=corporation:${id}`,
+    Icon: FreelanceIcon,
+    scopes: {
+      // The link opens the list filtered to this corporation, so it needs that
+      // corporation's jobs to be readable.
+      optional: [
         {
-          reason: "Update Character Contacts",
-          scopes: ["esi-characters.write_contacts.v1"],
+          reason: "Read your corporation's freelance jobs",
+          scopes: [
+            "esi-corporations.read_freelance_jobs.v1",
+            "esi-characters.read_corporation_roles.v1",
+          ],
         },
       ],
     },
@@ -272,13 +408,21 @@ export const corporationApps: Record<string, JitaApp> = {
       ],
     },
   },*/
-};
+} satisfies Record<string, JitaApp>;
+
+// Keyed by the entries above, so `corporationApps.x` is checked, but valued as plain
+// `JitaApp`s, so code reading any entry sees every optional field.
+export const corporationApps: Record<
+  keyof typeof corporationAppsDefinition,
+  JitaApp
+> = corporationAppsDefinition;
 
 export const allianceApps: Record<string, JitaApp> = {
   contacts: {
     name: "Contacts",
     description: "View and manage your alliance's contacts.",
-    url: "/contacts/alliance",
+    url: "/contacts",
+    subjectUrl: (id) => `/contacts?sources=alliance:${id}`,
     Icon: (props: EveIconProps) => React.createElement(ContactsIcon, props),
     scopes: {
       optional: [
@@ -300,11 +444,64 @@ export const universeApps: Record<string, JitaApp> = {
     hotKey: ["⌘", "P"],
     scopes: {},
   },
+  contracts: {
+    name: "Contracts",
+    description:
+      "Browse public item exchanges, auctions and courier contracts, and your own.",
+    url: "/contracts",
+    Icon: (props) => <ContractsIcon {...props} />,
+    scopes: {
+      optional: [
+        {
+          reason: "See your contracts",
+          description: "List the contracts your characters have issued",
+          scopes: ["esi-contracts.read_character_contracts.v1"],
+        },
+        {
+          reason: "See your corporation's contracts",
+          description: "List the contracts issued for your corporations",
+          scopes: ["esi-contracts.read_corporation_contracts.v1"],
+        },
+      ],
+    },
+  },
   wars: {
     name: "Active Wars",
     description: "View all active wars.",
     url: "/active-wars",
     Icon: (props) => <WarsIcon {...props} />,
+    scopes: {},
+  },
+  militaryCampaigns: {
+    name: "Military Campaigns",
+    description:
+      "Follow every military campaign and its objectives, and what your characters contributed.",
+    url: "/military-campaigns",
+    Icon: (props) => <WarReportIcon {...props} />,
+    scopes: {},
+  },
+  incursions: {
+    name: "Incursions",
+    description:
+      "Track active Sansha incursions, their spawn timeline and every past incursion since 2015.",
+    url: "/incursions",
+    Icon: (props) => <IncursionsIcon {...props} />,
+    scopes: {},
+  },
+  csm: {
+    name: "CSM 21",
+    description:
+      "Meet the candidates for the Council of Stellar Management, with their pitches, campaign threads and interviews.",
+    url: "/csm",
+    Icon: (props) => <VotesIcon {...props} />,
+    scopes: {},
+  },
+  freelance: {
+    name: "Freelance Jobs",
+    description:
+      "Browse the public freelance jobs: hauling, mining, combat and more, with their rewards and progress.",
+    url: "/freelance",
+    Icon: FreelanceIcon,
     scopes: {},
   },
   alliances: {
@@ -497,13 +694,110 @@ export const extraJitaFeatures: AppScopeSet[] = [
     reason: "View your character assets (and active ship fitting)",
     scopes: ["esi-assets.read_assets.v1"],
   },
+  {
+    // Here rather than as an optional scope of Mercenary Operations, which
+    // would hide that app from a character without it (getEnabledApps). Being
+    // in the login modal's default set also keeps a later login from dropping
+    // it.
+    reason: "Read where your Mercenary Dens are",
+    scopes: ["esi-structures.read_character.v1"],
+  },
+  {
+    // The Customs Offices corporation app needs this, but the login modal
+    // asks only for the character apps' scopes and these extra features.
+    // Not an optional scope of Planetary Interaction, for the same reason as
+    // the Mercenary Dens above.
+    reason: "Read your corporation's customs offices",
+    description:
+      "Only a corporation's Directors can read them, so your roles are read too.",
+    scopes: [
+      "esi-planets.read_customs_offices.v1",
+      "esi-characters.read_corporation_roles.v1",
+    ],
+  },
 ];
+
+/**
+ * Discord's own logo, where the other entries show EVE icons. It is drawn in
+ * the text colour around it (white in the dark theme), like the footer's
+ * Discord button. Takes the same props and fills the same square box, so
+ * menus lay it out like the icons beside it.
+ *
+ * EVE's artwork covers only about two-thirds of its square (12.5px of a 20px
+ * icon), while Tabler's logo spans nearly all of it (17px), so the logo is
+ * drawn at three-quarters of the box to look the same size as its neighbours.
+ */
+function DiscordLogo({ size, width, height }: EveIconProps) {
+  const box = Number(size ?? width ?? height ?? 24);
+  return (
+    <span
+      aria-hidden
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        width: box,
+        height: box,
+      }}
+    >
+      <IconBrandDiscordFilled size={box * 0.75} />
+    </span>
+  );
+}
+
+/**
+ * The site's own pages and community: the header's "About" menu, the mobile
+ * drawer's section of the same name, and the footer's links. Discord is the
+ * one external URL (see isExternalUrl), so it opens in a new tab.
+ */
+export const jitaSpaceApps: Record<string, JitaApp> = {
+  about: {
+    name: "About JitaSpace",
+    description:
+      "What JitaSpace is, who builds it, how to get in touch, and the privacy policy.",
+    url: "/about",
+    Icon: (props) => <InfoIcon {...props} />,
+    scopes: {},
+  },
+  support: {
+    name: "Support",
+    description:
+      "Ways to support JitaSpace: creator code, sponsorship or ISK in-game.",
+    url: "/support",
+    Icon: (props) => <WindowGiftIcon {...props} />,
+    scopes: {},
+  },
+  status: {
+    name: "Status",
+    description:
+      "EVE Online Tranquility server status and JitaSpace service health.",
+    url: "/status",
+    Icon: (props) => <ScopeNetworkIcon {...props} />,
+    scopes: {},
+  },
+  discord: {
+    name: "Discord",
+    description:
+      "Join the JitaSpace community: questions, feedback and bug reports.",
+    url: env.NEXT_PUBLIC_DISCORD_INVITE_LINK,
+    Icon: (props) => <DiscordLogo {...props} />,
+    scopes: {},
+  },
+};
+
+/** Whether an app's URL leaves the site, so menus open it in a new tab. */
+export function isExternalUrl(url: string): boolean {
+  return /^https?:\/\//.test(url);
+}
 
 export const jitaApps: Record<
   string,
   {
     apps: Record<string, JitaApp>;
     name: string;
+    /** The group's heading in search. Defaults to "<name> Apps". */
+    searchGroup?: string;
     Icon: (props: EveIconProps) => React.ReactElement;
   }
 > = {
@@ -512,19 +806,15 @@ export const jitaApps: Record<
     name: "Character",
     Icon: (props) => <CharacterSheetIcon {...props} />,
   },
-  corporation: {
-    apps: corporationApps,
-    name: "Corporation",
-    Icon: (props) => <CorporationIcon {...props} />,
-  },
-  alliance: {
-    apps: allianceApps,
-    name: "Alliance",
-    Icon: (props) => <AlliancesIcon {...props} />,
-  },
   universe: {
     apps: universeApps,
     name: "Universe",
     Icon: (props) => <MapIcon {...props} />,
+  },
+  about: {
+    apps: jitaSpaceApps,
+    name: "About",
+    searchGroup: "About",
+    Icon: (props) => <HelpIcon {...props} />,
   },
 };

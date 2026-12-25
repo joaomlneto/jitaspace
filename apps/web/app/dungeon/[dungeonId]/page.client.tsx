@@ -16,37 +16,23 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import {
-  IconFileText,
-  IconHistory,
-  IconInfoCircle,
-  IconListCheck,
-  IconMapPin,
-  IconSitemap,
-  IconSwords,
-  IconTarget,
-  IconUsers,
-} from "@tabler/icons-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
 import type { DataTableColumn } from "@jitaspace/datatable";
+import { TypeAvatar } from "@jitaspace/eve-components";
 import {
-  FactionAnchor,
-  SolarSystemAnchor,
-  TypeAnchor,
-  TypeAvatar,
-} from "@jitaspace/eve-components";
-import { AgencyIcon } from "@jitaspace/eve-icons";
-import {
-  CorporationAnchor,
-  DungeonAnchor,
-  EpicArcAnchor,
-  FactionAvatar,
-  GroupAnchor,
-  ISKAmount,
-  MissionAnchor,
-  TypeListAnchor,
-} from "@jitaspace/ui";
+  AgencyIcon,
+  CategoryAgentMissionIcon,
+  CategoryMercenaryDenIcon,
+  SystemArrowRotateLeftIcon,
+  SystemTagIcon,
+  WindowAgentIcon,
+  WindowInfoIcon,
+  WindowLocationsIcon,
+  WindowNoteIcon,
+  WindowRestrictionIcon,
+} from "@jitaspace/eve-icons";
+import { FactionAvatar, ISKAmount } from "@jitaspace/ui";
 
 import type {
   DungeonAgentInSpace,
@@ -55,8 +41,18 @@ import type {
   DungeonShipRestriction,
   RelatedDungeon,
 } from "./data";
-import type { EntityHistoryData } from "~/lib/history-entity-page";
 import type { FactionRef } from "~/lib/missionRefs";
+import {
+  CorporationAnchor,
+  DungeonAnchor,
+  EpicArcAnchor,
+  FactionAnchor,
+  GroupAnchor,
+  MissionAnchor,
+  SolarSystemAnchor,
+  TypeAnchor,
+  TypeListAnchor,
+} from "~/components/Anchor";
 import { DataTable } from "~/components/DataTable";
 import { HeroStat, SectionHeading, StatCard } from "~/components/EntityPage";
 import {
@@ -68,7 +64,8 @@ import {
   TypeRefLabel,
 } from "~/components/Missions";
 import { dungeonDisplayName, MISSION_KIND_LABELS } from "~/lib/missions";
-import { EmbeddedEntityHistory } from "../../history/EntityHistory";
+import { useStoredDungeonNames } from "../../dungeons/useStoredDungeonNames";
+import { FetchedEntityHistory } from "../../history/EntityHistory";
 import {
   DEFAULT_DUNGEON_PAGE_TAB,
   DUNGEON_PAGE_TABS,
@@ -456,7 +453,9 @@ function DungeonHero({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
         </HeroImage>
         <Stack gap="sm" style={{ flex: 1, minWidth: 240 }}>
           <Group gap="sm" align="center">
-            <Title order={2}>{dungeonDisplayName(dungeon)}</Title>
+            <Title order={1} size="h2">
+              {dungeonDisplayName(dungeon)}
+            </Title>
             {archetypeTitle && (
               <Badge variant="light" size="md">
                 {archetypeTitle}
@@ -516,7 +515,11 @@ function DungeonReferencesAlert({
     operations.length > 0 && "a tactical operation runs here",
   ].filter(Boolean);
   return (
-    <Alert variant="light" color="gray" icon={<IconInfoCircle />}>
+    <Alert
+      variant="light"
+      color="gray"
+      icon={<WindowInfoIcon size={20} alt="" />}
+    >
       The Static Data Export does not describe this dungeon — it is known only
       because {reasons.join(", and ")}.{" "}
       {dungeon.name === null
@@ -550,7 +553,7 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
   return (
     <Stack gap="lg">
       <Stack gap="sm">
-        <SectionHeading icon={<IconInfoCircle size={18} />}>
+        <SectionHeading icon={<WindowInfoIcon size={18} alt="" />}>
           Dungeon
         </SectionHeading>
         <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm">
@@ -594,7 +597,9 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
 
       {archetype?.description && (
         <Stack gap="sm">
-          <SectionHeading icon={<IconSitemap size={18} />}>
+          <SectionHeading
+            icon={<SystemTagIcon size={18} color="currentColor" alt="" />}
+          >
             {archetype.title ?? "Archetype"}
           </SectionHeading>
           <Paper withBorder radius="md" p="md">
@@ -605,7 +610,7 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
 
       {systems.length > 0 && (
         <Stack gap="sm">
-          <SectionHeading icon={<IconMapPin size={18} />}>
+          <SectionHeading icon={<WindowLocationsIcon size={18} alt="" />}>
             Locations
           </SectionHeading>
           <Text size="sm" c="dimmed">
@@ -618,9 +623,14 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
 }
 
 export default function DungeonPage({
-  dungeon,
-  history,
-}: Readonly<{ dungeon: DungeonDetail; history: EntityHistoryData | null }>) {
+  dungeon: sdeDungeon,
+}: Readonly<{ dungeon: DungeonDetail }>) {
+  // Most mission pockets are named only in the game client.
+  const storedNames = useStoredDungeonNames(sdeDungeon.name === null);
+  const dungeon: DungeonDetail = {
+    ...sdeDungeon,
+    name: sdeDungeon.name ?? storedNames?.[sdeDungeon.dungeonId] ?? null,
+  };
   const [activeTab, setActiveTab] = useQueryState(
     "tab",
     parseAsStringLiteral(DUNGEON_PAGE_TABS)
@@ -674,14 +684,14 @@ export default function DungeonPage({
           <Tabs.List>
             <Tabs.Tab
               value="overview"
-              leftSection={<IconInfoCircle size={16} />}
+              leftSection={<WindowInfoIcon size={16} alt="" />}
             >
               Overview
             </Tabs.Tab>
             {available.description && (
               <Tabs.Tab
                 value="description"
-                leftSection={<IconFileText size={16} />}
+                leftSection={<WindowNoteIcon size={16} alt="" />}
               >
                 Description
               </Tabs.Tab>
@@ -689,35 +699,67 @@ export default function DungeonPage({
             {available["ship-restrictions"] && (
               <Tabs.Tab
                 value="ship-restrictions"
-                leftSection={<IconListCheck size={16} />}
+                leftSection={<WindowRestrictionIcon size={16} alt="" />}
               >
                 Ship Restrictions
               </Tabs.Tab>
             )}
             {available.missions && (
-              <Tabs.Tab value="missions" leftSection={<IconTarget size={16} />}>
+              <Tabs.Tab
+                value="missions"
+                leftSection={
+                  <CategoryAgentMissionIcon
+                    size={16}
+                    color="currentColor"
+                    alt=""
+                  />
+                }
+              >
                 Missions ({dungeon.missions.length})
               </Tabs.Tab>
             )}
             {available.agents && (
-              <Tabs.Tab value="agents" leftSection={<IconUsers size={16} />}>
+              <Tabs.Tab
+                value="agents"
+                leftSection={<WindowAgentIcon size={16} alt="" />}
+              >
                 Agents ({dungeon.agents.length})
               </Tabs.Tab>
             )}
             {available.operations && (
               <Tabs.Tab
                 value="operations"
-                leftSection={<IconSwords size={16} />}
+                leftSection={
+                  <CategoryMercenaryDenIcon
+                    size={16}
+                    color="currentColor"
+                    alt=""
+                  />
+                }
               >
                 Tactical Operations
               </Tabs.Tab>
             )}
             {available.related && (
-              <Tabs.Tab value="related" leftSection={<IconSitemap size={16} />}>
+              <Tabs.Tab
+                value="related"
+                leftSection={
+                  <SystemTagIcon size={16} color="currentColor" alt="" />
+                }
+              >
                 Same Archetype ({dungeon.related.length})
               </Tabs.Tab>
             )}
-            <Tabs.Tab value="history" leftSection={<IconHistory size={16} />}>
+            <Tabs.Tab
+              value="history"
+              leftSection={
+                <SystemArrowRotateLeftIcon
+                  size={16}
+                  color="currentColor"
+                  alt=""
+                />
+              }
+            >
               History
             </Tabs.Tab>
           </Tabs.List>
@@ -833,7 +875,9 @@ export default function DungeonPage({
                   >
                     <Stack gap="sm">
                       <Group gap="sm">
-                        <Title order={4}>{operation.name}</Title>
+                        <Title order={2} size="h4">
+                          {operation.name}
+                        </Title>
                         <Badge variant="light" color="gray">
                           ID {operation.mercenaryTacticalOperationId}
                         </Badge>
@@ -879,7 +923,10 @@ export default function DungeonPage({
           )}
 
           <Tabs.Panel value="history" pt="lg">
-            <EmbeddedEntityHistory history={history} />
+            <FetchedEntityHistory
+              entityType="dungeon"
+              entityId={dungeon.dungeonId}
+            />
           </Tabs.Panel>
         </Tabs>
       </Stack>

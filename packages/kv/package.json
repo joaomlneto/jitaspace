@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/kv",
   "description": "JitaSpace Key-Value Store",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./index.ts",
@@ -24,10 +24,10 @@
     "@jitaspace/tsconfig": "workspace:*",
     "@types/bull": "^4.10.4",
     "@types/node": "^24.12.4",
-    "concurrently": "^9.2.1",
+    "concurrently": "^10.0.7",
     "eslint": "^9.39.4",
     "prettier": "^3.8.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

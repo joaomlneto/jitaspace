@@ -101,6 +101,65 @@ describe("collectLabelRefs", () => {
     ).toEqual(["certificate 117", "certificate 96", "type 3300", "type 3327"]);
   });
 
+  it("reads a field by what it means in its collection", () => {
+    expect(
+      refs(
+        timeline(
+          // A dogma attribute's categoryID is its attribute category…
+          {
+            kind: "added",
+            collection: "dogmaAttributes",
+            values: { categoryID: 7, unitID: 1 },
+          },
+          // …a group's is an inventory category.
+          { kind: "added", collection: "groups", values: { categoryID: 6 } },
+        ),
+      ),
+    ).toEqual(["category 6", "dogmaAttributeCategory 7", "dogmaUnit 1"]);
+  });
+
+  it("collects the places, owners and lists a record points at", () => {
+    expect(
+      refs(
+        timeline({
+          kind: "added",
+          collection: "npcStations",
+          values: {
+            solarSystemID: 30_000_142,
+            ownerID: 1_000_035,
+            operationID: 26,
+            graphicID: 1932,
+            includedTypeIDs: [587],
+            constellationIDs: [20_000_020],
+          },
+        }),
+      ),
+    ).toEqual([
+      "constellation 20000020",
+      "graphic 1932",
+      "npcCorporation 1000035",
+      "solarSystem 30000142",
+      "stationOperation 26",
+      "type 587",
+    ]);
+  });
+
+  it("collects localization messages under their own kind", () => {
+    expect(
+      refs(
+        timeline({
+          kind: "added",
+          collection: "types",
+          values: {
+            typeNameID: 1_048_545,
+            descriptionID: 1_048_547,
+            quoteID: 9,
+          },
+        }),
+      ),
+    ).toEqual(["message 1048545", "message 1048547", "message 9"]);
+  });
+
   it("ignores what is not an integer id, and a missing timeline", () => {
     expect(
       refs(
@@ -137,7 +196,6 @@ const mockReadEntityNames = jest.fn(
 let mockTimeline: EntityTimeline | null = null;
 let mockTimelineError: Error | null = null;
 let mockTimelineHang = false;
-const mockCapture = jest.fn();
 
 // A Prisma stand-in: each model's findMany returns its table's rows whose id
 // column is in the `where … in` filter.
@@ -158,11 +216,23 @@ jest.mock("~/lib/db", () => ({
     },
   ),
 }));
+let mockMessages: Record<number, string> = {};
+const mockReadMessages = jest.fn((ids: number[], _atBuild: number) =>
+  Promise.resolve(
+    new Map(
+      ids.flatMap((id) =>
+        mockMessages[id] === undefined ? [] : [[id, mockMessages[id]] as const],
+      ),
+    ),
+  ),
+);
 jest.mock("~/lib/history-entity-names", () => ({
   readEntityNames: (
     changes: { entityType?: string; entityId: number }[],
     atBuild?: number,
   ) => mockReadEntityNames(changes, atBuild),
+  readMessages: (ids: number[], atBuild: number) =>
+    mockReadMessages(ids, atBuild),
 }));
 jest.mock("~/lib/history-cache", () => ({
   getCachedEntityTimeline: () => {
@@ -176,14 +246,9 @@ jest.mock("next/cache", () => ({
   cacheLife: () => undefined,
   cacheTag: () => undefined,
 }));
-const mockConnection = jest.fn(() => Promise.resolve());
-jest.mock("next/server", () => ({ connection: () => mockConnection() }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: (e: unknown, c: unknown) => mockCapture(e, c),
-}));
 
 // Lazy-require after jest.mock: next/jest (SWC) does not hoist jest.mock.
-const { getCachedEntityHistory, loadEntityHistory, readHistoryLabels } =
+const { getCachedEntityHistory, readHistoryLabels } =
   require("~/lib/history-entity-page") as typeof EntityPage;
 
 beforeEach(() => {
@@ -192,8 +257,8 @@ beforeEach(() => {
   mockTimelineError = null;
   mockTimelineHang = false;
   mockReadEntityNames.mockClear();
-  mockCapture.mockClear();
-  mockConnection.mockClear();
+  mockReadMessages.mockClear();
+  mockMessages = {};
 });
 
 describe("readHistoryLabels", () => {
@@ -269,7 +334,74 @@ describe("readHistoryLabels", () => {
   });
 });
 
+describe("readHistoryLabels messages", () => {
+  it("reads each message's text as of the build", async () => {
+    mockMessages = { 1_048_545: "Akoman", 1_048_547: "A Triglavian hull." };
+    const labels = await readHistoryLabels(
+      [
+        { kind: "message", id: 1_048_545 },
+        { kind: "message", id: 1_048_547 },
+        { kind: "message", id: 5 },
+      ],
+      3_579_973,
+    );
+    expect(labels.messages).toEqual({
+      1_048_545: "Akoman",
+      1_048_547: "A Triglavian hull.",
+    });
+    expect(mockReadMessages.mock.calls[0]).toEqual([
+      [1_048_545, 1_048_547, 5],
+      3_579_973,
+    ]);
+    // Messages are not entities: none is looked up by name.
+    expect(
+      mockReadEntityNames.mock.calls[0]?.[0].some(
+        (c) => c.entityType === "message",
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("getCachedEntityHistory", () => {
+  it("fills in only the name message the entity is named by now", async () => {
+    mockTimeline = timeline(
+      {
+        build: 90,
+        kind: "added",
+        collection: "types",
+        values: { typeNameID: 100 },
+      },
+      {
+        build: 95,
+        kind: "modified",
+        collection: "types",
+        fields: { typeNameID: { from: 100, to: 200 } },
+      },
+    );
+
+    const { labels } = await getCachedEntityHistory("type", 587);
+
+    // 200 is its name now; 100 named it something else, so it stays unknown.
+    expect(labels.messages).toEqual({ 200: "type 587" });
+  });
+
+  it("names its own name message after the entity when no string recorded it", async () => {
+    mockTimeline = timeline({
+      build: 90,
+      kind: "added",
+      collection: "types",
+      values: { typeNameID: 4242, descriptionID: 4343 },
+    });
+    mockMessages = { 4343: "Fast and cheap." };
+
+    const { labels } = await getCachedEntityHistory("type", 587);
+
+    expect(labels.messages).toEqual({
+      4242: "type 587",
+      4343: "Fast and cheap.",
+    });
+  });
+
   it("names the entity and every id in its timeline, as of its latest build", async () => {
     mockTimeline = timeline(
       {
@@ -305,35 +437,19 @@ describe("getCachedEntityHistory", () => {
       "history DB down",
     );
   });
-});
-
-describe("loadEntityHistory", () => {
-  it("passes the history through", async () => {
-    expect(await loadEntityHistory("faction", 500_001)).toMatchObject({
-      entityId: 500_001,
-    });
-    expect(mockConnection).not.toHaveBeenCalled();
-  });
-
-  it("gives up on a stalled read rather than hold the page open", async () => {
+  // The bound lives inside the cache scope: an ISR page's background render
+  // waits for every cache entry it starts, so a read that never answers would
+  // hold that render, and every request queued behind it, open.
+  it("gives up on a stalled read, so a background render is never held open", async () => {
     mockTimelineHang = true;
     jest.useFakeTimers();
     try {
-      const pending = loadEntityHistory("type", 587);
-      await jest.advanceTimersByTimeAsync(10_000);
-      expect(await pending).toBeNull();
-      expect(mockCapture).toHaveBeenCalledTimes(1);
-      expect(mockConnection).toHaveBeenCalledTimes(1);
+      const pending = getCachedEntityHistory("type", 587);
+      const settled = expect(pending).rejects.toThrow("took over 20000 ms");
+      await jest.advanceTimersByTimeAsync(20_000);
+      await settled;
     } finally {
       jest.useRealTimers();
     }
-  });
-
-  it("reports a failure and keeps the degraded page out of the cache", async () => {
-    mockTimelineError = new Error("history DB down");
-
-    expect(await loadEntityHistory("faction", 500_001)).toBeNull();
-    expect(mockCapture).toHaveBeenCalledTimes(1);
-    expect(mockConnection).toHaveBeenCalledTimes(1);
   });
 });

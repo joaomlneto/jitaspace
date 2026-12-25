@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/eve-components",
   "description": "EVE Online data-aware components for JitaSpace (smart wrappers over @jitaspace/ui + @jitaspace/hooks)",
-  "version": "1.0.0",
+  "version": "2.0.6",
   "private": true,
   "type": "module",
   "main": "./index.ts",
@@ -22,8 +22,6 @@
     "@jitaspace/utils": "workspace:*",
     "@mantine/core": "^9.3.0",
     "@mantine/hooks": "^9.3.0",
-    "date-fns": "^4.3.0",
-    "next": "16.2.11",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "swr": "^2.4.1"
@@ -35,7 +33,7 @@
     "@jitaspace/tsconfig": "workspace:*",
     "@swc/core": "^1.15.40",
     "@swc/jest": "^0.2.39",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/jest": "^30.0.0",
@@ -46,7 +44,7 @@
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
     "prettier": "^3.8.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

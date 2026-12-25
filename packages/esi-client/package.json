@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/esi-client",
   "description": "ESI Client for JitaSpace",
-  "version": "0.1.1",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -24,7 +24,7 @@
     "@tanstack/react-query": "^5.100.14",
     "axios": "^1.16.1",
     "react": "^19.2.6",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@jitaspace/eslint-config": "workspace:*",
@@ -45,7 +45,7 @@
     "eslint": "^9.39.4",
     "jest": "^30.4.2",
     "prettier": "^3.8.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

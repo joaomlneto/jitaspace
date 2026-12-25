@@ -24,7 +24,8 @@ import {
   EsiCharacterShipFittingCard,
   EsiCurrentShipFittingCard,
 } from "~/components/Fitting";
-import { ScopeGuard } from "~/components/ScopeGuard";
+import { ScopeGuard, scopeGuardFeature } from "~/components/ScopeGuard";
+import { characterApps } from "~/config/apps";
 
 export default function Page() {
   const [selectedShipType, setSelectedShipType] = useState<string | null>(null);
@@ -72,14 +73,19 @@ export default function Page() {
   );
 
   return (
-    <ScopeGuard requiredScopes={["esi-fittings.read_fittings.v1"]}>
+    <ScopeGuard
+      feature={scopeGuardFeature(characterApps.fittings)}
+      requiredScopes={["esi-fittings.read_fittings.v1"]}
+    >
       <Container size="xs">
         <Stack>
           <Group>
             <FittingIcon width={48} />
             <Title order={1}>Fittings</Title>
           </Group>
-          <Title order={4}>Current Ship Fitting</Title>
+          <Title order={2} size="h4">
+            Current Ship Fitting
+          </Title>
           {character && hasScopesForCurrentFit ? (
             <UnstyledButton
               onClick={() => {
@@ -109,7 +115,9 @@ export default function Page() {
               Insufficient permissions to get current fit of character.
             </Text>
           )}
-          <Title order={4}>Saved Fittings</Title>
+          <Title order={2} size="h4">
+            Saved Fittings
+          </Title>
           {errors.length > 0 && (
             // Without this a character whose token failed is simply missing
             // from a list that claims to show everyone's, with nothing to

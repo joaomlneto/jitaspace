@@ -17,27 +17,22 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import {
-  IconGitBranch,
-  IconHistory,
-  IconInfoCircle,
-  IconListNumbers,
-  IconRoute,
-  IconUsers,
-} from "@tabler/icons-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
-import { FactionAnchor } from "@jitaspace/eve-components";
 import {
-  EveIconAvatar,
-  FactionAvatar,
-  ISKAmount,
-  MissionAnchor,
-} from "@jitaspace/ui";
+  CategoryAgentMissionIcon,
+  CategoryEpicArcIcon,
+  CategoryFlagIcon,
+  SystemArrowRotateLeftIcon,
+  SystemExpandStructureIcon,
+  WindowAgentIcon,
+  WindowInfoIcon,
+} from "@jitaspace/eve-icons";
+import { EveIconAvatar, FactionAvatar, ISKAmount } from "@jitaspace/ui";
 
 import type { EpicArc, EpicArcStep, EpicArcSummary } from "~/lib/epicArcs";
-import type { EntityHistoryData } from "~/lib/history-entity-page";
 import type { MissionKind } from "~/lib/missions";
+import { FactionAnchor, MissionAnchor } from "~/components/Anchor";
 import { HeroStat, SectionHeading, StatCard } from "~/components/EntityPage";
 import {
   AgentLabel,
@@ -47,7 +42,7 @@ import {
 } from "~/components/Missions";
 import { epicArcAgents, epicArcSummary, isRepeatable } from "~/lib/epicArcs";
 import { formatMinutes } from "~/lib/missions";
-import { EmbeddedEntityHistory } from "../../history/EntityHistory";
+import { FetchedEntityHistory } from "../../history/EntityHistory";
 import {
   DEFAULT_EPIC_ARC_PAGE_TAB,
   EPIC_ARC_PAGE_TABS,
@@ -102,7 +97,9 @@ function EpicArcHero({
         </HeroImage>
         <Stack gap="sm" style={{ flex: 1, minWidth: 240 }}>
           <Group gap="sm" align="center">
-            <Title order={2}>{arc.name}</Title>
+            <Title order={1} size="h2">
+              {arc.name}
+            </Title>
             <Badge variant="light" color="grape" size="md">
               Epic Arc
             </Badge>
@@ -172,7 +169,7 @@ function EpicArcOverview({
   return (
     <Stack gap="lg">
       <Stack gap="sm">
-        <SectionHeading icon={<IconInfoCircle size={18} />}>
+        <SectionHeading icon={<WindowInfoIcon size={18} alt="" />}>
           Epic Arc
         </SectionHeading>
         <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm">
@@ -208,7 +205,9 @@ function EpicArcOverview({
       </Stack>
 
       <Stack gap="sm">
-        <SectionHeading icon={<IconRoute size={18} />}>
+        <SectionHeading
+          icon={<CategoryEpicArcIcon size={18} color="currentColor" alt="" />}
+        >
           Where It Starts
         </SectionHeading>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
@@ -220,7 +219,15 @@ function EpicArcOverview({
 
       {summary.branchPoints.length > 0 && (
         <Stack gap="sm">
-          <SectionHeading icon={<IconGitBranch size={18} />}>
+          <SectionHeading
+            icon={
+              <SystemExpandStructureIcon
+                size={18}
+                color="currentColor"
+                alt=""
+              />
+            }
+          >
             Where It Branches
           </SectionHeading>
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
@@ -248,7 +255,9 @@ function EpicArcOverview({
       )}
 
       <Stack gap="sm">
-        <SectionHeading icon={<IconListNumbers size={18} />}>
+        <SectionHeading
+          icon={<CategoryFlagIcon size={18} color="currentColor" alt="" />}
+        >
           Where It Ends
         </SectionHeading>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
@@ -296,10 +305,7 @@ function EpicArcAgentsTable({ arc }: Readonly<{ arc: EpicArc }>) {
   );
 }
 
-export default function EpicArcPage({
-  arc,
-  history,
-}: Readonly<{ arc: EpicArc; history: EntityHistoryData | null }>) {
+export default function EpicArcPage({ arc }: Readonly<{ arc: EpicArc }>) {
   const summary = useMemo(() => epicArcSummary(arc), [arc]);
   const [activeTab, setActiveTab] = useQueryState(
     "tab",
@@ -331,17 +337,38 @@ export default function EpicArcPage({
           <Tabs.List>
             <Tabs.Tab
               value="overview"
-              leftSection={<IconInfoCircle size={16} />}
+              leftSection={<WindowInfoIcon size={16} alt="" />}
             >
               Overview
             </Tabs.Tab>
-            <Tabs.Tab value="missions" leftSection={<IconRoute size={16} />}>
+            <Tabs.Tab
+              value="missions"
+              leftSection={
+                <CategoryAgentMissionIcon
+                  size={16}
+                  color="currentColor"
+                  alt=""
+                />
+              }
+            >
               Missions ({arc.steps.length})
             </Tabs.Tab>
-            <Tabs.Tab value="agents" leftSection={<IconUsers size={16} />}>
+            <Tabs.Tab
+              value="agents"
+              leftSection={<WindowAgentIcon size={16} alt="" />}
+            >
               Agents
             </Tabs.Tab>
-            <Tabs.Tab value="history" leftSection={<IconHistory size={16} />}>
+            <Tabs.Tab
+              value="history"
+              leftSection={
+                <SystemArrowRotateLeftIcon
+                  size={16}
+                  color="currentColor"
+                  alt=""
+                />
+              }
+            >
               History
             </Tabs.Tab>
           </Tabs.List>
@@ -359,7 +386,10 @@ export default function EpicArcPage({
           </Tabs.Panel>
 
           <Tabs.Panel value="history" pt="lg">
-            <EmbeddedEntityHistory history={history} />
+            <FetchedEntityHistory
+              entityType="epicArc"
+              entityId={arc.epicArcId}
+            />
           </Tabs.Panel>
         </Tabs>
       </Stack>

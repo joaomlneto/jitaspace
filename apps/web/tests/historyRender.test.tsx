@@ -7,13 +7,7 @@ import {
   jest,
 } from "@jest/globals";
 import { MantineProvider } from "@mantine/core";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 
 import type { BuildPage, EntityTimeline } from "~/lib/history";
@@ -27,10 +21,13 @@ interface MockQueryOptions {
   queryKey?: unknown[];
   queryFn?: () => unknown;
   staleTime?: number | ((query: { state: { data: unknown } }) => number);
+  retry?: (failureCount: number, error: unknown) => boolean;
 }
 const mockUseQuery = jest.fn<(opts: MockQueryOptions) => unknown>();
 jest.mock("@tanstack/react-query", () => ({
   useQuery: (opts: MockQueryOptions) => mockUseQuery(opts),
+  // Read by the app's retry policy (`~/lib/queryRetry`): these run as a browser.
+  environmentManager: { isServer: () => false },
 }));
 
 // The history index page embeds the recharts-backed activity BarChart; stub it
@@ -195,6 +192,7 @@ const ENTITY_HISTORY: EntityHistoryData = {
       11: { unitId: 2, highIsGood: true },
     },
     unitSymbols: { 1: "HP", 2: "MW" },
+    messages: {},
   },
 };
 
@@ -442,6 +440,76 @@ describe("EntityHistory", () => {
     expect(mockUseQuery).not.toHaveBeenCalled();
   });
 
+  it("shows messages as their text, links places, and leaves the entity's own id plain", async () => {
+    const { EntityHistory } = await import("~/app/history/EntityHistory");
+    const station: EntityHistoryData = {
+      entityType: "npcStation",
+      entityId: 60_003_760,
+      name: "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      timeline: {
+        entityType: "npcStation",
+        entityId: 60_003_760,
+        events: [
+          {
+            build: 100,
+            date: "2025-01-01",
+            collection: "npcStations",
+            v: 1,
+            kind: "added",
+            values: {
+              stationID: 60_003_760,
+              solarSystemID: 30_000_142,
+              ownerID: 1_000_035,
+              descriptionID: 7,
+              nameID: 8,
+              quoteID: 9,
+            },
+          },
+          {
+            build: 101,
+            date: "2025-02-01",
+            collection: "dogmaAttributes",
+            v: 1,
+            kind: "modified",
+            fields: { categoryID: { from: 1, to: 2 } },
+          },
+        ],
+      },
+      labels: {
+        ...ENTITY_HISTORY.labels,
+        names: {
+          solarSystem: { 30_000_142: "Jita" },
+          npcCorporation: { 1_000_035: "Caldari Navy" },
+          dogmaAttributeCategory: { 1: "Fitting", 2: "Shield" },
+          // The inventory category of the same id must not be used.
+          category: { 2: "Charge" },
+        },
+        messages: {
+          7: "A <b>busy</b><br>station <scr<i>ipt>.",
+          9: "Range < 50 km",
+        },
+      },
+    };
+    wrap(<EntityHistory history={station} />);
+
+    const href = (path: string) =>
+      document.querySelector(`a[href="${path}"]`)?.textContent;
+    expect(href("/system/30000142")).toBe("Jita");
+    expect(href("/corporation/1000035")).toBe("Caldari Navy");
+    // A message reads as its text (markup stripped, without re-joining a
+    // tag split around another), linked to its history.
+    expect(href("/string/7")).toBe("A busy station ipt>.");
+    // An unclosed "<" is text, not the start of a tag.
+    expect(href("/string/9")).toBe("Range < 50 km");
+    // One the strings history never recorded stays an id, unlinked.
+    expect(screen.getByText("#8").closest("a")).toBeNull();
+    // The station's own id links nowhere.
+    expect(document.querySelector('a[href="/station/60003760"]')).toBeNull();
+    // A dogma attribute's categoryID is its attribute category.
+    expect(screen.getByText("Shield")).toBeTruthy();
+    expect(screen.queryByText("Charge")).toBeNull();
+  });
+
   it("shows an id the labels do not name as #id", async () => {
     const { EntityHistory } = await import("~/app/history/EntityHistory");
     wrap(
@@ -457,26 +525,82 @@ describe("EntityHistory", () => {
     );
   });
 
-  it("streams a history the host page is still reading", async () => {
-    const { StreamedEntityHistory } =
+  // The item page is cached whole, so its History tab fetches the history
+  // from a CDN-cached route rather than reading it during the page's render.
+  it("fetches a history from the host page's route, with a loader until then", async () => {
+    const { FetchedEntityHistory } =
       await import("~/app/history/EntityHistory");
-    let resolve: (h: EntityHistoryData | null) => void = () => undefined;
-    const pending = new Promise<EntityHistoryData | null>((r) => {
-      resolve = r;
-    });
-    await act(async () => {
-      wrap(<StreamedEntityHistory history={pending} />);
-      await Promise.resolve();
-    });
-    // Suspended: the tab shows its loader until the server's read arrives.
+    mockUseQuery.mockReturnValue({ data: undefined, isError: false });
+    wrap(<FetchedEntityHistory entityType="type" entityId={587} />);
     expect(screen.queryByText("2025-01-01")).toBeNull();
+    expect(mockUseQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: ["entity-history", "/api/history/entity/type/587"],
+      }),
+    );
 
-    await act(async () => {
-      resolve(ENTITY_HISTORY);
-      await pending;
-    });
-    expect(await screen.findByText("2025-01-01")).toBeTruthy();
-    expect(mockUseQuery).not.toHaveBeenCalled();
+    cleanup();
+    mockUseQuery.mockReturnValue({ data: ENTITY_HISTORY, isError: false });
+    wrap(<FetchedEntityHistory entityType="type" entityId={587} />);
+    expect(screen.getByText("2025-01-01")).toBeTruthy();
+
+    cleanup();
+    mockUseQuery.mockReturnValue({ data: undefined, isError: true });
+    wrap(<FetchedEntityHistory entityType="type" entityId={587} />);
+    expect(screen.getByText(/could not be loaded/)).toBeTruthy();
+  });
+
+  // A history database that accepts connections and never answers makes each
+  // attempt wait out the route's 20 s timeout, so the default three retries
+  // held the loader for over a minute.
+  it("retries a failed history load once at most, and never a 404", async () => {
+    const { FetchedEntityHistory } =
+      await import("~/app/history/EntityHistory");
+    mockUseQuery.mockReturnValue({ data: undefined, isError: false });
+    wrap(<FetchedEntityHistory entityType="type" entityId={587} />);
+    const opts = mockUseQuery.mock.calls.at(-1)?.[0];
+    const retry = opts?.retry;
+    if (!retry) throw new Error("FetchedEntityHistory sets no retry policy");
+
+    globalThis.fetch = jest.fn(() =>
+      Promise.resolve({ ok: false, status: 500 }),
+    ) as unknown as typeof fetch;
+    const serverError = await Promise.resolve(opts.queryFn?.()).catch(
+      (e: unknown) => e,
+    );
+    expect(retry(0, serverError)).toBe(true);
+    expect(retry(1, serverError)).toBe(false);
+
+    globalThis.fetch = jest.fn(() =>
+      Promise.resolve({ ok: false, status: 404 }),
+    ) as unknown as typeof fetch;
+    const notFound = await Promise.resolve(opts.queryFn?.()).catch(
+      (e: unknown) => e,
+    );
+    expect(retry(0, notFound)).toBe(false);
+  });
+
+  it("reads the history from the route, and fails the query on an error answer", async () => {
+    const { FetchedEntityHistory } =
+      await import("~/app/history/EntityHistory");
+    mockUseQuery.mockReturnValue({ data: undefined, isError: false });
+    wrap(<FetchedEntityHistory entityType="type" entityId={587} />);
+    const queryFn = mockUseQuery.mock.calls.at(-1)?.[0].queryFn;
+
+    const fetchMock = jest.fn((_url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(ENTITY_HISTORY),
+      }),
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await expect(Promise.resolve(queryFn?.())).resolves.toEqual(ENTITY_HISTORY);
+    expect(fetchMock).toHaveBeenCalledWith("/api/history/entity/type/587");
+
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve({ ok: false, status: 500 } as never),
+    );
+    await expect(Promise.resolve(queryFn?.())).rejects.toThrow("HTTP 500");
   });
 
   it("says when a host page could not load the history", async () => {

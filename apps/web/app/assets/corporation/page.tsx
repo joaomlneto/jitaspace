@@ -19,14 +19,16 @@ import {
 import { usePagination } from "@mantine/hooks";
 
 import {
-  EveEntityAnchor,
   EveEntityName,
   EveEntitySelect,
-  TypeAnchor,
   TypeAvatar,
   TypeName,
 } from "@jitaspace/eve-components";
-import { AssetsIcon, AttentionIcon } from "@jitaspace/eve-icons";
+import {
+  AssetsIcon,
+  AttentionIcon,
+  CorporationAssetsIcon,
+} from "@jitaspace/eve-icons";
 import {
   useEsiNameLookup,
   useMarketPrices,
@@ -34,6 +36,7 @@ import {
 } from "@jitaspace/hooks";
 import { ISKAmount } from "@jitaspace/ui";
 
+import { EveEntityAnchor, TypeAnchor } from "~/components/Anchor";
 import { AssetStat } from "~/components/Assets/AssetStat";
 import { ScopeGuard } from "~/components/ScopeGuard";
 
@@ -150,7 +153,15 @@ export default function Page() {
   const offset = ENTRIES_PER_PAGE * (activePage - 1);
 
   return (
-    <ScopeGuard requiredScopes={["esi-assets.read_corporation_assets.v1"]}>
+    <ScopeGuard
+      feature={{
+        name: "Corporation Assets",
+        description:
+          "Browse your corporation's assets by location, with their estimated value.",
+        icon: <CorporationAssetsIcon width={64} alt="" />,
+      }}
+      requiredScopes={["esi-assets.read_corporation_assets.v1"]}
+    >
       <Container size="xl">
         <Stack>
           <Group justify="space-between" wrap="nowrap">

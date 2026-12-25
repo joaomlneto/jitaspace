@@ -28,17 +28,19 @@ import {
   THEME_PRELOAD_SCRIPT,
 } from "~/lib/themePreload";
 import { themes } from "~/themes";
+import { DEFAULT_THEME_SEASON_START } from "~/themes/season";
 
-// Records which theme was rendered last whenever the provider reveals the page.
-const revealedWith: string[] = [];
-let lastRenderedPrimary = "";
+// Records which theme was rendered last whenever the provider reveals the page,
+// by its wallpaper: Default's season and its EVE fallback share a primary.
+const revealedWith: (string | undefined)[] = [];
+let lastRenderedBackground: string | undefined;
 jest.mock("~/lib/themePreload", () => {
   const actual =
     jest.requireActual<typeof ThemePreloadModule>("~/lib/themePreload");
   return {
     ...actual,
     revealPrePaintTheme: () => {
-      revealedWith.push(lastRenderedPrimary);
+      revealedWith.push(lastRenderedBackground);
       actual.revealPrePaintTheme();
     },
   };
@@ -61,7 +63,15 @@ function runScript() {
   new Function(THEME_PRELOAD_SCRIPT)();
 }
 
+// The clock the pre-paint script and the provider read. Pinned inside the
+// Default theme's season unless a test moves it before the start.
+const IN_SEASON = DEFAULT_THEME_SEASON_START + 24 * 60 * 60 * 1000;
+const BEFORE_SEASON = DEFAULT_THEME_SEASON_START - 1;
+let now = IN_SEASON;
+jest.spyOn(Date, "now").mockImplementation(() => now);
+
 function reset() {
+  now = IN_SEASON;
   localStorage.clear();
   html.removeAttribute(THEME_PENDING_ATTRIBUTE);
   html.removeAttribute("style");
@@ -104,7 +114,7 @@ describe("THEME_PRELOAD_SCRIPT", () => {
     runScript();
     expect(html.getAttribute(THEME_PENDING_ATTRIBUTE)).toBe("caldari");
     expect(html.style.getPropertyValue("--app-pending-body")).toBe(
-      "light-dark(#f2f7fb, #111111)",
+      "light-dark(#f1f1f1, #101010)",
     );
     expect(html.style.getPropertyValue("--app-pending-background")).toBe(
       THEME_PRELOAD.caldari.background,
@@ -120,10 +130,21 @@ describe("THEME_PRELOAD_SCRIPT", () => {
     expect(html.getAttribute(THEME_PENDING_ATTRIBUTE)).toBe("whpd");
   });
 
+  it("marks Minimal pending with its body colour and no wallpaper", () => {
+    store(JSON.stringify({ state: { appTheme: "minimal" } }));
+    runScript();
+    expect(html.getAttribute(THEME_PENDING_ATTRIBUTE)).toBe("minimal");
+    expect(html.style.getPropertyValue("--app-pending-body")).toBe(
+      "light-dark(#fff, #242424)",
+    );
+    expect(html.style.getPropertyValue("--app-pending-background")).toBe("");
+  });
+
   it.each([
     ["nothing stored", null],
     ["the default theme", JSON.stringify({ state: { appTheme: "default" } })],
     ["an unknown theme", JSON.stringify({ state: { appTheme: "jove" } })],
+    ["a removed theme", JSON.stringify({ state: { appTheme: "eve_v2" } })],
     ["an inherited key", JSON.stringify({ state: { appTheme: "toString" } })],
     ["a non-string theme", JSON.stringify({ state: { appTheme: 3 } })],
     ["no state", JSON.stringify({ version: 0 })],
@@ -135,6 +156,35 @@ describe("THEME_PRELOAD_SCRIPT", () => {
     expect(html.getAttribute("style")).toBeNull();
   });
 
+  it.each([
+    ["nothing stored", null],
+    ["Default", JSON.stringify({ state: { appTheme: "default" } })],
+    ["an unknown theme", JSON.stringify({ state: { appTheme: "jove" } })],
+    ["malformed JSON", "{not json"],
+  ])("paints EVE for %s before the season starts", (_, value) => {
+    now = BEFORE_SEASON;
+    store(value);
+    runScript();
+    expect(html.getAttribute(THEME_PENDING_ATTRIBUTE)).toBe("eve");
+    expect(html.style.getPropertyValue("--app-pending-background")).toBe(
+      THEME_PRELOAD.eve.background,
+    );
+  });
+
+  it("leaves Default to the prerendered page from the season's start", () => {
+    now = DEFAULT_THEME_SEASON_START;
+    store(JSON.stringify({ state: { appTheme: "default" } }));
+    runScript();
+    expect(html.hasAttribute(THEME_PENDING_ATTRIBUTE)).toBe(false);
+  });
+
+  it("still paints a chosen theme before the season", () => {
+    now = BEFORE_SEASON;
+    store(JSON.stringify({ state: { appTheme: "caldari" } }));
+    runScript();
+    expect(html.getAttribute(THEME_PENDING_ATTRIBUTE)).toBe("caldari");
+  });
+
   it("cannot close its own <script> tag", () => {
     expect(THEME_PRELOAD_SCRIPT).not.toMatch(/<\/script/i);
   });
@@ -142,7 +192,7 @@ describe("THEME_PRELOAD_SCRIPT", () => {
 
 describe("AppMantineProvider", () => {
   function Probe() {
-    lastRenderedPrimary = useMantineTheme().primaryColor;
+    lastRenderedBackground = useMantineTheme().other.appBackground;
     return null;
   }
 
@@ -157,7 +207,7 @@ describe("AppMantineProvider", () => {
       </AppMantineProvider>,
     );
 
-    expect(revealedWith).toEqual([themes.eve.primaryColor]);
+    expect(revealedWith).toEqual([themes.eve.other?.appBackground]);
     expect(html.hasAttribute(THEME_PENDING_ATTRIBUTE)).toBe(false);
     expect(html.style.getPropertyValue("--app-pending-body")).toBe("");
     expect(html.style.getPropertyValue("--app-pending-background")).toBe("");
@@ -166,12 +216,29 @@ describe("AppMantineProvider", () => {
     );
   });
 
+  it("reveals Default as EVE, already themed, before the season starts", () => {
+    now = BEFORE_SEASON;
+    runScript();
+    expect(html.getAttribute(THEME_PENDING_ATTRIBUTE)).toBe("eve");
+
+    render(
+      <AppMantineProvider>
+        <Probe />
+      </AppMantineProvider>,
+    );
+
+    expect(revealedWith).toEqual([themes.eve.other?.appBackground]);
+    expect(html.hasAttribute(THEME_PENDING_ATTRIBUTE)).toBe(false);
+  });
+
   it("reveals once for the default theme too", () => {
     render(
       <AppMantineProvider>
         <Probe />
       </AppMantineProvider>,
     );
-    expect(revealedWith).toEqual([DEFAULT_THEME.primaryColor]);
+    expect(revealedWith).toEqual([
+      themes[DEFAULT_APP_THEME].other?.appBackground,
+    ]);
   });
 });

@@ -3,10 +3,10 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import {
   Anchor,
   Badge,
+  Breadcrumbs,
   Button,
   Container,
   Group,
@@ -18,62 +18,56 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconExternalLink,
-  IconMeteor,
-  IconMoon,
-  IconRobot,
-  IconRocket,
-  IconShieldHalf,
-  IconSkull,
-  IconSwords,
-} from "@tabler/icons-react";
+import { IconChevronRight, IconMeteor, IconMoon } from "@tabler/icons-react";
 
 import { useGetFwSystems, useGetIncursions } from "@jitaspace/esi-client";
 import {
   AllianceName,
   CorporationName,
   FactionName,
-  SolarSystemName,
   SolarSystemSovereigntyAvatar,
-  StationAnchor,
-  StationName,
 } from "@jitaspace/eve-components";
+import {
+  CategoryDestroyCapsuleerIcon,
+  CategoryFactionalWarfareIcon,
+  CategoryLoseShipIcon,
+  CategoryNpcActivityIcon,
+  CategorySovereigntyIcon,
+  ControlJumpToIcon,
+  SystemOpenWindowIcon,
+  WindowIncursionsIcon,
+} from "@jitaspace/eve-icons";
 import {
   useAllSolarSystemJumps,
   useAllSolarSystemKills,
   useSelectedCharacter,
-  useSolarSystem,
   useSolarSystemCostIndices,
   useSolarSystemSovereignty,
-  useStar,
-  useStargate,
 } from "@jitaspace/hooks";
 import {
   FactionAvatar,
   formatSecurityStatus,
   isLightSecurityStatus,
+  PlanetAvatar,
   Position3DText,
   securityStatusBand,
   securityStatusColor,
-} from "@jitaspace/ui";
-
-import type { SolarSystemSdeInfo } from "./types";
-import { SetAutopilotDestinationActionIcon } from "~/components/ActionIcon";
-import {
-  PlanetAvatar,
+  SolarSystemSecurityStatusBadge,
   SolarSystemStarAvatar,
   StarAvatar,
   StargateAvatar,
   StationAvatar,
-} from "~/components/Avatar";
-import { SolarSystemSecurityStatusBadge } from "~/components/Badge";
-import { SolarSystemBreadcrumbs } from "~/components/Breadcrumbs";
+} from "@jitaspace/ui";
+
+import type { SolarSystemSdeInfo, SystemPlanet, SystemStargate } from "./types";
+import { SetAutopilotDestinationActionIcon } from "~/components/ActionIcon";
+import {
+  ConstellationAnchor,
+  RegionAnchor,
+  StationAnchor,
+} from "~/components/Anchor";
 import { SectionHeader } from "~/components/Home";
 import { SolarSystem3D } from "~/components/SolarSystem3D";
-import { PlanetName, StarName } from "~/components/Text";
 import classes from "./page.module.css";
 
 interface SovereigntyEntry {
@@ -83,11 +77,7 @@ interface SovereigntyEntry {
 }
 
 /** Coarse security band shown next to the system name. */
-function getSecurityBand(
-  securityStatus: number | undefined,
-  isWormhole: boolean,
-): string | undefined {
-  if (securityStatus == null) return undefined;
+function getSecurityBand(securityStatus: number, isWormhole: boolean): string {
   if (isWormhole) return "W-Space";
   return securityStatusBand(securityStatus);
 }
@@ -174,12 +164,9 @@ function FlagChip({
   );
 }
 
-/** The star, then every planet with its moon / belt tally. */
-function PlanetRow({
-  planetId,
-  moons,
-  belts,
-}: Readonly<{ planetId: number; moons: number; belts: number }>) {
+/** A planet with its moon / belt tally. */
+function PlanetRow({ planet }: Readonly<{ planet: SystemPlanet }>) {
+  const { planetId, moonCount: moons, beltCount: belts } = planet;
   return (
     <Anchor
       component={Link}
@@ -188,13 +175,10 @@ function PlanetRow({
       c="inherit"
       className={classes.row}
     >
-      <PlanetAvatar planetId={planetId} size="md" radius={999} />
-      <PlanetName
-        span
-        planetId={planetId}
-        fw={500}
-        style={{ flex: 1, minWidth: 0 }}
-      />
+      <PlanetAvatar typeId={planet.typeId} size="md" radius={999} />
+      <Text span fw={500} style={{ flex: 1, minWidth: 0 }}>
+        {planet.name}
+      </Text>
       <Group gap={6} wrap="nowrap">
         {moons > 0 && (
           <Badge
@@ -222,31 +206,26 @@ function PlanetRow({
 }
 
 /** A stargate rendered as a jump to its destination system. */
-function StargateConnection({ stargateId }: Readonly<{ stargateId: number }>) {
-  const { data: stargate } = useStargate(stargateId);
-  const destination = stargate?.data.destination as
-    | { system_id: number }
-    | undefined;
-  const destinationSystemId = destination?.system_id;
-
+function StargateConnection({
+  stargate: { typeId, destination },
+}: Readonly<{ stargate: SystemStargate }>) {
+  if (!destination) return null;
   return (
     <Anchor
       component={Link}
-      href={destinationSystemId ? `/system/${destinationSystemId}` : "#"}
+      href={`/system/${destination.id}`}
       underline="never"
       c="inherit"
       className={classes.row}
     >
-      <StargateAvatar stargateId={stargateId} size="sm" radius={999} />
+      <StargateAvatar typeId={typeId} size="sm" radius={999} />
       <SolarSystemSecurityStatusBadge
-        solarSystemId={destinationSystemId}
+        securityStatus={destination.securityStatus}
         size="sm"
       />
-      <SolarSystemName
-        span
-        solarSystemId={destinationSystemId}
-        style={{ flex: 1, minWidth: 0 }}
-      />
+      <Text span style={{ flex: 1, minWidth: 0 }}>
+        {destination.name}
+      </Text>
       <IconChevronRight size={16} color="var(--mantine-color-dimmed)" />
     </Anchor>
   );
@@ -303,9 +282,10 @@ function SystemControlPanels({
         {hasSovereignty && sov && (
           <Paper p="md" radius="md">
             <Group gap="sm" wrap="nowrap">
-              <IconShieldHalf
+              <CategorySovereigntyIcon
                 size={22}
                 color="var(--mantine-color-eve_primary-4)"
+                alt=""
               />
               <SolarSystemSovereigntyAvatar
                 solarSystemId={systemId}
@@ -328,7 +308,11 @@ function SystemControlPanels({
           <Paper p="md" radius="md">
             <Group justify="space-between" mb="xs">
               <Group gap="xs">
-                <IconSwords size={18} color="var(--mantine-color-orange-5)" />
+                <CategoryFactionalWarfareIcon
+                  size={18}
+                  color="var(--mantine-color-orange-5)"
+                  alt=""
+                />
                 <Text fw={600}>Faction Warfare</Text>
               </Group>
               <Badge
@@ -365,10 +349,7 @@ function SystemControlPanels({
           <Paper p="md" radius="md">
             <Group justify="space-between" mb="xs">
               <Group gap="xs">
-                <IconAlertTriangle
-                  size={18}
-                  color="var(--mantine-color-red-5)"
-                />
+                <WindowIncursionsIcon size={18} alt="" />
                 <Text fw={600}>Incursion</Text>
               </Group>
               <Badge variant="light" color="red" tt="capitalize">
@@ -400,17 +381,7 @@ function SystemControlPanels({
 }
 
 /** The "System Information" panel: physical data, faction owner and traits. */
-function SystemInfoSection({
-  securityStatus,
-  securityClass,
-  star,
-  sde,
-}: Readonly<{
-  securityStatus?: number;
-  securityClass?: string;
-  star?: { data: { spectral_class?: string; temperature?: number } };
-  sde?: SolarSystemSdeInfo | null;
-}>) {
+function SystemInfoSection({ sde }: Readonly<{ sde: SolarSystemSdeInfo }>) {
   return (
     <section>
       <SectionHeader title="System Information" />
@@ -418,20 +389,17 @@ function SystemInfoSection({
         <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="lg">
           <InfoItem
             label="Security Status"
-            value={securityStatus?.toFixed(2) ?? "—"}
+            value={sde.securityStatus.toFixed(2)}
           />
-          <InfoItem label="Security Class" value={securityClass ?? "—"} />
-          <InfoItem
-            label="Star Type"
-            value={star?.data.spectral_class ?? "—"}
-          />
+          <InfoItem label="Security Class" value={sde.securityClass ?? "—"} />
+          <InfoItem label="Star Type" value={sde.star?.spectralClass ?? "—"} />
           <InfoItem
             label="Temperature"
-            value={withUnit(star?.data.temperature, "K")}
+            value={withUnit(sde.star?.temperature, "K")}
           />
-          <InfoItem label="Luminosity" value={formatNumber(sde?.luminosity)} />
-          <InfoItem label="Radius" value={withUnit(sde?.radius, "m")} />
-          {sde?.wormholeClassId != null && (
+          <InfoItem label="Luminosity" value={formatNumber(sde.luminosity)} />
+          <InfoItem label="Radius" value={withUnit(sde.radius, "m")} />
+          {sde.wormholeClassId !== null && (
             <InfoItem
               label="Wormhole Class"
               value={String(sde.wormholeClassId)}
@@ -443,7 +411,7 @@ function SystemInfoSection({
               <Position3DText
                 size="xs"
                 position={
-                  sde?.position
+                  sde.position
                     ? [sde.position.x, sde.position.y, sde.position.z]
                     : undefined
                 }
@@ -452,30 +420,28 @@ function SystemInfoSection({
           />
         </SimpleGrid>
 
-        {sde?.factionId != null && (
+        {sde.faction && (
           <Group gap="sm" mt="lg">
-            <FactionAvatar factionId={sde.factionId} size={28} radius={999} />
+            <FactionAvatar factionId={sde.faction.id} size={28} radius={999} />
             <div>
               <Text size="xs" c="dimmed" className={classes.statLabel}>
                 Faction
               </Text>
               <Text size="sm" fw={500}>
-                <FactionName span factionId={sde.factionId} />
+                {sde.faction.name}
               </Text>
             </div>
           </Group>
         )}
 
-        {sde && (
-          <Group gap="xs" mt="lg">
-            <FlagChip label="Trade Hub" active={sde.isHub} />
-            <FlagChip label="Border" active={sde.isBorder} />
-            <FlagChip label="Fringe" active={sde.isFringe} />
-            <FlagChip label="Corridor" active={sde.isCorridor} />
-            <FlagChip label="International" active={sde.isInternational} />
-            <FlagChip label="Regional" active={sde.isRegional} />
-          </Group>
-        )}
+        <Group gap="xs" mt="lg">
+          <FlagChip label="Trade Hub" active={sde.isHub} />
+          <FlagChip label="Border" active={sde.isBorder} />
+          <FlagChip label="Fringe" active={sde.isFringe} />
+          <FlagChip label="Corridor" active={sde.isCorridor} />
+          <FlagChip label="International" active={sde.isInternational} />
+          <FlagChip label="Regional" active={sde.isRegional} />
+        </Group>
       </Paper>
     </section>
   );
@@ -498,19 +464,15 @@ const EXTERNAL_TOOLS = [
 ];
 
 export default function Page({
+  systemId,
   systemName,
   sde,
-}: Readonly<{ systemName: string; sde: SolarSystemSdeInfo | null }>) {
-  const params = useParams();
-  const rawSystemId = params.systemId;
-  const systemId = Number(
-    typeof rawSystemId === "string" ? rawSystemId : rawSystemId?.[0],
-  );
-
+}: Readonly<{
+  systemId: number;
+  systemName: string;
+  sde: SolarSystemSdeInfo;
+}>) {
   const character = useSelectedCharacter();
-  const { data: solarSystem } = useSolarSystem(systemId);
-  const starId = solarSystem?.data.star_id;
-  const { data: star } = useStar(starId ?? 0);
   const sov = useSolarSystemSovereignty(systemId) as
     | SovereigntyEntry
     | undefined;
@@ -521,30 +483,14 @@ export default function Page({
   const { data: fwSystems } = useGetFwSystems();
   const [show3D, setShow3D] = useState(false);
 
-  if (!Number.isFinite(systemId)) {
-    return null;
-  }
-
-  const data = solarSystem?.data;
-
-  const securityStatus = data?.security_status;
-  const secColor =
-    securityStatus == null
-      ? "var(--mantine-color-dark-4)"
-      : securityStatusColor(securityStatus);
-  const isWormhole = (securityStatus ?? 0) < -0.9;
+  const { securityStatus, star, planets, stargates, stations } = sde;
+  const secColor = securityStatusColor(securityStatus);
+  const isWormhole = securityStatus < -0.9;
   const band = getSecurityBand(securityStatus, isWormhole);
   const secColorStyle = { "--sec-color": secColor } as CSSProperties;
 
-  const planets = data?.planets ?? [];
-  const planetCount = planets.length;
-  const moonCount = planets.reduce((sum, p) => sum + (p.moons?.length ?? 0), 0);
-  const beltCount = planets.reduce(
-    (sum, p) => sum + (p.asteroid_belts?.length ?? 0),
-    0,
-  );
-  const stargates = data?.stargates ?? [];
-  const stations = data?.stations ?? [];
+  const moonCount = planets.reduce((sum, p) => sum + p.moonCount, 0);
+  const beltCount = planets.reduce((sum, p) => sum + p.beltCount, 0);
 
   const jumps = allJumps?.data.find(
     (j) => j.system_id === systemId,
@@ -578,17 +524,25 @@ export default function Page({
           >
             <div className={classes.starWrap} style={secColorStyle}>
               <SolarSystemStarAvatar
-                solarSystemId={systemId}
+                typeId={star?.typeId}
                 size={112}
                 radius={999}
               />
             </div>
             <Stack gap="sm" style={{ flex: "1 1 320px", minWidth: 0 }}>
-              <SolarSystemBreadcrumbs
-                solarSystemId={systemId}
-                hideSolarSystem
-                textProps={{ size: "sm" }}
-              />
+              <Breadcrumbs>
+                {sde.region && (
+                  <RegionAnchor regionId={sde.region.id} size="sm">
+                    {sde.region.name}
+                  </RegionAnchor>
+                )}
+                <ConstellationAnchor
+                  constellationId={sde.constellation.id}
+                  size="sm"
+                >
+                  {sde.constellation.name}
+                </ConstellationAnchor>
+              </Breadcrumbs>
               <Group gap="sm" align="center">
                 <Title order={1} className={classes.title}>
                   {systemName}
@@ -602,24 +556,20 @@ export default function Page({
               </Group>
 
               <Group gap="sm" align="center">
-                {securityStatus != null && (
-                  <span
-                    className={classes.secPill}
-                    style={{
-                      backgroundColor: secColor,
-                      color: isLightSecurityStatus(securityStatus)
-                        ? "var(--mantine-color-black)"
-                        : "var(--mantine-color-white)",
-                    }}
-                  >
-                    {formatSecurityStatus(securityStatus)}
-                  </span>
-                )}
-                {band && (
-                  <Text fw={600} className={classes.band}>
-                    {band}
-                  </Text>
-                )}
+                <span
+                  className={classes.secPill}
+                  style={{
+                    backgroundColor: secColor,
+                    color: isLightSecurityStatus(securityStatus)
+                      ? "var(--mantine-color-black)"
+                      : "var(--mantine-color-white)",
+                  }}
+                >
+                  {formatSecurityStatus(securityStatus)}
+                </span>
+                <Text fw={600} className={classes.band}>
+                  {band}
+                </Text>
                 {hasSovereignty && sov && (
                   <div className={classes.holderChip}>
                     <SolarSystemSovereigntyAvatar
@@ -634,14 +584,10 @@ export default function Page({
                 )}
               </Group>
 
-              {data ? (
-                <Text size="sm" c="dimmed">
-                  {planetCount} planets · {moonCount} moons · {beltCount} belts
-                  · {stations.length} stations · {stargates.length} gates
-                </Text>
-              ) : (
-                <Skeleton height={14} width={280} />
-              )}
+              <Text size="sm" c="dimmed">
+                {planets.length} planets · {moonCount} moons · {beltCount} belts
+                · {stations.length} stations · {stargates.length} gates
+              </Text>
 
               <Group gap="xs" mt={4}>
                 {EXTERNAL_TOOLS.map((tool) => (
@@ -651,7 +597,13 @@ export default function Page({
                     href={tool.href(systemId)}
                     target="_blank"
                     size="xs"
-                    leftSection={<IconExternalLink size={13} />}
+                    leftSection={
+                      <SystemOpenWindowIcon
+                        size={13}
+                        color="currentColor"
+                        alt=""
+                      />
+                    }
                   >
                     {tool.label}
                   </Button>
@@ -667,10 +619,10 @@ export default function Page({
           <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
             <StatTile
               icon={
-                <IconRocket
+                <ControlJumpToIcon
                   size={18}
-                  stroke={1.6}
                   color="var(--mantine-color-teal-4)"
+                  alt=""
                 />
               }
               label="Ship Jumps"
@@ -680,10 +632,10 @@ export default function Page({
             />
             <StatTile
               icon={
-                <IconSwords
+                <CategoryLoseShipIcon
                   size={18}
-                  stroke={1.6}
                   color="var(--mantine-color-red-5)"
+                  alt=""
                 />
               }
               label="Ship Kills"
@@ -693,10 +645,10 @@ export default function Page({
             />
             <StatTile
               icon={
-                <IconSkull
+                <CategoryDestroyCapsuleerIcon
                   size={18}
-                  stroke={1.6}
                   color="var(--mantine-color-grape-4)"
+                  alt=""
                 />
               }
               label="Pod Kills"
@@ -706,10 +658,10 @@ export default function Page({
             />
             <StatTile
               icon={
-                <IconRobot
+                <CategoryNpcActivityIcon
                   size={18}
-                  stroke={1.6}
                   color="var(--mantine-color-orange-5)"
+                  alt=""
                 />
               }
               label="NPC Kills"
@@ -731,31 +683,28 @@ export default function Page({
         {/* ---- Celestials + connections ---- */}
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
           <div>
-            <SectionHeader title="Celestials" count={planetCount} />
+            <SectionHeader title="Celestials" count={planets.length} />
             <Stack gap={2}>
-              {starId && (
+              {star && (
                 <div className={classes.row}>
-                  <StarAvatar starId={starId} size="md" radius={999} />
+                  <StarAvatar typeId={star.typeId} size="md" radius={999} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <StarName span starId={starId} fw={500} />
+                    <Text span fw={500}>
+                      {star.name}
+                    </Text>
                     <Text size="xs" c="dimmed">
-                      {star?.data.spectral_class ?? "Star"}
-                      {star?.data.temperature != null &&
-                        ` · ${star.data.temperature.toLocaleString()} K`}
+                      {star.spectralClass} · {withUnit(star.temperature, "K")}
                     </Text>
                   </div>
                 </div>
               )}
               {planets.map((planet) => (
-                <PlanetRow
-                  key={planet.planet_id}
-                  planetId={planet.planet_id}
-                  moons={planet.moons?.length ?? 0}
-                  belts={planet.asteroid_belts?.length ?? 0}
-                />
+                <PlanetRow key={planet.planetId} planet={planet} />
               ))}
-              {!starId && planetCount === 0 && (
-                <Skeleton height={48} radius="sm" />
+              {!star && planets.length === 0 && (
+                <Text size="sm" c="dimmed">
+                  No star or planets in this system.
+                </Text>
               )}
             </Stack>
           </div>
@@ -763,19 +712,24 @@ export default function Page({
           <div>
             <SectionHeader title="Stargates" count={stargates.length} />
             <Stack gap={2} mb="lg">
-              {stargates.map((stargateId) => (
-                <StargateConnection key={stargateId} stargateId={stargateId} />
+              {stargates.map((stargate) => (
+                <StargateConnection
+                  key={stargate.stargateId}
+                  stargate={stargate}
+                />
               ))}
               {stargates.length === 0 && (
                 <Text size="sm" c="dimmed">
-                  No stargates — this system is only reachable by wormhole.
+                  {isWormhole
+                    ? "No stargates — this system is only reachable by wormhole."
+                    : "No stargates in this system."}
                 </Text>
               )}
             </Stack>
 
             <SectionHeader title="Stations" count={stations.length} />
             <Stack gap={2}>
-              {stations.map((stationId) => (
+              {stations.map(({ stationId, name, typeId }) => (
                 <StationAnchor
                   key={stationId}
                   stationId={stationId}
@@ -783,12 +737,10 @@ export default function Page({
                   c="inherit"
                   className={classes.row}
                 >
-                  <StationAvatar stationId={stationId} size="sm" radius={999} />
-                  <StationName
-                    span
-                    stationId={stationId}
-                    style={{ flex: 1, minWidth: 0 }}
-                  />
+                  <StationAvatar typeId={typeId} size="sm" radius={999} />
+                  <Text span style={{ flex: 1, minWidth: 0 }}>
+                    {name}
+                  </Text>
                 </StationAnchor>
               ))}
               {stations.length === 0 && (
@@ -820,12 +772,7 @@ export default function Page({
         )}
 
         {/* ---- System information ---- */}
-        <SystemInfoSection
-          securityStatus={securityStatus}
-          securityClass={data?.security_class}
-          star={star}
-          sde={sde}
-        />
+        <SystemInfoSection sde={sde} />
 
         {/* ---- 3D system map (loaded on demand — pulls in three.js) ---- */}
         <section>

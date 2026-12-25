@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import type { SolarSystemSdeInfo } from "./types";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { prisma } from "~/lib/db";
-import { systemFactionId, systemFactionSelect } from "~/lib/factionTerritory";
+import { systemFactionId } from "~/lib/factionTerritory";
 import { pageMetadata, withArticle } from "~/lib/metadata";
 import { parsePositiveEntityId } from "~/lib/routeParams";
 import { cacheSdeRead } from "~/lib/sdeCache";
@@ -19,44 +19,40 @@ export async function generateMetadata({
   const { systemId } = await params;
   const id = parsePositiveEntityId(systemId);
   if (id === null) return {};
-  try {
-    const system = await prisma.solarSystem.findUnique({
-      select: {
-        name: true,
-        securityStatus: true,
-        constellation: {
-          select: { name: true, region: { select: { name: true } } },
-        },
-      },
-      where: { solarSystemId: id },
-    });
-    if (!system) return {};
+  // Uncaught, like the page body: this page is cached whole, so a failed query
+  // must throw rather than store generic metadata.
+  const system = await readSolarSystemPageData(id);
+  if (!system) return {};
+  const { securityStatus, constellation, region } = system.sde;
 
-    // EVE rounds security to one decimal everywhere it's displayed, and the
-    // rounded value is what determines high/low/null-sec rules.
-    const securityValue = Number(system.securityStatus);
-    const security = Number.isFinite(securityValue)
-      ? securityValue.toFixed(1)
-      : undefined;
-    const region = system.constellation.region?.name;
+  // EVE rounds security to one decimal everywhere it's displayed, and the
+  // rounded value is what determines high/low/null-sec rules.
+  const security = securityStatus.toFixed(1);
+  const inRegion = region ? ` in ${withArticle(region.name)} region` : "";
 
-    const securityPhrase = security ? `${security} security ` : "";
-    const inRegion = region ? ` in ${withArticle(region)} region` : "";
+  return pageMetadata({
+    title: system.name,
+    description: `${system.name} is a ${security} security solar system${inRegion} of EVE Online. Browse its stations, planets, and market activity.`,
+    path: `/system/${id}`,
+    badge: "Solar System",
+    facts: [
+      { label: "Security", value: security },
+      ...(region ? [{ label: "Region", value: region.name }] : []),
+      { label: "Constellation", value: constellation.name },
+    ],
+  });
+}
 
-    return pageMetadata({
-      title: system.name,
-      description: `${system.name} is a ${securityPhrase}solar system${inRegion} of EVE Online. Browse its stations, planets, and market activity.`,
-      path: `/system/${id}`,
-      badge: "Solar System",
-      facts: [
-        ...(security ? [{ label: "Security", value: security }] : []),
-        ...(region ? [{ label: "Region", value: region }] : []),
-        { label: "Constellation", value: system.constellation.name },
-      ],
-    });
-  } catch {
-    return {};
-  }
+// ISR per system. The server renders the system's SDE half; everything live
+// (sovereignty, jumps, kills, incursions, faction warfare) is ESI data the
+// browser fetches, so a cached page is never a stale system. Without
+// `generateStaticParams` an unlisted id re-renders on every request (see
+// apps/web/CLAUDE.md → "ISR for a dynamic `[param]` route"). The real ids live
+// in the database, which `next build` cannot reach in CI, and Cache Components
+// rejects an empty list — so this lists one id `parsePositiveEntityId`
+// refuses, which prerenders as a 404 without a query.
+export function generateStaticParams() {
+  return [{ systemId: "0" }];
 }
 
 interface SolarSystemPageData {
@@ -90,7 +86,67 @@ async function readSolarSystemPageData(
       positionX: true,
       positionY: true,
       positionZ: true,
-      ...systemFactionSelect,
+      securityStatus: true,
+      securityClass: true,
+      // Its own faction, else its constellation's, else its region's: see
+      // `systemFactionId`.
+      factionId: true,
+      constellation: {
+        select: {
+          constellationId: true,
+          name: true,
+          factionId: true,
+          region: { select: { regionId: true, name: true, factionId: true } },
+        },
+      },
+      star: {
+        select: {
+          starId: true,
+          name: true,
+          typeId: true,
+          spectralClass: true,
+          temperature: true,
+        },
+      },
+      Planet: {
+        select: {
+          planetId: true,
+          name: true,
+          typeId: true,
+          _count: {
+            select: {
+              moons: { where: { isDeleted: false } },
+              asteroidBelts: { where: { isDeleted: false } },
+            },
+          },
+        },
+        where: { isDeleted: false },
+        orderBy: [{ celestialIndex: "asc" }, { planetId: "asc" }],
+      },
+      stargates: {
+        select: {
+          stargateId: true,
+          typeId: true,
+          DestinationStargate: {
+            select: {
+              solarSystem: {
+                select: {
+                  solarSystemId: true,
+                  name: true,
+                  securityStatus: true,
+                },
+              },
+            },
+          },
+        },
+        where: { isDeleted: false },
+        orderBy: { stargateId: "asc" },
+      },
+      stations: {
+        select: { stationId: true, name: true, typeId: true },
+        where: { isDeleted: false },
+        orderBy: { stationId: "asc" },
+      },
       isHub: true,
       isBorder: true,
       isFringe: true,
@@ -102,10 +158,55 @@ async function readSolarSystemPageData(
   });
   if (!system) return null;
 
-  const { positionX, positionY, positionZ } = system;
+  // Mostly inherited: few systems carry a faction of their own.
+  const factionId = systemFactionId(system);
+  const faction =
+    factionId === null
+      ? null
+      : await prisma.faction.findUnique({
+          select: { name: true },
+          where: { factionId },
+        });
+
+  const { constellation, star, positionX, positionY, positionZ } = system;
+  const { region } = constellation;
   return {
     name: system.name,
     sde: {
+      securityStatus: Number(system.securityStatus),
+      securityClass: system.securityClass,
+      constellation: {
+        id: constellation.constellationId,
+        name: constellation.name,
+      },
+      region: region && { id: region.regionId, name: region.name },
+      faction:
+        factionId === null || !faction
+          ? null
+          : { id: factionId, name: faction.name },
+      star: star && { ...star, temperature: Number(star.temperature) },
+      planets: system.Planet.map((planet) => ({
+        planetId: planet.planetId,
+        name: planet.name,
+        typeId: planet.typeId,
+        moonCount: planet._count.moons,
+        beltCount: planet._count.asteroidBelts,
+      })),
+      stargates: system.stargates.map((stargate) => {
+        const destination = stargate.DestinationStargate?.solarSystem;
+        return {
+          stargateId: stargate.stargateId,
+          typeId: stargate.typeId,
+          destination: destination
+            ? {
+                id: destination.solarSystemId,
+                name: destination.name,
+                securityStatus: Number(destination.securityStatus),
+              }
+            : null,
+        };
+      }),
+      stations: system.stations,
       luminosity: system.luminosity,
       radius: system.radius,
       wormholeClassId: system.wormholeClassId,
@@ -113,8 +214,6 @@ async function readSolarSystemPageData(
         positionX != null && positionY != null && positionZ != null
           ? { x: positionX, y: positionY, z: positionZ }
           : null,
-      // Mostly inherited: few systems carry a faction of their own.
-      factionId: systemFactionId(system),
       isHub: system.isHub ?? false,
       isBorder: system.isBorder ?? false,
       isFringe: system.isFringe ?? false,
@@ -138,7 +237,7 @@ async function PageContent({
   const system = await readSolarSystemPageData(id);
   if (!system) notFound();
 
-  return <PageClient systemName={system.name} sde={system.sde} />;
+  return <PageClient systemId={id} systemName={system.name} sde={system.sde} />;
 }
 
 export default function Page({

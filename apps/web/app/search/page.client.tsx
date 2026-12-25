@@ -10,9 +10,11 @@ import {
   Title,
   UnstyledButton,
 } from "@mantine/core";
-import { IconSearch } from "@tabler/icons-react";
 import { debounce, parseAsString, useQueryState } from "nuqs";
 
+import { SystemSearchIcon } from "@jitaspace/eve-icons";
+
+import { PageSkeleton } from "~/components/PageSkeleton";
 import { SearchScopeNotice } from "~/components/Spotlight/SearchScopeNotice";
 import { useSearchActions } from "~/components/Spotlight/useSearchActions";
 
@@ -47,12 +49,16 @@ function SearchView() {
   return (
     <Container size="sm">
       <Stack gap="md">
-        <Title order={2}>Search</Title>
+        <Title order={1} size="h2">
+          Search
+        </Title>
         <TextInput
           ref={inputRef}
           size="md"
           aria-label="Search"
-          leftSection={<IconSearch size={18} />}
+          leftSection={
+            <SystemSearchIcon size={18} color="currentColor" alt="" />
+          }
           placeholder="Search characters, corporations, items, tools…"
           value={query}
           onChange={(event) => void setQuery(event.currentTarget.value)}
@@ -112,9 +118,11 @@ function SearchActionList({
 }
 
 export default function PageClient() {
-  // useSearchParams requires a Suspense boundary in the App Router.
+  // useSearchParams requires a Suspense boundary in the App Router. The
+  // fallback is what the server HTML shows, so it holds the page's height:
+  // with nothing there, the footer would show until the search view mounts.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<PageSkeleton size="sm" />}>
       <SearchView />
     </Suspense>
   );

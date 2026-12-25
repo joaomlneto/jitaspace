@@ -1,42 +1,45 @@
-import { cacheLife } from "next/cache";
-import * as Sentry from "@sentry/nextjs";
+import { cacheLife, cacheTag } from "next/cache";
 
 import { buildsDb } from "@jitaspace/db-builds";
 
-/**
- * Every dungeon name the build-history database stores (`Entity.name`), as
- * `[dungeonId, name]`. dungeons.yaml names only the dungeons it describes; the
- * mission pockets it only refers to by id are named in the game client, and
- * jovespace reads those names into the history database with each new
- * Tranquility build. ~5,500 short rows, read in one query.
- *
- * Not SDE data, so it keeps its own `cacheLife` rather than `cacheSdeRead()`.
- * Throws on failure; {@link loadStoredDungeonNames} is the caller that
- * degrades.
- */
-async function readStoredDungeonNames(): Promise<[number, string][]> {
-  "use cache";
-  cacheLife("days");
-  const rows = await buildsDb.entity.findMany({
-    where: { kind: "dungeon", name: { not: null } },
-    select: { eveId: true, name: true },
-  });
-  return rows.flatMap((r) => (r.name ? [[r.eveId, r.name]] : []));
-}
+import { prisma } from "~/lib/db";
+import { SDE_CACHE_TAG } from "~/lib/sdeCache";
 
 /**
- * {@link readStoredDungeonNames} as a map, or an empty one when the history
- * database fails: the names only fill in what the SDE leaves blank, so a page
- * renders fine without them. A failure is reported, and `connection()` keeps
- * that degraded render out of the page's cache, so the next request retries.
+ * The names the build-history database stores (`Entity.name`) for the dungeons
+ * dungeons.yaml does not describe, by dungeon id. The mission pockets it only
+ * refers to by id are named in the game client, and jovespace reads those names
+ * into the history database with each new Tranquility build. ~1,600 short
+ * names.
+ *
+ * Not SDE data, so it keeps its own `cacheLife` rather than `cacheSdeRead()`;
+ * the `sde` tag refreshes which dungeons the SDE leaves unnamed. Throws on
+ * failure.
+ *
+ * Served to the dungeon pages by `/api/history/dungeon-names`, never read while
+ * they render: a page cached whole must not depend on the history database (see
+ * apps/web/CLAUDE.md).
  */
-export async function loadStoredDungeonNames(): Promise<Map<number, string>> {
-  try {
-    return new Map(await readStoredDungeonNames());
-  } catch (error) {
-    Sentry.captureException(error, { tags: { area: "dungeon-names" } });
-    const { connection } = await import("next/server");
-    await connection();
-    return new Map();
-  }
+export async function readStoredDungeonNames(): Promise<
+  Record<number, string>
+> {
+  "use cache";
+  cacheLife("days");
+  cacheTag(SDE_CACHE_TAG);
+  const [stored, described] = await Promise.all([
+    buildsDb.entity.findMany({
+      where: { kind: "dungeon", name: { not: null } },
+      select: { eveId: true, name: true },
+    }),
+    prisma.dungeon.findMany({
+      where: { isDeleted: false },
+      select: { dungeonId: true },
+    }),
+  ]);
+  const named = new Set(described.map((d) => d.dungeonId));
+  return Object.fromEntries(
+    stored.flatMap(({ eveId, name }) =>
+      name && !named.has(eveId) ? [[eveId, name]] : [],
+    ),
+  );
 }

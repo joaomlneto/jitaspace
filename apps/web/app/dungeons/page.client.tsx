@@ -11,13 +11,18 @@ import {
 } from "@mantine/core";
 
 import type { DataTableColumn } from "@jitaspace/datatable";
-import { FactionAnchor } from "@jitaspace/eve-components";
 import { AgencyIcon } from "@jitaspace/eve-icons";
-import { DungeonAnchor, FactionAvatar, MissionAnchor } from "@jitaspace/ui";
+import { FactionAvatar } from "@jitaspace/ui";
 
+import {
+  DungeonAnchor,
+  FactionAnchor,
+  MissionAnchor,
+} from "~/components/Anchor";
 import { DataTable } from "~/components/DataTable";
 import { StatCard } from "~/components/EntityPage";
 import { BooleanBadge } from "~/components/Missions";
+import { useStoredDungeonNames } from "./useStoredDungeonNames";
 
 /** One dungeon, ids only — names live once in the lookup tables beside it. */
 export interface DungeonIndexRow {
@@ -177,11 +182,14 @@ const columns: DataTableColumn<DungeonTableRow>[] = [
 export default function DungeonsPage({
   index,
 }: Readonly<{ index: DungeonsIndex }>) {
+  // Names for the pockets dungeons.yaml only refers to by id.
+  const storedNames = useStoredDungeonNames();
   const rows = useMemo(
     () =>
       index.dungeons.map(
         (dungeon): DungeonTableRow => ({
           ...dungeon,
+          name: dungeon.name ?? storedNames?.[dungeon.dungeonId],
           archetypeName:
             dungeon.archetypeId === undefined
               ? null
@@ -193,7 +201,7 @@ export default function DungeonsPage({
           usedBy: dungeon.firstMission?.[1] ?? null,
         }),
       ),
-    [index],
+    [index, storedNames],
   );
 
   const stats = useMemo(() => {
