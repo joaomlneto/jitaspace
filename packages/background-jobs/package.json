@@ -25,6 +25,7 @@
     "@jitaspace/evekill-client": "workspace:*",
     "@jitaspace/kv": "workspace:*",
     "@jitaspace/sde-utils": "workspace:*",
+    "@jitaspace/zkillboard-client": "workspace:*",
     "axios": "^1.16.1",
     "bull": "^4.16.5",
     "decimal.js": "^10.6.0",

@@ -1,4 +1,13 @@
-import type { GetKillmailsKillmailIdKillmailHash200 } from "@jitaspace/esi-client";
+import { isAxiosError } from "axios";
+
+import type {
+  EphemeralKillmail,
+  KillmailVictim,
+} from "@jitaspace/zkillboard-client";
+import {
+  getEphemeralKillmail,
+  getEphemeralSequence,
+} from "@jitaspace/zkillboard-client";
 
 import type { JobContext } from "../../../core";
 import type { Prisma } from "../../../db";
@@ -8,116 +17,100 @@ import { postUpdateCard } from "../../../discord";
 import { createCorpAndItsRefRecords } from "../../../helpers/createCorpAndItsRefs.ts";
 import { getRedis } from "../../../kv";
 
-const R2Z2_BASE_URL = "https://r2z2.zkillboard.com/ephemeral";
-const R2Z2_SEQUENCE_URL = `${R2Z2_BASE_URL}/sequence.json`;
-const R2Z2_CURSOR_KEY = "zkillboard:r2z2:next-sequence";
-const R2Z2_RATE_LIMIT_UNTIL_KEY = "zkillboard:r2z2:rate-limit-until";
+/** The next sequence to fetch. */
+const CURSOR_KEY = "zkillboard:r2z2:next-sequence";
+/** While this exists, runs end without sending a request. */
+const PAUSED_KEY = "zkillboard:r2z2:paused";
+/** While this exists, the job does not read `sequence.json` again. */
+const HEAD_CHECKED_KEY = "zkillboard:r2z2:head-checked";
 /** `"<startCursor>:<count>"` — consecutive failed attempts at the same batch. */
-const R2Z2_BATCH_FAILURE_KEY = "zkillboard:r2z2:batch-failures";
+const BATCH_FAILURE_KEY = "zkillboard:r2z2:batch-failures";
 /** Ranges the job gave up on, newest first, so nothing vanishes unrecorded. */
-const R2Z2_SKIPPED_RANGES_KEY = "zkillboard:r2z2:skipped-ranges";
-const USER_AGENT = "www.jita.space - Joao Neto - joao@jita.space";
-const MAX_KILLMAILS_PER_RUN = 100;
+const SKIPPED_RANGES_KEY = "zkillboard:r2z2:skipped-ranges";
+
+/** Killmails stored per transaction. */
+const BATCH_SIZE = 100;
+/** No new batch starts after this, so a run ends before the next one is due. */
+const RUN_BUDGET_MS = 45_000;
+/** 10 requests per second, the documented pace; the limit is 15 per IP. */
+const REQUEST_INTERVAL_MS = 100;
+const REQUEST_TIMEOUT_MS = 15_000;
 /**
- * How many sequences in an unbroken run may 404 before we conclude the feed has
- * expired past us rather than that we hit an ordinary hole.
+ * Pause after reaching the end of the feed. zKillboard asks for at least 6
+ * seconds. Longer than that, so runs that queued up behind a slow one end
+ * without a request each, but short enough to be over by the next minute.
  */
-const MAX_CONSECUTIVE_MISSING_SEQUENCES = 25;
-/**
- * How many times one batch may fail before it is skipped. Transient failures (a
- * database blip) get retried; a genuinely unprocessable batch is quarantined
- * instead of blocking the cursor forever.
- */
+const END_OF_FEED_PAUSE_SECONDS = 30;
+/** Pause after a block that does not say how long it lasts. */
+const BLOCKED_PAUSE_SECONDS = 15 * 60;
+/** Polling `sequence.json` more often than every few minutes risks a block. */
+const HEAD_CHECK_INTERVAL_SECONDS = 10 * 60;
+/** Failed attempts at a batch before its killmails are tried one by one. */
 const MAX_BATCH_FAILURES = 3;
 /** Cap on the skipped-range list so it cannot grow without bound. */
 const MAX_SKIPPED_RANGES_KEPT = 200;
-const RATE_LIMIT_FALLBACK_SLEEP_SECONDS = 60;
-const RATE_LIMIT_MIN_INTERVAL_MS = 50;
-let lastRequestAt = 0;
 
-interface ZkbMetadata {
-  locationID: number;
-  hash: string;
-  fittedValue: number;
-  droppedValue: number;
-  destroyedValue: number;
-  totalValue: number;
-  points: number;
-  npc: boolean;
-  solo: boolean;
-  awox: boolean;
-  labels: string[];
-  attackerCount: number;
-  href: string;
-  war_id?: number;
+type Redis = Awaited<ReturnType<typeof getRedis>>;
+
+/** zKillboard is refusing our requests: stop, and leave it alone for a while. */
+class FeedBlockedError extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super(`R2Z2 blocked our requests; pausing for ${retryAfterSeconds}s`);
+  }
 }
-
-interface R2Z2Package {
-  killmail_id: number;
-  hash: string;
-  sequence_id: number;
-  uploaded_at: number;
-  esi: GetKillmailsKillmailIdKillmailHash200;
-  zkb: ZkbMetadata;
-}
-
-const toBigInt = (value: number | string | bigint) =>
-  typeof value === "bigint" ? value : BigInt(value);
-
-const parseSequenceId = (payload: unknown): string => {
-  if (payload && typeof payload === "object") {
-    const record = payload as Record<string, unknown>;
-    const value =
-      record.sequence_id ?? record.sequence ?? record.sequenceId ?? null;
-    if (typeof value === "number" || typeof value === "string") {
-      return value.toString();
-    }
-  }
-  throw new Error("Invalid sequence payload from R2Z2");
-};
-
-const parseRetryAfterSeconds = (value: string | null): number | null => {
-  if (!value) return null;
-  const asNumber = Number(value);
-  if (Number.isFinite(asNumber) && asNumber >= 0) {
-    return Math.ceil(asNumber);
-  }
-  const asDate = Date.parse(value);
-  if (!Number.isNaN(asDate)) {
-    const seconds = Math.ceil((asDate - Date.now()) / 1000);
-    return Math.max(0, seconds);
-  }
-  return null;
-};
-
-const toSleepDuration = (seconds?: number | null) => {
-  const boundedSeconds =
-    seconds && Number.isFinite(seconds) && seconds > 0
-      ? Math.ceil(seconds)
-      : RATE_LIMIT_FALLBACK_SLEEP_SECONDS;
-  return `${boundedSeconds}s`;
-};
 
 const delay = (ms: number) =>
   new Promise<void>((resolve) => {
     setTimeout(resolve, ms);
   });
 
-const enforceRateLimit = async () => {
-  const now = Date.now();
-  const waitMs = RATE_LIMIT_MIN_INTERVAL_MS - (now - lastRequestAt);
-  if (waitMs > 0) {
-    await delay(waitMs);
-  }
-  lastRequestAt = Date.now();
+const parseRetryAfterSeconds = (value: unknown): number => {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.ceil(seconds)
+    : BLOCKED_PAUSE_SECONDS;
 };
 
-const flattenVictimItems = (
-  items: GetKillmailsKillmailIdKillmailHash200["victim"]["items"] | undefined,
-) => {
-  type Item = NonNullable<
-    GetKillmailsKillmailIdKillmailHash200["victim"]["items"]
-  >[number];
+/** Send one paced request; `null` when the file does not exist. */
+const request = async <T>(
+  send: () => Promise<{ data: T }>,
+): Promise<T | null> => {
+  try {
+    return (await send()).data;
+  } catch (error) {
+    if (isAxiosError(error)) {
+      const status = error.response?.status;
+      if (status === 404) return null;
+      if (status === 429 || status === 403) {
+        throw new FeedBlockedError(
+          parseRetryAfterSeconds(error.response?.headers["retry-after"]),
+        );
+      }
+    }
+    throw error;
+  } finally {
+    await delay(REQUEST_INTERVAL_MS);
+  }
+};
+
+const fetchKillmail = (sequence: number) =>
+  request(() =>
+    getEphemeralKillmail(sequence, { timeout: REQUEST_TIMEOUT_MS }),
+  );
+
+/** A sequence near the head of the feed; up to 50 killmails behind it. */
+const fetchHeadSequence = async (): Promise<number> => {
+  const head = await request(() =>
+    getEphemeralSequence({ timeout: REQUEST_TIMEOUT_MS }),
+  );
+  if (typeof head?.sequence !== "number") {
+    throw new Error("R2Z2 sequence.json has no sequence");
+  }
+  return head.sequence;
+};
+
+const flattenVictimItems = (items: KillmailVictim["items"]) => {
+  type Item = NonNullable<KillmailVictim["items"]>[number];
 
   const flattened: { item: Item; parentIndex: number | null }[] = [];
 
@@ -138,79 +131,6 @@ const flattenVictimItems = (
   return flattened;
 };
 
-const fetchJson = async (url: string) => {
-  const redis = await getRedis();
-  const rateLimitUntilStr = await redis.get(R2Z2_RATE_LIMIT_UNTIL_KEY);
-  if (rateLimitUntilStr) {
-    const rateLimitUntil = Number.parseInt(rateLimitUntilStr, 10);
-    const now = Date.now();
-    if (rateLimitUntil > now) {
-      return {
-        status: 429 as const,
-        data: null,
-        retryAfterSeconds: Math.ceil((rateLimitUntil - now) / 1000),
-      };
-    }
-  }
-
-  console.log("fetching", url);
-  await enforceRateLimit();
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": USER_AGENT,
-      Accept: "application/json",
-      "Cache-Control": "no-cache",
-    },
-  });
-
-  if (response.status === 404) {
-    return { status: 404 as const, data: null, retryAfterSeconds: null };
-  }
-
-  if (response.status === 429) {
-    const retryAfterSeconds = parseRetryAfterSeconds(
-      response.headers.get("retry-after"),
-    );
-    const sleepDuration =
-      retryAfterSeconds ?? RATE_LIMIT_FALLBACK_SLEEP_SECONDS;
-    const rateLimitUntil = Date.now() + sleepDuration * 1000;
-    await redis.set(R2Z2_RATE_LIMIT_UNTIL_KEY, rateLimitUntil.toString(), {
-      PX: sleepDuration * 1000,
-    });
-
-    return {
-      status: 429 as const,
-      data: null,
-      retryAfterSeconds,
-    };
-  }
-
-  if (!response.ok) {
-    console.log({ response });
-    throw new Error(
-      `R2Z2 request failed (${response.status}): ${response.statusText}`,
-    );
-  }
-
-  return {
-    status: response.status,
-    data: (await response.json()) as unknown,
-    retryAfterSeconds: null,
-  };
-};
-
-const formatRange = (start: bigint | null, endExclusive: bigint | null) => {
-  if (start === null || endExclusive === null || endExclusive <= start) {
-    return "none";
-  }
-  return `${start.toString()}-${(endExclusive - 1n).toString()}`;
-};
-
-const formatLag = (latest: bigint | null, cursor: bigint | null) => {
-  if (latest === null || cursor === null) return "unknown";
-  return (latest > cursor ? latest - cursor : 0n).toString();
-};
-
 /**
  * Note a range the job moved past without ingesting.
  *
@@ -220,22 +140,22 @@ const formatLag = (latest: bigint | null, cursor: bigint | null) => {
  * that a backfill can replay from.
  */
 const recordSkippedRange = async (
-  redis: Awaited<ReturnType<typeof getRedis>>,
-  from: bigint,
-  toExclusive: bigint,
+  redis: Redis,
+  from: number,
+  toExclusive: number,
   reason: string,
 ) => {
   if (toExclusive <= from) return;
   await redis.lPush(
-    R2Z2_SKIPPED_RANGES_KEY,
+    SKIPPED_RANGES_KEY,
     JSON.stringify({
       from: from.toString(),
-      to: (toExclusive - 1n).toString(),
+      to: (toExclusive - 1).toString(),
       count: (toExclusive - from).toString(),
       reason,
     }),
   );
-  await redis.lTrim(R2Z2_SKIPPED_RANGES_KEY, 0, MAX_SKIPPED_RANGES_KEPT - 1);
+  await redis.lTrim(SKIPPED_RANGES_KEY, 0, MAX_SKIPPED_RANGES_KEPT - 1);
 };
 
 /**
@@ -247,117 +167,18 @@ const recordSkippedRange = async (
  * not one batch about to be quarantined.
  */
 const countBatchFailure = async (
-  redis: Awaited<ReturnType<typeof getRedis>>,
-  startCursor: bigint,
+  redis: Redis,
+  startCursor: number,
 ): Promise<number> => {
-  const stored = await redis.get(R2Z2_BATCH_FAILURE_KEY);
+  const stored = await redis.get(BATCH_FAILURE_KEY);
   const [storedCursor, storedCount] = stored?.split(":") ?? [];
   const previous =
     storedCursor === startCursor.toString()
       ? Number.parseInt(storedCount ?? "0", 10)
       : 0;
   const failures = (Number.isFinite(previous) ? previous : 0) + 1;
-  await redis.set(R2Z2_BATCH_FAILURE_KEY, `${startCursor}:${failures}`);
+  await redis.set(BATCH_FAILURE_KEY, `${startCursor}:${failures}`);
   return failures;
-};
-
-/**
- * Count this failure and, once a batch has failed too often, skip past it.
- *
- * The cursor only advances on success, so a batch that can never be processed
- * used to block the feed permanently: `retries: 0` means no retry, and every
- * later run re-fetched the same sequences and failed the same way. Counting
- * attempts lets a transient failure be retried while an unprocessable batch is
- * given up on, so the feed keeps moving either way.
- *
- * Returns whether the batch was abandoned.
- */
-const quarantineExhaustedBatch = async (
-  ctx: JobContext,
-  redis: Awaited<ReturnType<typeof getRedis>>,
-  startCursor: bigint | null,
-  cursor: bigint | null,
-  message: string,
-): Promise<boolean> => {
-  if (startCursor === null || cursor === null || cursor <= startCursor) {
-    return false;
-  }
-
-  const failures = await countBatchFailure(redis, startCursor);
-  if (failures < MAX_BATCH_FAILURES) return false;
-
-  await recordSkippedRange(
-    redis,
-    startCursor,
-    cursor,
-    `failed ${failures} times: ${message}`,
-  );
-  await redis.set(R2Z2_CURSOR_KEY, cursor.toString());
-  await redis.del(R2Z2_BATCH_FAILURE_KEY);
-  ctx.logger.error(
-    "Quarantined an unprocessable R2Z2 batch and advanced the cursor.",
-    {
-      range: formatRange(startCursor, cursor),
-      attempts: failures,
-      error: message,
-    },
-  );
-  return true;
-};
-
-type LatestSequence =
-  | { rateLimited: false; sequence: bigint; raw: string }
-  | { rateLimited: true; retryAfterSeconds: number | null };
-
-/**
- * Read the head of the feed, separating "we are throttled" — which the caller
- * backs off from quietly — from "the feed is broken", which is a real failure.
- */
-const fetchLatestSequence = async (
-  ctx: JobContext,
-): Promise<LatestSequence> => {
-  const value = await ctx.run("Fetch latest R2Z2 sequence", async () => {
-    const payload = await fetchJson(R2Z2_SEQUENCE_URL);
-    if (payload.status === 429) return payload;
-    if (payload.status === 404 || !payload.data) {
-      throw new Error("R2Z2 sequence.json not available");
-    }
-    return parseSequenceId(payload.data);
-  });
-
-  if (!value) {
-    throw new Error("Invalid latest sequence value from R2Z2.");
-  }
-
-  // The step above returns the raw payload only on a 429, so an object here
-  // means throttled and nothing else.
-  if (typeof value === "object") {
-    return {
-      rateLimited: true,
-      retryAfterSeconds:
-        (value as { retryAfterSeconds?: number | null }).retryAfterSeconds ??
-        null,
-    };
-  }
-
-  return { rateLimited: false, sequence: BigInt(value), raw: value };
-};
-
-/** Load the stored cursor, seeding it at the feed head on the very first run. */
-const loadCursor = async (
-  ctx: JobContext,
-  redis: Awaited<ReturnType<typeof getRedis>>,
-  latestSequenceValue: string,
-): Promise<bigint> => {
-  const stored = await ctx.run("Load R2Z2 cursor", async () =>
-    redis.get(R2Z2_CURSOR_KEY),
-  );
-  if (stored) return BigInt(stored);
-
-  await ctx.run("Initialize R2Z2 cursor", async () => {
-    await redis.set(R2Z2_CURSOR_KEY, latestSequenceValue);
-  });
-  return BigInt(latestSequenceValue);
 };
 
 interface KillmailRows {
@@ -372,8 +193,8 @@ interface KillmailRows {
   missingWarIds: Set<number>;
 }
 
-/** Build the killmail/victim/attacker/item rows + referenced-id sets from R2Z2 packages. */
-const buildKillmailRows = (packages: R2Z2Package[]): KillmailRows => {
+/** Build the killmail/victim/attacker/item rows + referenced-id sets from feed killmails. */
+const buildKillmailRows = (packages: EphemeralKillmail[]): KillmailRows => {
   const missingAllianceIds = new Set<number>();
   const missingCharacterIds = new Set<number>();
   const missingCorporationIds = new Set<number>();
@@ -391,15 +212,14 @@ const buildKillmailRows = (packages: R2Z2Package[]): KillmailRows => {
 
   for (const entry of packages) {
     const killmail = entry.esi;
-    const zkb = entry.zkb;
-    const killmailId = toBigInt(killmail.killmail_id);
-    const warId = killmail.war_id ?? zkb.war_id ?? null;
+    const killmailId = BigInt(killmail.killmail_id);
+    const warId = killmail.war_id ?? null;
 
     if (warId !== null) missingWarIds.add(warId);
 
     killmailRows.push({
       killmailId,
-      hash: zkb.hash,
+      hash: entry.hash,
       killmailTime: new Date(killmail.killmail_time),
       solarSystemId: killmail.solar_system_id,
       moonId: killmail.moon_id ?? null,
@@ -431,7 +251,7 @@ const buildKillmailRows = (packages: R2Z2Package[]): KillmailRows => {
           typeId: item.item_type_id,
           quantityDestroyed: item.quantity_destroyed ?? null,
           quantityDropped: item.quantity_dropped ?? null,
-          singleton: toBigInt(item.singleton),
+          singleton: BigInt(item.singleton),
         });
       },
     );
@@ -620,293 +440,261 @@ const dropUnresolvableReferences = async (
   };
 };
 
-/** Poll R2Z2 from `startCursor`, returning the packages and the advanced cursor / throttle time. */
-const collectKillmailPackages = async (
+/** Store killmails and everything they refer to. Safe to repeat. */
+const storeKillmails = async (
   ctx: JobContext,
-  startCursor: bigint,
-  latestSequence: bigint,
-): Promise<{
-  packages: R2Z2Package[];
-  cursor: bigint;
-  rateLimitUntilMs: number | null;
-  missingSequences: number;
-  expiredFrom: bigint | null;
-}> => {
-  const packages: R2Z2Package[] = [];
-  let cursor = startCursor;
-  let rateLimitUntilMs: number | null = null;
-  let consecutiveMisses = 0;
-  let missingSequences = 0;
-  let expiredFrom: bigint | null = null;
+  killmails: EphemeralKillmail[],
+): Promise<number> => {
+  const built = buildKillmailRows(killmails);
 
-  for (let i = 0; i < MAX_KILLMAILS_PER_RUN; i++) {
-    const response = await fetchJson(`${R2Z2_BASE_URL}/${cursor}.json`);
+  await ctx.run("Ensure related entities exist", async () => {
+    await createCorpAndItsRefRecords({
+      missingAllianceIds: built.missingAllianceIds,
+      missingCharacterIds: built.missingCharacterIds,
+      missingCorporationIds: built.missingCorporationIds,
+      missingFactionIds: built.missingFactionIds,
+      missingWarIds: built.missingWarIds,
+    });
+  });
 
-    if (response.status === 429) {
-      const retryAfterSeconds = response.retryAfterSeconds;
-      const sleepFor = toSleepDuration(retryAfterSeconds);
-      rateLimitUntilMs =
-        Date.now() +
-        (retryAfterSeconds ?? RATE_LIMIT_FALLBACK_SLEEP_SECONDS) * 1000;
-      await postUpdateCard({
-        status: "rate_limited",
-        summary: "Rate limited while fetching sequence.json.",
-        throttledUntil: new Date(rateLimitUntilMs).toISOString(),
-      });
-      await ctx.sleep("Rate limited fetching killmail", sleepFor);
-      break;
-    }
-
-    if (response.status === 404) {
-      // Nothing published at or beyond this sequence yet: we have caught up.
-      // Leave the cursor here so the next run picks the entry up once it lands.
-      if (cursor >= latestSequence) break;
-
-      // We are behind and this particular sequence is gone. R2Z2 is ephemeral,
-      // so isolated holes are normal — step over one rather than abandoning
-      // every killmail after it. Only an unbroken run of misses means the feed
-      // has aged past the cursor, which is the sole case worth fast-forwarding.
-      consecutiveMisses += 1;
-      missingSequences += 1;
-      if (consecutiveMisses >= MAX_CONSECUTIVE_MISSING_SEQUENCES) {
-        expiredFrom = cursor - BigInt(consecutiveMisses) + 1n;
-        cursor = latestSequence;
-        break;
-      }
-
-      cursor += 1n;
-      continue;
-    }
-
-    consecutiveMisses = 0;
-
-    const payload = response.data as Partial<R2Z2Package> | null;
-    if (!payload?.esi || !payload.zkb) {
-      ctx.logger.warn("Skipping invalid killmail payload from R2Z2.", {
-        sequence: cursor.toString(),
-      });
-      cursor += 1n;
-      continue;
-    }
-
-    packages.push(payload as R2Z2Package);
-    cursor += 1n;
+  const { rows, droppedKillmailIds } = await ctx.run(
+    "Drop unresolvable references",
+    async () => dropUnresolvableReferences(built),
+  );
+  if (droppedKillmailIds.length > 0) {
+    ctx.logger.warn(
+      "Skipped killmails referencing rows the SDE has not delivered yet.",
+      { killmailIds: droppedKillmailIds },
+    );
   }
 
-  return { packages, cursor, rateLimitUntilMs, missingSequences, expiredFrom };
+  await ctx.run("Insert killmail records", async () => {
+    // One transaction, so a failure cannot leave a killmail without its victim,
+    // attackers or items: `skipDuplicates` would then take it for complete.
+    await prisma.$transaction([
+      prisma.killmail.createMany({
+        data: rows.killmailRows,
+        skipDuplicates: true,
+      }),
+      prisma.killmailVictim.createMany({
+        data: rows.victimRows,
+        skipDuplicates: true,
+      }),
+      prisma.killmailAttacker.createMany({
+        data: rows.attackerRows,
+        skipDuplicates: true,
+      }),
+      prisma.killmailVictimItems.createMany({
+        data: rows.itemRows,
+        skipDuplicates: true,
+      }),
+    ]);
+  });
+
+  return rows.killmailRows.length;
 };
+
+/**
+ * Store a batch without letting one bad killmail hold up the feed.
+ *
+ * A failing batch throws, which leaves the cursor in place for the next run.
+ * After a few attempts its killmails are stored one by one, and those that
+ * still fail are recorded and passed over. If all of them fail, the cause is
+ * not a killmail but something like the database being down, so nothing is
+ * skipped however long it lasts.
+ */
+const storeBatch = async (
+  ctx: JobContext,
+  redis: Redis,
+  startCursor: number,
+  killmails: EphemeralKillmail[],
+): Promise<number> => {
+  try {
+    const stored = await storeKillmails(ctx, killmails);
+    await redis.del(BATCH_FAILURE_KEY);
+    return stored;
+  } catch (batchError) {
+    const failures = await countBatchFailure(redis, startCursor);
+    if (failures < MAX_BATCH_FAILURES) throw batchError;
+
+    let stored = 0;
+    const failed: { sequence: number; error: string }[] = [];
+    for (const killmail of killmails) {
+      try {
+        stored += await storeKillmails(ctx, [killmail]);
+      } catch (error) {
+        failed.push({
+          sequence: killmail.sequence_id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    if (failed.length === killmails.length) throw batchError;
+
+    for (const { sequence, error } of failed) {
+      await recordSkippedRange(redis, sequence, sequence + 1, error);
+    }
+    await redis.del(BATCH_FAILURE_KEY);
+    if (failed.length > 0) {
+      ctx.logger.error("Skipped killmails that could not be stored.", {
+        failed,
+      });
+      await postUpdateCard({
+        status: "failed",
+        summary: `Skipped ${failed.length} killmails that could not be stored: ${failed[0]?.error}`,
+        range: failed.map(({ sequence }) => sequence).join(", "),
+      });
+    }
+    return stored;
+  }
+};
+
+/** Fetch up to a batch of killmails, stopping early at the first 404. */
+const fetchBatch = async (ctx: JobContext, startCursor: number) => {
+  const killmails: EphemeralKillmail[] = [];
+  let cursor = startCursor;
+
+  while (cursor < startCursor + BATCH_SIZE) {
+    // Typed as complete, but it comes from a third party.
+    const killmail: Partial<EphemeralKillmail> | null =
+      await fetchKillmail(cursor);
+    if (!killmail) return { killmails, cursor, reachedEnd: true };
+
+    if (killmail.esi && killmail.hash) {
+      killmails.push(killmail as EphemeralKillmail);
+    } else {
+      ctx.logger.warn("Skipping invalid killmail payload from R2Z2.", {
+        sequence: cursor,
+      });
+    }
+    cursor += 1;
+  }
+
+  return { killmails, cursor, reachedEnd: false };
+};
+
+/**
+ * Tell the end of the feed from a file that is gone, given that `cursor` is a
+ * 404. Files expire after about a day, so a job that was off for longer finds
+ * its next one missing and would wait for it forever.
+ *
+ * Returns the oldest file available after the gap, or `null` at the end of the
+ * feed. Files expire in order, so a binary search finds it in a few requests.
+ */
+const findCursorPastGap = async (
+  ctx: JobContext,
+  redis: Redis,
+  cursor: number,
+): Promise<number | null> => {
+  const claimed = await redis.set(HEAD_CHECKED_KEY, "1", {
+    condition: "NX",
+    expiration: { type: "EX", value: HEAD_CHECK_INTERVAL_SECONDS },
+  });
+  if (claimed !== "OK") return null;
+
+  const head = await fetchHeadSequence();
+  if (head <= cursor) return null;
+
+  let missing = cursor;
+  let available = head;
+  while (available - missing > 1) {
+    const middle = Math.floor((missing + available) / 2);
+    if (await fetchKillmail(middle)) available = middle;
+    else missing = middle;
+  }
+
+  await recordSkippedRange(redis, cursor, available, "missing from the feed");
+  ctx.logger.warn(
+    "Killmails are missing from the R2Z2 feed; moved past them.",
+    {
+      from: cursor,
+      to: available - 1,
+    },
+  );
+  await postUpdateCard({
+    status: "failed",
+    summary: "Killmails are missing from the feed; moved past them.",
+    range: `${cursor}-${available - 1}`,
+  });
+  return available;
+};
+
+/** Load the stored cursor, starting near the head of the feed the first time. */
+const loadCursor = async (redis: Redis): Promise<number> => {
+  const stored = await redis.get(CURSOR_KEY);
+  if (stored) return Number(stored);
+
+  const head = await fetchHeadSequence();
+  await redis.set(CURSOR_KEY, head.toString());
+  return head;
+};
+
+const pause = (redis: Redis, seconds: number) =>
+  redis.set(PAUSED_KEY, "1", { expiration: { type: "EX", value: seconds } });
 
 export type ScrapeRecentKillsEventPayload = Record<string, never>;
 
+/**
+ * Keeps the killmail tables up to date with zKillboard's live feed.
+ *
+ * Each run continues from the stored cursor to the end of the feed, following
+ * https://zkillboard.com/api/docs/ — breaking its rules gets the IP blocked.
+ */
 export const scrapeZkillboardRecentKills =
   defineJob<ScrapeRecentKillsEventPayload>({
     id: "scrape-zkillboard-recent-kills",
     name: "Scrape Killmails from R2Z2",
-    trigger: { type: "event" },
+    trigger: { type: "cron", cron: "TZ=UTC * * * * *" },
     singleton: true,
     retries: 0,
-    description: "Poll zKillboard's R2Z2 sequence feed and ingest killmails.",
+    description: "Follow zKillboard's R2Z2 live feed and ingest killmails.",
     handler: async (ctx) => {
       const redis = await getRedis();
-      let latestSequence: bigint | null = null;
-      let startCursor: bigint | null = null;
-      let cursor: bigint | null = null;
-      let rateLimitUntilMs: number | null = null;
+      if (await redis.get(PAUSED_KEY)) return { processed: 0, paused: true };
+
+      const deadline = Date.now() + RUN_BUDGET_MS;
+      let processed = 0;
 
       try {
-        const latest = await fetchLatestSequence(ctx);
+        let cursor = await loadCursor(redis);
 
-        if (latest.rateLimited) {
-          rateLimitUntilMs =
-            Date.now() +
-            (latest.retryAfterSeconds ?? RATE_LIMIT_FALLBACK_SLEEP_SECONDS) *
-              1000;
-          await postUpdateCard({
-            status: "rate_limited",
-            summary: "Rate limited while fetching sequence.json.",
-            throttledUntil: new Date(rateLimitUntilMs).toISOString(),
-          });
-          return {
-            processed: 0,
-            rateLimited: true,
-            retryAfterSeconds: latest.retryAfterSeconds,
-          };
-          /*
-        const sleepFor = toSleepDuration(retryAfterSeconds);
-        rateLimitUntilMs =
-          Date.now() +
-          (retryAfterSeconds ?? RATE_LIMIT_FALLBACK_SLEEP_SECONDS) * 1000;
-        await ctx.sleep("Rate limited fetching sequence.json", sleepFor);
+        while (Date.now() < deadline) {
+          const batch = await fetchBatch(ctx, cursor);
+          const madeProgress = batch.cursor > cursor;
+
+          if (batch.killmails.length > 0) {
+            processed += await storeBatch(ctx, redis, cursor, batch.killmails);
+          }
+          cursor = batch.cursor;
+          await redis.set(CURSOR_KEY, cursor.toString());
+
+          if (!batch.reachedEnd) continue;
+
+          const pastGap = madeProgress
+            ? null
+            : await findCursorPastGap(ctx, redis, cursor);
+          if (pastGap === null) {
+            await pause(redis, END_OF_FEED_PAUSE_SECONDS);
+            break;
+          }
+          cursor = pastGap;
+          await redis.set(CURSOR_KEY, cursor.toString());
+        }
+
+        return { processed, nextSequence: cursor };
+      } catch (error) {
+        if (!(error instanceof FeedBlockedError)) throw error;
+
+        await pause(redis, error.retryAfterSeconds);
+        ctx.logger.warn(error.message);
         await postUpdateCard({
           status: "rate_limited",
-          summary: "Rate limited while fetching sequence.json.",
-          throttledUntil: new Date(rateLimitUntilMs).toISOString(),
-        });*/
-        }
-
-        latestSequence = latest.sequence;
-
-        cursor = await loadCursor(ctx, redis, latest.raw);
-        startCursor = cursor;
-
-        const collected = await collectKillmailPackages(
-          ctx,
-          cursor,
-          latestSequence,
-        );
-        const killmailPackages = collected.packages;
-        cursor = collected.cursor;
-        rateLimitUntilMs = collected.rateLimitUntilMs;
-
-        if (collected.expiredFrom !== null) {
-          await recordSkippedRange(
-            redis,
-            collected.expiredFrom,
-            latestSequence,
-            "expired from the R2Z2 feed",
-          );
-          ctx.logger.warn("R2Z2 aged past the cursor; fast-forwarded.", {
-            from: collected.expiredFrom.toString(),
-            to: latestSequence.toString(),
-          });
-        }
-
-        if (killmailPackages.length === 0) {
-          // Nothing to insert, but the cursor may still have moved — past holes
-          // we stepped over, or forward to `latestSequence` because the feed
-          // aged out. Persist it, or the next run re-walks the same 404s.
-          await redis.set(R2Z2_CURSOR_KEY, cursor.toString());
-
-          await postUpdateCard({
-            status: "idle",
-            summary: "No new killmails processed this run.",
-            processed: 0,
-            range: formatRange(startCursor, cursor),
-            lag: formatLag(latestSequence, cursor),
-            latestSequence,
-            nextSequence: cursor,
-            throttledUntil: rateLimitUntilMs
-              ? new Date(rateLimitUntilMs).toISOString()
-              : null,
-          });
-          return {
-            processed: 0,
-            nextSequence: cursor.toString(),
-            latestSequence: latestSequence.toString(),
-          };
-        }
-
-        const built = buildKillmailRows(killmailPackages);
-        const {
-          missingAllianceIds,
-          missingCharacterIds,
-          missingCorporationIds,
-          missingFactionIds,
-          missingWarIds,
-        } = built;
-
-        await ctx.run("Ensure related entities exist", async () => {
-          await createCorpAndItsRefRecords({
-            missingAllianceIds,
-            missingCharacterIds,
-            missingCorporationIds,
-            missingFactionIds,
-            missingWarIds,
-          });
+          summary: error.message,
+          throttledUntil: new Date(
+            Date.now() + error.retryAfterSeconds * 1000,
+          ).toISOString(),
         });
-
-        const { rows: resolved, droppedKillmailIds } = await ctx.run(
-          "Drop unresolvable references",
-          async () => dropUnresolvableReferences(built),
-        );
-        const { killmailRows, victimRows, attackerRows, itemRows } = resolved;
-
-        if (droppedKillmailIds.length > 0) {
-          ctx.logger.warn(
-            "Skipped killmails referencing rows the SDE has not delivered yet.",
-            { killmailIds: droppedKillmailIds },
-          );
-        }
-
-        await ctx.run("Insert killmail records", async () => {
-          // One transaction: a failure part-way through used to leave Killmail
-          // rows committed with no victim, attackers or items, and those orphans
-          // then looked complete to `skipDuplicates` on the next attempt.
-          await prisma.$transaction([
-            prisma.killmail.createMany({
-              data: killmailRows,
-              skipDuplicates: true,
-            }),
-            prisma.killmailVictim.createMany({
-              data: victimRows,
-              skipDuplicates: true,
-            }),
-            prisma.killmailAttacker.createMany({
-              data: attackerRows,
-              skipDuplicates: true,
-            }),
-            prisma.killmailVictimItems.createMany({
-              data: itemRows,
-              skipDuplicates: true,
-            }),
-          ]);
-        });
-
-        await redis.set(R2Z2_CURSOR_KEY, cursor.toString());
-        await redis.del(R2Z2_BATCH_FAILURE_KEY);
-
-        const droppedNote =
-          droppedKillmailIds.length > 0
-            ? ` Skipped ${droppedKillmailIds.length} referencing unknown SDE rows.`
-            : "";
-
-        await postUpdateCard({
-          status: "success",
-          summary: `Processed ${killmailRows.length} killmails.${droppedNote}`,
-          processed: killmailRows.length,
-          range: formatRange(startCursor, cursor),
-          lag: formatLag(latestSequence, cursor),
-          latestSequence,
-          nextSequence: cursor,
-          attackers: attackerRows.length,
-          victimItems: itemRows.length,
-          throttledUntil: rateLimitUntilMs
-            ? new Date(rateLimitUntilMs).toISOString()
-            : null,
-        });
-
-        return {
-          processed: killmailRows.length,
-          nextSequence: cursor.toString(),
-          latestSequence: latestSequence.toString(),
-          attackers: attackerRows.length,
-          victimItems: itemRows.length,
-        };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-
-        const quarantined = await quarantineExhaustedBatch(
-          ctx,
-          redis,
-          startCursor,
-          cursor,
-          message,
-        );
-
-        await postUpdateCard({
-          status: "failed",
-          summary: quarantined
-            ? `Error: ${message} — gave up on ${formatRange(startCursor, cursor)} after ${MAX_BATCH_FAILURES} attempts and advanced the cursor.`
-            : `Error: ${message}`,
-          range: formatRange(startCursor, cursor),
-          lag: formatLag(latestSequence, cursor),
-          latestSequence,
-          nextSequence: cursor,
-          throttledUntil: rateLimitUntilMs
-            ? new Date(rateLimitUntilMs).toISOString()
-            : null,
-        });
-        throw error;
+        return { processed, paused: true };
       }
     },
   });
