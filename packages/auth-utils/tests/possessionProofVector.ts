@@ -1,9 +1,7 @@
 import type { JWTVerifyGetKey } from "jose";
+import { bytesToNumberBE } from "@noble/curves/utils.js";
 import { shake256 } from "@noble/hashes/sha3.js";
-import { createLocalJWKSet } from "jose";
-
-import { base64UrlToBytes } from "../utils/base64";
-import { bytesToBigInt } from "../utils/gq";
+import { base64url, createLocalJWKSet } from "jose";
 
 /**
  * A fixed proof that pins the wire format. OpenPubkey's own Go `gq` package
@@ -25,20 +23,13 @@ export const VECTOR = {
     "96f1347ef84ecb0c20f20f1ad499697800ab7ef78f93ca2ab712ed4913aad96c",
 };
 
-/** Decode base64url that the test knows to be valid. */
-export const decode = (input: string): Uint8Array => {
-  const bytes = base64UrlToBytes(input);
-  if (bytes === null) throw new Error("Test input is not base64url");
-  return bytes;
-};
-
-export const VECTOR_N = bytesToBigInt(decode(VECTOR.n));
+export const VECTOR_N = bytesToNumberBE(base64url.decode(VECTOR.n));
 
 /** The per-round randomness the vector was made with. */
 export const VECTOR_RANDOMNESS = Array.from(
   { length: 16 },
   (_, i) =>
-    bytesToBigInt(
+    bytesToNumberBE(
       shake256(new TextEncoder().encode(`gq-test-r-${i}`), { dkLen: 256 }),
     ) % VECTOR_N,
 );

@@ -1,17 +1,10 @@
 import type { JWK, JWTHeaderParameters, JWTVerifyGetKey } from "jose";
 
 import type { EveSsoAccessTokenPayload } from "./getEveSsoAccessTokenPayload";
-import { base64UrlToBytes, bytesToBase64Url } from "./base64";
+import { base64UrlToBytes } from "./base64";
 import { getEveSsoJwks } from "./eveSsoJwks";
 import { EveSsoPossessionProofError } from "./EveSsoPossessionProofError";
-import {
-  bytesToBigInt,
-  GQ_PUBLIC_EXPONENT,
-  gqRandomness,
-  gqSign,
-  gqVerify,
-  isRs256Signature,
-} from "./gq";
+import { GQ_PUBLIC_EXPONENT, gqRandomness, gqSign, gqVerify } from "./gq";
 import { scopeList } from "./scopeList";
 import { EVE_SSO_AUDIENCE, EVE_SSO_ISSUERS } from "./verifyEveSsoAccessToken";
 
@@ -42,20 +35,26 @@ function assertNonEmptyString(value: unknown, name: string): void {
   }
 }
 
-function splitCompactJwt(
+async function splitCompactJwt(
   jwt: unknown,
   what: "Token" | "Proof",
-): [Segment, Segment, Segment] {
-  const segments = (typeof jwt === "string" ? jwt.split(".") : []).map(
-    (encoded) => ({ encoded, bytes: base64UrlToBytes(encoded) }),
-  );
-  if (
-    segments.length !== 3 ||
-    !segments.every((segment): segment is Segment => segment.bytes !== null)
-  ) {
-    throw malformed(`${what} is not three base64url segments`);
+): Promise<[Segment, Segment, Segment]> {
+  const parts = typeof jwt === "string" ? jwt.split(".") : [];
+  // Counted before decoding: a verifier may be sent thousands of dots.
+  if (parts.length === 3) {
+    const segments = await Promise.all(
+      parts.map(async (encoded) => ({
+        encoded,
+        bytes: await base64UrlToBytes(encoded),
+      })),
+    );
+    if (
+      segments.every((segment): segment is Segment => segment.bytes !== null)
+    ) {
+      return segments as [Segment, Segment, Segment];
+    }
   }
-  return segments as [Segment, Segment, Segment];
+  throw malformed(`${what} is not three base64url segments`);
 }
 
 function parseJsonObject(bytes: Uint8Array | null): JsonObject | null {
@@ -95,9 +94,11 @@ function unsupportedKey(message: string): EveSsoPossessionProofError {
 }
 
 /** The bigint a JWK member holds, or `null` when it is missing or invalid. */
-function jwkInteger(value: unknown): bigint | null {
-  const bytes = typeof value === "string" ? base64UrlToBytes(value) : null;
-  return bytes && bytesToBigInt(bytes);
+async function jwkInteger(value: unknown): Promise<bigint | null> {
+  const { bytesToNumberBE } = await import("@noble/curves/utils.js");
+  const bytes =
+    typeof value === "string" ? await base64UrlToBytes(value) : null;
+  return bytes && bytesToNumberBE(bytes);
 }
 
 /** Typed `unknown` because a resolver written in JavaScript may return anything. */
@@ -139,17 +140,42 @@ async function resolveModulus(
     throw unsupportedKey("The signing key is not an RSA key");
   }
   // The number of rounds is only right for this exponent.
-  if (jwkInteger(jwk.e) !== GQ_PUBLIC_EXPONENT) {
+  if ((await jwkInteger(jwk.e)) !== GQ_PUBLIC_EXPONENT) {
     throw unsupportedKey("The signing key's public exponent is not 65537");
   }
-  const n = jwkInteger(jwk.n);
-  const bits = n === null ? 0 : n.toString(2).length;
+  const { bitLen } = await import("@noble/curves/utils.js");
+  const n = await jwkInteger(jwk.n);
+  const bits = n === null ? 0 : bitLen(n);
   if (n === null || bits < MIN_MODULUS_BITS || bits > MAX_MODULUS_BITS) {
     throw unsupportedKey(
       `The signing key is not ${MIN_MODULUS_BITS} to ${MAX_MODULUS_BITS} bits`,
     );
   }
   return n;
+}
+
+/** Nothing can be proven about a token whose own signature is not valid. */
+async function assertSignature(token: string, n: bigint): Promise<void> {
+  const { base64url, compactVerify, errors } = await import("jose");
+  const { numberToVarBytesBE } = await import("@noble/curves/utils.js");
+  // Written afresh rather than passed on: browsers refuse a JWK whose numbers
+  // start with a zero byte, which some libraries produce.
+  const jwk: JWK = {
+    kty: "RSA",
+    n: base64url.encode(numberToVarBytesBE(n)),
+    e: base64url.encode(numberToVarBytesBE(GQ_PUBLIC_EXPONENT)),
+  };
+  try {
+    await compactVerify(token, jwk, { algorithms: ["RS256"] });
+  } catch (error) {
+    if (error instanceof errors.JWSSignatureVerificationFailed) {
+      throw new EveSsoPossessionProofError("Token signature is not valid", {
+        code: "invalid_token",
+      });
+    }
+    // Such as a page without Web Crypto. Not the token's fault, so not hidden.
+    throw error;
+  }
 }
 
 function assertClaims(payload: JsonObject, clientId: string): void {
@@ -217,41 +243,34 @@ export async function createEveSsoPossessionProof(
   assertNonEmptyString(audience, "audience");
   assertNonEmptyString(nonce, "nonce");
 
-  const [header, payload, signature] = splitCompactJwt(token, "Token");
+  const [header, payload, signature] = await splitCompactJwt(token, "Token");
   const n = await resolveModulus(
     jwks,
     parseTokenHeader(header.bytes),
     header.encoded,
     payload.encoded,
   );
+  await assertSignature(token, n);
 
-  const identity = `${header.encoded}.${payload.encoded}`;
-  if (!(await isRs256Signature(signature.bytes, identity, n))) {
-    throw new EveSsoPossessionProofError("Token signature is not valid", {
-      code: "invalid_token",
-    });
-  }
-
-  const proofHeader = bytesToBase64Url(
-    new TextEncoder().encode(
-      JSON.stringify({
-        alg: "GQ256",
-        typ: "JWT",
-        // OpenPubkey's format: the whole original header, not its key id.
-        kid: header.encoded,
-        pop_aud: audience,
-        pop_nonce: nonce,
-      }),
-    ),
+  const { base64url } = await import("jose");
+  const proofHeader = base64url.encode(
+    JSON.stringify({
+      alg: "GQ256",
+      typ: "JWT",
+      // OpenPubkey's format: the whole original header, not its key id.
+      kid: header.encoded,
+      pop_aud: audience,
+      pop_nonce: nonce,
+    }),
   );
   const message = `${proofHeader}.${payload.encoded}`;
   const proof = await gqSign({
     signature: signature.bytes,
     message,
     n,
-    randomness: gqRandomness(n),
+    randomness: await gqRandomness(n),
   });
-  return `${message}.${bytesToBase64Url(proof)}`;
+  return `${message}.${base64url.encode(proof)}`;
 }
 
 /**
@@ -294,7 +313,10 @@ export async function verifyEveSsoPossessionProof(
   if (typeof proof === "string" && proof.length > MAX_PROOF_LENGTH) {
     throw malformed("Proof is too long");
   }
-  const [proofHeader, payload, signature] = splitCompactJwt(proof, "Proof");
+  const [proofHeader, payload, signature] = await splitCompactJwt(
+    proof,
+    "Proof",
+  );
 
   const header = parseJsonObject(proofHeader.bytes);
   if (header === null) {
@@ -314,7 +336,7 @@ export async function verifyEveSsoPossessionProof(
   ) {
     throw malformed("Proof header does not have the expected members");
   }
-  const tokenHeader = parseTokenHeader(base64UrlToBytes(kid));
+  const tokenHeader = parseTokenHeader(await base64UrlToBytes(kid));
 
   if (proofAudience !== audience) {
     throw new EveSsoPossessionProofError(

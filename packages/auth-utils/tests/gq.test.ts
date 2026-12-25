@@ -1,21 +1,12 @@
+import { pow } from "@noble/curves/abstract/modular.js";
+import { bytesToNumberBE, numberToBytesBE } from "@noble/curves/utils.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { shake256 } from "@noble/hashes/sha3.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { base64url } from "jose";
 
+import { gqRandomness, gqSign, gqVerify, randomBelow } from "../utils/gq";
 import {
-  bigIntToBytes,
-  bytesToBigInt,
-  gqRandomness,
-  gqSign,
-  gqVerify,
-  isRs256Signature,
-  modInverse,
-  modPow,
-  modulusByteLength,
-  randomBelow,
-} from "../utils/gq";
-import {
-  decode,
   VECTOR_N as n,
   VECTOR,
   VECTOR_RANDOMNESS,
@@ -24,7 +15,7 @@ import {
 const K = 256;
 const [header = "", payload = "", signaturePart = ""] = VECTOR.token.split(".");
 const identity = `${header}.${payload}`;
-const signature = decode(signaturePart);
+const signature = base64url.decode(signaturePart);
 const message = "a message";
 
 const sign = (randomness = VECTOR_RANDOMNESS, text = message) =>
@@ -35,138 +26,38 @@ const verify = (proof: Uint8Array, text = message) =>
 /** Replace response `index` of a proof. */
 const withResponse = (proof: Uint8Array, index: number, value: bigint) => {
   const copy = proof.slice();
-  copy.set(bigIntToBytes(value, K), 32 + index * K);
+  copy.set(numberToBytesBE(value, K), 32 + index * K);
   return copy;
 };
 const responseOf = (proof: Uint8Array, index: number) =>
-  bytesToBigInt(proof.subarray(32 + index * K, 32 + (index + 1) * K));
-
-describe("byte and integer conversion", () => {
-  it("round-trips, keeping leading zeros", () => {
-    const bytes = Uint8Array.of(0, 0, 1, 255);
-    expect(bytesToBigInt(bytes)).toBe(511n);
-    expect(Array.from(bigIntToBytes(511n, 4))).toEqual([0, 0, 1, 255]);
-  });
-
-  it("reads no bytes as zero", () => {
-    expect(bytesToBigInt(new Uint8Array())).toBe(0n);
-  });
-
-  it("measures a modulus in whole bytes", () => {
-    expect(modulusByteLength(n)).toBe(K);
-    expect(modulusByteLength(255n)).toBe(1);
-    expect(modulusByteLength(256n)).toBe(2);
-  });
-});
-
-describe("modular arithmetic", () => {
-  it("raises to a power", () => {
-    expect(modPow(4n, 13n, 497n)).toBe(445n);
-    expect(modPow(5n, 0n, 7n)).toBe(1n);
-  });
-
-  it("inverts, always returning a value in [1, n)", () => {
-    for (let value = 1n; value < 101n; value++) {
-      const inverse = modInverse(value, 101n);
-      expect(inverse > 0n && inverse < 101n).toBe(true);
-      expect((value * inverse) % 101n).toBe(1n);
-    }
-  });
-
-  it("refuses a value without an inverse, without quoting it", () => {
-    expect(() => modInverse(35n, 77n)).toThrow(RangeError);
-    expect(() => modInverse(35n, 77n)).toThrow(/^\D*$/);
-  });
-});
+  bytesToNumberBE(proof.subarray(32 + index * K, 32 + (index + 1) * K));
 
 describe("randomBelow", () => {
-  it("draws again on 0 and on values of at least n", () => {
+  it("draws again on 0 and on values of at least n", async () => {
     const draws = [0n, n, n + 1n, (1n << 2048n) - 1n, n - 1n];
     const spy = jest
       .spyOn(crypto, "getRandomValues")
       .mockImplementation((array) => {
-        (array as Uint8Array).set(bigIntToBytes(draws.shift() ?? 0n, K));
+        (array as Uint8Array).set(numberToBytesBE(draws.shift() ?? 0n, K));
         return array;
       });
 
-    expect(randomBelow(n)).toBe(n - 1n);
+    await expect(randomBelow(n)).resolves.toBe(n - 1n);
     expect(spy).toHaveBeenCalledTimes(5);
   });
 
-  it("accepts 1, the smallest allowed value", () => {
+  it("accepts 1, the smallest allowed value", async () => {
     jest.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
-      (array as Uint8Array).set(bigIntToBytes(1n, K));
+      (array as Uint8Array).set(numberToBytesBE(1n, K));
       return array;
     });
-    expect(randomBelow(n)).toBe(1n);
+    await expect(randomBelow(n)).resolves.toBe(1n);
   });
 
-  it("gives every round its own value", () => {
-    const values = gqRandomness(n);
+  it("gives every round its own value", async () => {
+    const values = await gqRandomness(n);
     expect(values).toHaveLength(16);
     expect(new Set(values).size).toBe(16);
-  });
-});
-
-describe("isRs256Signature", () => {
-  it("accepts a valid signature", async () => {
-    await expect(isRs256Signature(signature, identity, n)).resolves.toBe(true);
-  });
-
-  it("rejects a signature of other text", async () => {
-    await expect(isRs256Signature(signature, "other", n)).resolves.toBe(false);
-  });
-
-  // Neither changes the value modulo n, so the arithmetic alone accepts both.
-  it("rejects a signature with a leading zero byte", async () => {
-    const padded = Uint8Array.of(0, ...signature);
-    await expect(isRs256Signature(padded, identity, n)).resolves.toBe(false);
-  });
-
-  it("rejects a signature with n added", async () => {
-    const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
-    const limit = 1n << 1024n;
-    // A modulus well below the limit leaves room to add it to many signatures.
-    let pair: CryptoKeyPair;
-    let small: bigint;
-    do {
-      pair = await crypto.subtle.generateKey(
-        {
-          ...algorithm,
-          modulusLength: 1024,
-          publicExponent: Uint8Array.of(1, 0, 1),
-        },
-        true,
-        ["sign", "verify"],
-      );
-      const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-      small = bytesToBigInt(decode(jwk.n ?? ""));
-    } while (small > (limit * 9n) / 10n);
-
-    for (let i = 0; ; i++) {
-      const text = `text ${i}`;
-      const valid = new Uint8Array(
-        await crypto.subtle.sign(
-          algorithm,
-          pair.privateKey,
-          new TextEncoder().encode(text),
-        ),
-      );
-      const shifted = bytesToBigInt(valid) + small;
-      if (shifted >= limit) continue;
-
-      await expect(isRs256Signature(valid, text, small)).resolves.toBe(true);
-      await expect(
-        isRs256Signature(bigIntToBytes(shifted, 128), text, small),
-      ).resolves.toBe(false);
-      return;
-    }
-  });
-
-  it("rejects zero", async () => {
-    await expect(
-      isRs256Signature(new Uint8Array(K), identity, n),
-    ).resolves.toBe(false);
   });
 });
 
@@ -177,7 +68,7 @@ describe("gqSign and gqVerify", () => {
     const proof = await sign(VECTOR_RANDOMNESS, `${proofHeader}.${payload}`);
 
     const w = VECTOR_RANDOMNESS.flatMap((r) => [
-      ...bigIntToBytes(modPow(r, 65537n, n), K),
+      ...numberToBytesBE(pow(r, 65537n, n), K),
     ]);
     expect(bytesToHex(sha256(Uint8Array.from(w)))).toBe(VECTOR.sha256OfW);
     expect(bytesToHex(proof.subarray(0, 32))).toBe(VECTOR.r);
@@ -185,7 +76,7 @@ describe("gqSign and gqVerify", () => {
   });
 
   it("accepts its own proof, for that message only", async () => {
-    const proof = await sign(gqRandomness(n));
+    const proof = await sign(await gqRandomness(n));
     await expect(verify(proof)).resolves.toBe(true);
     await expect(verify(proof, "another message")).resolves.toBe(false);
   });

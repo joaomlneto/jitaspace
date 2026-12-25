@@ -24,6 +24,6 @@ job: the library cannot detect replay. Read the limits in the README before
 relying on a proof, above all that it shows possession of a token and not
 ownership of a character.
 
-Adds a dependency on `@noble/hashes`, loaded with a dynamic `import()` like
-`jose`, so neither reaches bundles that do not use it. The two new functions need
+Adds dependencies on `@noble/curves` and `@noble/hashes`, loaded with a dynamic
+`import()` like `jose`, so none of them reaches bundles that do not use it. The two new functions need
 Node.js 20.19 or later; the rest of the package is unaffected.

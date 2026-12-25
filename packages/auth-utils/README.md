@@ -189,5 +189,6 @@ supported.
 ## Dependencies
 
 - [`jose`](https://github.com/panva/jose) — key retrieval and signature verification (dynamically imported)
+- [`@noble/curves`](https://github.com/paulmillr/noble-curves) — modular arithmetic for possession proofs (dynamically imported)
 - [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) — SHA-256 and SHAKE256 for possession proofs (dynamically imported)
 - [`@jitaspace/esi-metadata`](https://www.npmjs.com/package/@jitaspace/esi-metadata) — the `ESIScope` union type used in the decoded token payload

@@ -8,8 +8,9 @@
  * `S = r · Q^R` lets the verifier recover `r^e = S^e · EM^R` for a random `r`
  * it never sees.
  *
- * Only the arithmetic and byte layout live here; nothing in this file knows
- * about JWTs or claims.
+ * Only the protocol and its byte layout live here: the arithmetic is
+ * `@noble/curves`' and the hashing `@noble/hashes`', and nothing in this file
+ * knows about JWTs or claims.
  *
  * `BigInt` arithmetic is not constant-time.
  *
@@ -37,68 +38,10 @@ const SHA256_DIGEST_INFO = Uint8Array.from([
   0x02, 0x01, 0x05, 0x00, 0x04, 0x20,
 ]);
 
-export function bytesToBigInt(bytes: Uint8Array): bigint {
-  let hex = "0x0";
-  for (const byte of bytes) {
-    hex += byte.toString(16).padStart(2, "0");
-  }
-  return BigInt(hex);
-}
-
-/** `I2OSP`: big-endian, left-padded with zeros to `length` bytes. */
-export function bigIntToBytes(value: bigint, length: number): Uint8Array {
-  const hex = value.toString(16).padStart(length * 2, "0");
-  return Uint8Array.from({ length }, (_, i) =>
-    Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16),
-  );
-}
-
-function concatBytes(...parts: Uint8Array[]): Uint8Array {
-  const result = new Uint8Array(
-    parts.reduce((total, part) => total + part.length, 0),
-  );
-  let offset = 0;
-  for (const part of parts) {
-    result.set(part, offset);
-    offset += part.length;
-  }
-  return result;
-}
-
-/** Bytes needed to hold `n`, the `k` of RFC 8017. */
-export function modulusByteLength(n: bigint): number {
-  return Math.ceil(n.toString(2).length / 8);
-}
-
-export function modPow(base: bigint, exponent: bigint, n: bigint): bigint {
-  let result = 1n;
-  let square = base % n;
-  for (let bits = exponent; bits > 0n; bits >>= 1n) {
-    if (bits & 1n) result = (result * square) % n;
-    square = (square * square) % n;
-  }
-  return result;
-}
-
-/** Inverse of `value` modulo `n`, by the extended Euclidean algorithm. */
-export function modInverse(value: bigint, n: bigint): bigint {
-  let [remainder, nextRemainder] = [n, value % n];
-  let [coefficient, nextCoefficient] = [0n, 1n];
-  while (nextRemainder !== 0n) {
-    const quotient = remainder / nextRemainder;
-    [remainder, nextRemainder] = [
-      nextRemainder,
-      remainder - quotient * nextRemainder,
-    ];
-    [coefficient, nextCoefficient] = [
-      nextCoefficient,
-      coefficient - quotient * nextCoefficient,
-    ];
-  }
-  // Only a multiple of one of the primes of `n` gets here, which nobody can
-  // produce without factoring it. The message leaves the value out regardless.
-  if (remainder !== 1n) throw new RangeError("Value has no modular inverse");
-  return coefficient < 0n ? coefficient + n : coefficient;
+/** The big-endian challenge of round `index` (from 0). */
+function challengeAt(challenges: Uint8Array, index: number): Uint8Array {
+  const start = index * CHALLENGE_BYTES;
+  return challenges.subarray(start, start + CHALLENGE_BYTES);
 }
 
 /**
@@ -106,32 +49,42 @@ export function modInverse(value: bigint, n: bigint): bigint {
  *
  * Rejection sampling rather than `% n`: reducing would favour small values, and
  * a bias in the per-round randomness leaks the signature over many proofs.
+ * Noble's `mapHashToField` reduces, which is why it is not used here.
  */
-export function randomBelow(n: bigint): bigint {
-  const bytes = new Uint8Array(modulusByteLength(n));
+export async function randomBelow(n: bigint): Promise<bigint> {
+  const { getFieldBytesLength } =
+    await import("@noble/curves/abstract/modular.js");
+  const { bytesToNumberBE, inRange, randomBytes } =
+    await import("@noble/curves/utils.js");
+  const k = getFieldBytesLength(n);
   for (;;) {
-    const candidate = bytesToBigInt(crypto.getRandomValues(bytes));
-    if (candidate > 0n && candidate < n) return candidate;
+    const candidate = bytesToNumberBE(randomBytes(k));
+    if (inRange(candidate, 1n, n)) return candidate;
   }
 }
 
 /** Fresh randomness for one {@link gqSign} call. Never use a result twice. */
-export function gqRandomness(n: bigint): bigint[] {
-  return Array.from({ length: GQ_ROUNDS }, () => randomBelow(n));
+export async function gqRandomness(n: bigint): Promise<bigint[]> {
+  const values: bigint[] = [];
+  while (values.length < GQ_ROUNDS) {
+    values.push(await randomBelow(n));
+  }
+  return values;
 }
 
-/** The PKCS#1 v1.5 SHA-256 encoding of `text` for modulus `n`, as an integer. */
-async function encodeIdentity(text: string, n: bigint): Promise<bigint> {
+/** The PKCS#1 v1.5 SHA-256 encoding of `text` for a `k`-byte modulus. */
+async function encodeIdentity(text: string, k: number): Promise<bigint> {
+  const { bytesToNumberBE, concatBytes } =
+    await import("@noble/curves/utils.js");
   const { sha256 } = await import("@noble/hashes/sha2.js");
   const digestInfo = concatBytes(
     SHA256_DIGEST_INFO,
     sha256(new TextEncoder().encode(text)),
   );
-  const paddingLength = modulusByteLength(n) - digestInfo.length - 3;
-  return bytesToBigInt(
+  return bytesToNumberBE(
     concatBytes(
       Uint8Array.of(0x00, 0x01),
-      new Uint8Array(paddingLength).fill(0xff),
+      new Uint8Array(k - digestInfo.length - 3).fill(0xff),
       Uint8Array.of(0x00),
       digestInfo,
     ),
@@ -142,36 +95,17 @@ async function encodeIdentity(text: string, n: bigint): Promise<bigint> {
 async function hashChallenges(
   commitments: bigint[],
   message: string,
-  n: bigint,
+  k: number,
 ): Promise<Uint8Array> {
+  const { concatBytes, numberToBytesBE } =
+    await import("@noble/curves/utils.js");
   const { shake256 } = await import("@noble/hashes/sha3.js");
-  const k = modulusByteLength(n);
   return shake256(
     concatBytes(
-      ...commitments.map((commitment) => bigIntToBytes(commitment, k)),
+      ...commitments.map((w) => numberToBytesBE(w, k)),
       new TextEncoder().encode(message),
     ),
     { dkLen: CHALLENGES_BYTES },
-  );
-}
-
-/** The challenge of round `index` (from 0): two bytes, big-endian. */
-function challengeAt(challenges: Uint8Array, index: number): bigint {
-  const start = index * CHALLENGE_BYTES;
-  return bytesToBigInt(challenges.subarray(start, start + CHALLENGE_BYTES));
-}
-
-/** Whether `signature` is a valid RS256 signature of `identity` under `n`. */
-export async function isRs256Signature(
-  signature: Uint8Array,
-  identity: string,
-  n: bigint,
-): Promise<boolean> {
-  if (signature.length !== modulusByteLength(n)) return false;
-  const sigma = bytesToBigInt(signature);
-  if (sigma === 0n || sigma >= n) return false;
-  return (
-    modPow(sigma, GQ_PUBLIC_EXPONENT, n) === (await encodeIdentity(identity, n))
   );
 }
 
@@ -179,7 +113,8 @@ export async function isRs256Signature(
  * Prove knowledge of `signature`, binding the proof to `message`. Returns
  * `R || S_1 || … || S_16`.
  *
- * The caller must have checked the signature with {@link isRs256Signature}.
+ * The caller must have checked that `signature` is a valid RS256 signature
+ * under `n`.
  *
  * `randomness` is an argument only so tests can pin it. Anything else must pass
  * a fresh {@link gqRandomness}: answering two different challenges with the
@@ -192,24 +127,31 @@ export async function gqSign(params: {
   randomness: bigint[];
 }): Promise<Uint8Array> {
   const { signature, message, n, randomness } = params;
+  const { getFieldBytesLength, invert, pow } =
+    await import("@noble/curves/abstract/modular.js");
+  const { bytesToNumberBE, concatBytes, inRange, numberToBytesBE } =
+    await import("@noble/curves/utils.js");
   if (
     randomness.length !== GQ_ROUNDS ||
-    randomness.some((r) => r <= 0n || r >= n)
+    !randomness.every((r) => inRange(r, 1n, n))
   ) {
     throw new RangeError(`Expected ${GQ_ROUNDS} random values in [1, n)`);
   }
 
   // Invert a blinded value: the running time of the Euclidean algorithm depends
   // on its input, and must not depend on the signature.
-  const blinding = randomBelow(n);
-  const blinded = (bytesToBigInt(signature) * blinding) % n;
-  const q = (blinding * modInverse(blinded, n)) % n;
+  const blinding = await randomBelow(n);
+  const blinded = (bytesToNumberBE(signature) * blinding) % n;
+  const q = (blinding * invert(blinded, n)) % n;
 
-  const commitments = randomness.map((r) => modPow(r, GQ_PUBLIC_EXPONENT, n));
-  const challenges = await hashChallenges(commitments, message, n);
-  const k = modulusByteLength(n);
+  const k = getFieldBytesLength(n);
+  const commitments = randomness.map((r) => pow(r, GQ_PUBLIC_EXPONENT, n));
+  const challenges = await hashChallenges(commitments, message, k);
   const responses = randomness.map((r, i) =>
-    bigIntToBytes((r * modPow(q, challengeAt(challenges, i), n)) % n, k),
+    numberToBytesBE(
+      (r * pow(q, bytesToNumberBE(challengeAt(challenges, i)), n)) % n,
+      k,
+    ),
   );
   return concatBytes(challenges, ...responses);
 }
@@ -225,23 +167,26 @@ export async function gqVerify(params: {
   n: bigint;
 }): Promise<boolean> {
   const { proof, identity, message, n } = params;
-  const k = modulusByteLength(n);
+  const { getFieldBytesLength, pow } =
+    await import("@noble/curves/abstract/modular.js");
+  const { bytesToNumberBE, equalBytes, inRange } =
+    await import("@noble/curves/utils.js");
+  const k = getFieldBytesLength(n);
   if (proof.length !== CHALLENGES_BYTES + GQ_ROUNDS * k) return false;
 
   const challenges = proof.subarray(0, CHALLENGES_BYTES);
   const responses = Array.from({ length: GQ_ROUNDS }, (_, i) => {
     const start = CHALLENGES_BYTES + i * k;
-    return bytesToBigInt(proof.subarray(start, start + k));
+    return bytesToNumberBE(proof.subarray(start, start + k));
   });
-  if (responses.some((s) => s === 0n || s >= n)) return false;
+  if (!responses.every((s) => inRange(s, 1n, n))) return false;
 
-  const g = await encodeIdentity(identity, n);
+  const g = await encodeIdentity(identity, k);
   const commitments = responses.map(
     (s, i) =>
-      (modPow(s, GQ_PUBLIC_EXPONENT, n) *
-        modPow(g, challengeAt(challenges, i), n)) %
+      (pow(s, GQ_PUBLIC_EXPONENT, n) *
+        pow(g, bytesToNumberBE(challengeAt(challenges, i)), n)) %
       n,
   );
-  const expected = await hashChallenges(commitments, message, n);
-  return expected.every((byte, i) => byte === challenges[i]);
+  return equalBytes(await hashChallenges(commitments, message, k), challenges);
 }

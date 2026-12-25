@@ -1,9 +1,11 @@
 import { createPublicKey } from "node:crypto";
 import type { JWK, JWTVerifyGetKey } from "jose";
 import type { JsonWebKey } from "node:crypto";
+import { bytesToNumberBE, numberToBytesBE } from "@noble/curves/utils.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
+  base64url,
   createLocalJWKSet,
   exportJWK,
   generateKeyPair,
@@ -21,15 +23,8 @@ import {
   verifyEveSsoAccessToken,
   verifyEveSsoPossessionProof,
 } from "../index";
-import { bytesToBase64Url } from "../utils/base64";
+import { gqRandomness, gqSign } from "../utils/gq";
 import {
-  bigIntToBytes,
-  bytesToBigInt,
-  gqRandomness,
-  gqSign,
-} from "../utils/gq";
-import {
-  decode,
   VECTOR,
   VECTOR_N,
   VECTOR_RANDOMNESS,
@@ -64,7 +59,7 @@ beforeAll(async () => {
   signingKey = pair.privateKey;
   publicKey = pair.publicKey;
   publicJwk = await exportJWK(publicKey);
-  modulus = bytesToBigInt(decode(publicJwk.n ?? ""));
+  modulus = bytesToNumberBE(base64url.decode(publicJwk.n ?? ""));
   jwks = await jwksOf(publicKey);
   foreignKey = foreign.privateKey;
   foreignJwks = await jwksOf(foreign.publicKey);
@@ -117,8 +112,7 @@ const verifyProof = (
     ...options,
   });
 
-const encodeText = (text: string) =>
-  bytesToBase64Url(new TextEncoder().encode(text));
+const encodeText = (text: string) => base64url.encode(text);
 const encodeJson = (value: unknown) => encodeText(JSON.stringify(value));
 
 const splitJwt = (jwt: string) => jwt.split(".") as [string, string, string];
@@ -140,12 +134,12 @@ const proveWithHeader = async (from: string, encodedHeader: string) => {
   const [, payload, signature] = splitJwt(from);
   const message = `${encodedHeader}.${payload}`;
   const bytes = await gqSign({
-    signature: decode(signature),
+    signature: base64url.decode(signature),
     message,
     n: modulus,
-    randomness: gqRandomness(modulus),
+    randomness: await gqRandomness(modulus),
   });
-  return `${message}.${bytesToBase64Url(bytes)}`;
+  return `${message}.${base64url.encode(bytes)}`;
 };
 
 const expectCode = async (
@@ -174,7 +168,7 @@ describe("fixed vector", () => {
   it("is reproduced byte for byte by the public function", async () => {
     const draws = [...VECTOR_RANDOMNESS];
     jest.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
-      (array as Uint8Array).set(bigIntToBytes(draws.shift() ?? 12345n, 256));
+      (array as Uint8Array).set(numberToBytesBE(draws.shift() ?? 12345n, 256));
       return array;
     });
 
@@ -275,6 +269,47 @@ describe("createEveSsoPossessionProof", () => {
     );
     await expectCode(createProof(`${header}.${payload}.AAAA`), "invalid_token");
   });
+
+  it("does not blame the token or key when Web Crypto fails", async () => {
+    const failure = new Error("not available");
+    jest.spyOn(crypto.subtle, "importKey").mockRejectedValue(failure);
+    await expect(createProof(token)).rejects.toBe(failure);
+  });
+
+  // The leading zero and the added n leave the value modulo n unchanged, so the
+  // arithmetic alone would accept both.
+  it("throws invalid_token for a signature out of range", async () => {
+    const withSignature = (from: string, bytes: Uint8Array) =>
+      [...splitJwt(from).slice(0, 2), base64url.encode(bytes)].join(".");
+    const signature = base64url.decode(splitJwt(token)[2]);
+
+    for (const bytes of [
+      Uint8Array.of(0, ...signature),
+      new Uint8Array(256),
+      numberToBytesBE(modulus, 256),
+    ]) {
+      await expectCode(
+        createProof(withSignature(token, bytes)),
+        "invalid_token",
+      );
+    }
+
+    // Adding n only fits in 256 bytes when the signature is small enough.
+    for (let i = 0; i < 2000; i++) {
+      const candidate = await mintToken({ jti: String(i) });
+      const shifted =
+        bytesToNumberBE(base64url.decode(splitJwt(candidate)[2])) + modulus;
+      if (shifted >= 1n << 2048n) continue;
+
+      await expect(createProof(candidate)).resolves.toBeDefined();
+      await expectCode(
+        createProof(withSignature(candidate, numberToBytesBE(shifted, 256))),
+        "invalid_token",
+      );
+      return;
+    }
+    throw new Error("No signature was small enough to have n added");
+  });
 });
 
 describe("verifyEveSsoPossessionProof", () => {
@@ -336,7 +371,7 @@ describe("verifyEveSsoPossessionProof", () => {
         ...encoder.encode(after),
       );
       await expectCode(
-        verifyProof(await proveWithHeader(token, bytesToBase64Url(header)), {
+        verifyProof(await proveWithHeader(token, base64url.encode(header)), {
           nonce: "\uFFFD",
         }),
         "malformed",
@@ -585,10 +620,10 @@ describe("verifyEveSsoPossessionProof", () => {
     it("rejects responses of 0 and n", async () => {
       const [header, payload, signature] = splitJwt(proof);
       for (const value of [0n, modulus]) {
-        const bytes = decode(signature).slice();
-        bytes.set(bigIntToBytes(value, 256), 32);
+        const bytes = base64url.decode(signature).slice();
+        bytes.set(numberToBytesBE(value, 256), 32);
         await expectCode(
-          verifyProof(`${header}.${payload}.${bytesToBase64Url(bytes)}`),
+          verifyProof(`${header}.${payload}.${base64url.encode(bytes)}`),
           "invalid_proof",
         );
       }
@@ -665,12 +700,26 @@ describe.each([
       }
     });
 
+    // Browsers refuse to import such a key, but Node.js does not, so what is
+    // imported has to be checked as well as the outcome.
+    it("accepts a JWK whose numbers start with a zero byte", async () => {
+      const importKey = jest.spyOn(crypto.subtle, "importKey");
+      const pad = (value = "") =>
+        base64url.encode(Uint8Array.of(0, ...base64url.decode(value)));
+      const key = { kty: "RSA", n: pad(publicJwk.n), e: pad(publicJwk.e) };
+
+      await expect(run(input(), { jwks: () => key })).resolves.toBeDefined();
+      for (const [, imported] of importKey.mock.calls) {
+        expect(imported).toMatchObject({ n: publicJwk.n, e: publicJwk.e });
+      }
+    });
+
     it("throws unsupported_key for a key it cannot use", async () => {
       const ofBits = (bits: number): JWK => ({
         kty: "RSA",
         e: "AQAB",
-        n: bytesToBase64Url(
-          bigIntToBytes((1n << BigInt(bits - 1)) + 1n, Math.ceil(bits / 8)),
+        n: base64url.encode(
+          numberToBytesBE((1n << BigInt(bits - 1)) + 1n, Math.ceil(bits / 8)),
         ),
       });
       const { d: _d, ...ecJwk } = await exportJWK(
@@ -715,8 +764,8 @@ describe.each([
     // Not the token's key, so failing later than the key check is the point.
     it("supports exactly 2048 to 4096 bits", async () => {
       for (const bits of [2048, 4096]) {
-        const n = bigIntToBytes((1n << BigInt(bits - 1)) + 1n, bits / 8);
-        const key = { kty: "RSA", e: "AQAB", n: bytesToBase64Url(n) };
+        const n = numberToBytesBE((1n << BigInt(bits - 1)) + 1n, bits / 8);
+        const key = { kty: "RSA", e: "AQAB", n: base64url.encode(n) };
         await expect(run(input(), { jwks: () => key })).rejects.toMatchObject({
           code: expect.stringMatching(/^invalid_(token|proof)$/) as string,
         });
@@ -763,11 +812,11 @@ describe("secrecy", () => {
       verifyProof(proof, { clientId: "x" }),
       verifyProof(proof, { jwks: foreignJwks }),
     ];
-    for (const attempt of attempts) {
-      const error = await attempt.then(
-        () => undefined,
-        (reason: unknown) => reason as EveSsoPossessionProofError,
-      );
+    for (const result of await Promise.allSettled(attempts)) {
+      const error =
+        result.status === "rejected"
+          ? (result.reason as EveSsoPossessionProofError)
+          : undefined;
       expect(error).toBeInstanceOf(EveSsoPossessionProofError);
       expect(error?.cause).toBeUndefined();
       const text = `${error?.message} ${JSON.stringify(error)}`;
