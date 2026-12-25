@@ -14,3 +14,8 @@ export function isStatusPageTab(
     value != null && (STATUS_PAGE_TABS as readonly string[]).includes(value)
   );
 }
+
+/** Ways of looking at the database tab, in display order. */
+export const DATABASE_VIEWS = ["table", "diagram"] as const;
+
+export type DatabaseView = (typeof DATABASE_VIEWS)[number];

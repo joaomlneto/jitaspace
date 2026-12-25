@@ -3,7 +3,8 @@ import "@testing-library/jest-dom/jest-globals";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 
 // Type-only import: erased at compile time, so it does not defeat the
 // jest.mock below the way a value import of the component would.
@@ -19,6 +20,13 @@ jest.mock("~/app/status/actions", () => ({
   getDatabaseStatus: () => mockGetDatabaseStatus(),
 }));
 
+// The diagram has its own test; here it only matters when it is shown.
+jest.mock("../components/Status/DatabaseDiagram", () => ({
+  DatabaseDiagram: ({ relations }: { relations: unknown[] }) => (
+    <div>Diagram with {relations.length} relation</div>
+  ),
+}));
+
 const statusFixture: DatabaseStatusResponse = {
   fetchedAt: new Date(Date.UTC(2026, 5, 10, 12, 0, 0)).toISOString(),
   staleMinutes: 5,
@@ -28,10 +36,19 @@ const statusFixture: DatabaseStatusResponse = {
     { name: "MarketGroup", label: "Market Group", rowCount: 50000 },
     { name: "SolarSystem", label: "Solar System", rowCount: 0 },
   ],
+  relations: [
+    {
+      table: "KillmailVictim",
+      references: "SolarSystem",
+      columns: ["solarSystemId"],
+      optional: false,
+      unique: false,
+    },
+  ],
   totals: { tables: 3, rows: 1284567 },
 };
 
-function renderDashboard() {
+function renderDashboard(searchParams = "") {
   const { DatabaseDashboard } =
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("../components/Status/DatabaseDashboard") as typeof DatabaseDashboardModule;
@@ -44,6 +61,7 @@ function renderDashboard() {
         <DatabaseDashboard />
       </QueryClientProvider>
     </MantineProvider>,
+    { wrapper: withNuqsTestingAdapter({ searchParams, hasMemory: true }) },
   );
 }
 
@@ -71,6 +89,31 @@ describe("DatabaseDashboard", () => {
     // (both via toLocaleString).
     expect(screen.getByText("1,284,567 records")).toBeInTheDocument();
     expect(screen.getAllByText("1,234,567").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("switches between the table and the diagram", async () => {
+    mockGetDatabaseStatus.mockResolvedValue(statusFixture);
+    renderDashboard();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Diagram" }));
+    expect(
+      await screen.findByText("Diagram with 1 relation"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Table" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["?view=diagram", "Diagram with 1 relation"],
+    // Unknown values fall back to the table.
+    ["?view=bogus", "Killmail Victim"],
+  ])("opens the view named by %s", async (searchParams, text) => {
+    mockGetDatabaseStatus.mockResolvedValue(statusFixture);
+    renderDashboard(searchParams);
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("shows an empty state when no tables are reported", async () => {

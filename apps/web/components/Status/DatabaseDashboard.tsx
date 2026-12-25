@@ -1,10 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   Alert,
   Badge,
   Group,
   Loader,
+  SegmentedControl,
   Stack,
   Table,
   Text,
@@ -12,13 +14,34 @@ import {
 } from "@mantine/core";
 import { IconAlertCircle, IconDatabase } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
+import { parseAsStringLiteral, useQueryState } from "nuqs";
 
 import { getDatabaseStatus } from "~/app/status/actions";
+import { DATABASE_VIEWS } from "~/app/status/tabs";
 import { DATABASE_STATUS_STALE_MINUTES } from "~/lib/databaseStatus";
 
 const REFETCH_INTERVAL_MS = DATABASE_STATUS_STALE_MINUTES * 60 * 1000;
 
+const CenteredLoader = () => (
+  <Group justify="center" py="xl">
+    <Loader size="sm" />
+  </Group>
+);
+
+// Loaded on demand: the diagram library is only needed in that view.
+const DatabaseDiagram = dynamic(
+  () => import("./DatabaseDiagram").then((module) => module.DatabaseDiagram),
+  { ssr: false, loading: CenteredLoader },
+);
+
 export function DatabaseDashboard() {
+  const [view, setView] = useQueryState(
+    "view",
+    parseAsStringLiteral(DATABASE_VIEWS)
+      .withDefault("table")
+      .withOptions({ history: "replace" }),
+  );
+
   const { data, error, isLoading } = useQuery({
     // Data comes from a server function (app/status/actions.ts), not a public
     // route — React Query invokes it like any async function. The server
@@ -42,18 +65,26 @@ export function DatabaseDashboard() {
             statistics · cached for {DATABASE_STATUS_STALE_MINUTES} minutes
           </Text>
         </Stack>
-        {data && !data.error && (
-          <Badge color="blue" variant="light">
-            {data.totals.rows.toLocaleString()} records
-          </Badge>
-        )}
+        <Group gap="sm">
+          {data && !data.error && (
+            <Badge color="blue" variant="light">
+              {data.totals.rows.toLocaleString()} records
+            </Badge>
+          )}
+          <SegmentedControl
+            aria-label="Database view"
+            size="xs"
+            value={view}
+            onChange={(value) => void setView(value)}
+            data={[
+              { value: "table", label: "Table" },
+              { value: "diagram", label: "Diagram" },
+            ]}
+          />
+        </Group>
       </Group>
 
-      {isLoading && (
-        <Group justify="center" py="xl">
-          <Loader size="sm" />
-        </Group>
-      )}
+      {isLoading && <CenteredLoader />}
 
       {error && (
         <Alert
@@ -77,7 +108,7 @@ export function DatabaseDashboard() {
 
       {data && !data.error && (
         <>
-          {data.tables.length === 0 ? (
+          {data.tables.length === 0 && (
             <Alert
               icon={<IconAlertCircle size="1rem" />}
               color="gray"
@@ -85,7 +116,11 @@ export function DatabaseDashboard() {
             >
               No tables were reported by the database.
             </Alert>
-          ) : (
+          )}
+          {data.tables.length > 0 && view === "diagram" && (
+            <DatabaseDiagram tables={data.tables} relations={data.relations} />
+          )}
+          {data.tables.length > 0 && view === "table" && (
             <Table
               withTableBorder
               striped

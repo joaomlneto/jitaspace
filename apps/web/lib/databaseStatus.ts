@@ -2,6 +2,9 @@
  * Types and pure aggregation logic for the database status server function
  * (`app/status/actions.ts`) and the status-page dashboard.
  *
+ * The relations are the database's own foreign keys, so the diagram shows what
+ * is deployed rather than what `schema.prisma` says on this commit.
+ *
  * The counts are PostgreSQL's estimated live row counts (read from
  * `pg_stat_user_tables.n_live_tup`), not exact
  * `count(*)` results — see `getDatabaseStatus` for why. This module only
@@ -28,6 +31,17 @@ export interface DatabaseTableStat {
   rowCount: number;
 }
 
+/** One foreign key: `table` holds `columns`, which point at a row of `references`. */
+export interface DatabaseRelation {
+  table: string;
+  references: string;
+  columns: string[];
+  /** A column of the key is nullable, so a row may point at nothing. */
+  optional: boolean;
+  /** At most one row of `table` can point at any given row of `references`. */
+  unique: boolean;
+}
+
 export interface DatabaseStatusResponse {
   fetchedAt: string;
   /** Server-side cache window, in minutes. */
@@ -41,6 +55,8 @@ export interface DatabaseStatusResponse {
   error?: string;
   /** All tables, sorted by descending row count. */
   tables: DatabaseTableStat[];
+  /** Foreign keys between those tables. */
+  relations: DatabaseRelation[];
   totals: {
     tables: number;
     rows: number;
@@ -84,11 +100,13 @@ export const humanizeTableName = (name: string): string => {
 
 export const buildDatabaseStatusResponse = ({
   rows,
+  relations = [],
   fetchedAt,
   staleMinutes = DATABASE_STATUS_STALE_MINUTES,
   error,
 }: {
   rows: { name: string; rowCount: number }[];
+  relations?: DatabaseRelation[];
   fetchedAt: Date;
   staleMinutes?: number;
   error?: string;
@@ -102,6 +120,9 @@ export const buildDatabaseStatusResponse = ({
     }))
     .sort((a, b) => b.rowCount - a.rowCount || a.name.localeCompare(b.name));
 
+  // A foreign key to a table that is not listed would have nowhere to go.
+  const tableNames = new Set(tables.map((table) => table.name));
+
   const rowsTotal = tables.reduce((sum, table) => sum + table.rowCount, 0);
 
   return {
@@ -110,6 +131,10 @@ export const buildDatabaseStatusResponse = ({
     approximate: true,
     ...(error ? { error } : {}),
     tables,
+    relations: relations.filter(
+      (relation) =>
+        tableNames.has(relation.table) && tableNames.has(relation.references),
+    ),
     totals: {
       tables: tables.length,
       rows: rowsTotal,

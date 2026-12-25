@@ -90,6 +90,29 @@ describe("buildDatabaseStatusResponse", () => {
     ).toBe(0);
   });
 
+  it("keeps only the relations between listed tables", () => {
+    const relation = {
+      table: "Type",
+      references: "Group",
+      columns: ["groupId"],
+      optional: false,
+      unique: false,
+    };
+    const response = buildDatabaseStatusResponse({
+      rows: [
+        { name: "Type", rowCount: 1 },
+        { name: "Group", rowCount: 1 },
+      ],
+      relations: [
+        relation,
+        { ...relation, references: "Unlisted" },
+        { ...relation, table: "Unlisted" },
+      ],
+      fetchedAt,
+    });
+    expect(response.relations).toEqual([relation]);
+  });
+
   it("returns an error payload with no tables", () => {
     const response = buildDatabaseStatusResponse({
       rows: [],
