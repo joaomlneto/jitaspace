@@ -12,18 +12,13 @@ import type {
 } from "./types";
 import { isNotificationEvent, NOTIFICATION_EVENTS } from "./events";
 import { escapeMarkdown, typeMessage } from "./messages";
-import {
-  ApplicationCommandOptionType,
-  EPHEMERAL,
-  InteractionResponseType,
-  InteractionType,
-} from "./types";
+import { EPHEMERAL, InteractionResponseType, InteractionType } from "./types";
 
 export interface InteractionDeps {
   db: Pick<Db, "discordNotificationRoute" | "type">;
   rest: DiscordRest;
   notify: Notify;
-  /** Discord user ids allowed to run `/notify`. Empty: nobody is. */
+  /** Discord user ids allowed to run the subscription commands. Empty: nobody is. */
   adminUserIds: ReadonlySet<string>;
   /** The site's origin, without a trailing slash. */
   siteUrl: string;
@@ -150,7 +145,14 @@ const testMessage = (event: NotificationEvent): DiscordMessage => ({
   ],
 });
 
-async function handleNotify(
+/** The commands that edit where events are posted. */
+const SUBSCRIPTION_COMMANDS = new Set([
+  "subscribe",
+  "unsubscribe",
+  "subscriptions",
+]);
+
+async function handleSubscriptions(
   interaction: Interaction,
   deps: InteractionDeps,
 ): Promise<InteractionResponse> {
@@ -161,23 +163,32 @@ async function handleNotify(
   const guildId = interaction.guild_id;
   if (!guildId) return privateReply("Run this in a server.");
 
-  const subcommand = interaction.data?.options?.find(
-    (option) => option.type === ApplicationCommandOptionType.SubCommand,
-  );
-  const options = subcommand?.options;
+  const options = interaction.data?.options;
   const event = optionValue(options, "event");
   const channelId = optionValue(options, "channel") ?? interaction.channel_id;
   const routes = deps.db.discordNotificationRoute;
 
-  switch (subcommand?.name) {
-    case "list": {
+  switch (interaction.data?.name) {
+    case "subscriptions": {
+      const test = optionValue(options, "test");
+      if (test !== undefined) {
+        if (!isNotificationEvent(test)) return privateReply("Pick an event.");
+        const { sent, failed } = await deps.notify(test, testMessage(test));
+        if (sent + failed === 0) {
+          return privateReply(`No channel receives **${test}**.`);
+        }
+        return privateReply(
+          `Sent to ${sent} channel${sent === 1 ? "" : "s"}` +
+            (failed > 0 ? `; ${failed} failed.` : "."),
+        );
+      }
       const list = await routes.findMany({
         where: { guildId },
         orderBy: [{ event: "asc" }, { channelId: "asc" }],
       });
       if (list.length === 0) {
         return privateReply(
-          "No events are posted in this server. Add one with `/notify subscribe`.",
+          "No events are posted in this server. Add one with `/subscribe`.",
         );
       }
       return privateReply(
@@ -228,20 +239,8 @@ async function handleNotify(
       );
     }
 
-    case "test": {
-      if (!isNotificationEvent(event)) return privateReply("Pick an event.");
-      const { sent, failed } = await deps.notify(event, testMessage(event));
-      if (sent + failed === 0) {
-        return privateReply(`No channel receives **${event}**.`);
-      }
-      return privateReply(
-        `Sent to ${sent} channel${sent === 1 ? "" : "s"}` +
-          (failed > 0 ? `; ${failed} failed.` : "."),
-      );
-    }
-
     default:
-      return privateReply("Unknown subcommand.");
+      return privateReply("Unknown command.");
   }
 }
 
@@ -276,7 +275,9 @@ export async function handleInteraction(
   if (interaction.type === InteractionType.ApplicationCommand) {
     try {
       if (command === "type") return await handleType(interaction, deps);
-      if (command === "notify") return await handleNotify(interaction, deps);
+      if (command && SUBSCRIPTION_COMMANDS.has(command)) {
+        return await handleSubscriptions(interaction, deps);
+      }
       return privateReply("Unknown command.");
     } catch (error) {
       onError(error);
