@@ -14,5 +14,6 @@ let remoteJwks: JWTVerifyGetKey | undefined;
  */
 export async function getEveSsoJwks(): Promise<JWTVerifyGetKey> {
   const { createRemoteJWKSet } = await import("jose");
-  return (remoteJwks ??= createRemoteJWKSet(new URL(EVE_SSO_JWKS_URI)));
+  remoteJwks ??= createRemoteJWKSet(new URL(EVE_SSO_JWKS_URI));
+  return remoteJwks;
 }
