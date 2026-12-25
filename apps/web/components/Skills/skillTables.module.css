@@ -1,0 +1,8 @@
+/* On a phone the tables scroll sideways; squeezed, these would break up. */
+.nowrap {
+  white-space: nowrap;
+}
+
+.badge {
+  flex-shrink: 0;
+}

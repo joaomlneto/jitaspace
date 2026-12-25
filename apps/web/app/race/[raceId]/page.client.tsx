@@ -52,7 +52,6 @@ import {
 
 import type { RacePageTab } from "./tabs";
 import type {
-  CharacterAttribute,
   RaceAttributeValues,
   RaceCloneSkillRow,
   RaceCorporationRow,
@@ -65,6 +64,7 @@ import type {
   RaceTableName,
   RaceTables,
 } from "./types";
+import type { CharacterAttribute } from "~/lib/skillTraining";
 import {
   BloodlineAnchor,
   CategoryAnchor,
@@ -94,8 +94,11 @@ import {
   preloadShipTreeTab,
 } from "~/components/ShipTree/LazyShipTreeTab";
 import { formatInteger as formatCount, formatCountOf } from "~/lib/format";
+import {
+  CHARACTER_ATTRIBUTE_LABELS,
+  CHARACTER_ATTRIBUTES,
+} from "~/lib/skillTraining";
 import { FetchedEntityHistory } from "../../history/EntityHistory";
-import { CHARACTER_ATTRIBUTES } from "./constants";
 import { DEFAULT_RACE_PAGE_TAB, isRacePageTab, RACE_PAGE_TABS } from "./tabs";
 
 export type PageProps = RacePageData;
@@ -125,14 +128,6 @@ function useRaceTable<K extends RaceTableName>(
     fetched.has(table) && race.counts[table] > 0,
   );
 }
-
-const ATTRIBUTE_LABELS: Record<CharacterAttribute, string> = {
-  intelligence: "Intelligence",
-  perception: "Perception",
-  charisma: "Charisma",
-  willpower: "Willpower",
-  memory: "Memory",
-};
 
 /** The first sentence of a description, for the hero's tagline. */
 function firstSentence(text: string): string {
@@ -170,7 +165,7 @@ function AttributeBars({ values }: Readonly<{ values: RaceAttributeValues }>) {
         <Stack key={attribute} gap={2}>
           <Group justify="space-between" gap={4} wrap="nowrap">
             <Text size="xs" c="dimmed">
-              {ATTRIBUTE_LABELS[attribute]}
+              {CHARACTER_ATTRIBUTE_LABELS[attribute]}
             </Text>
             <Text size="sm" fw={600} c="bright">
               {values[attribute]}
@@ -179,7 +174,7 @@ function AttributeBars({ values }: Readonly<{ values: RaceAttributeValues }>) {
           <Progress
             value={Math.min(100, (values[attribute] / ATTRIBUTE_SCALE) * 100)}
             size="sm"
-            aria-label={ATTRIBUTE_LABELS[attribute]}
+            aria-label={CHARACTER_ATTRIBUTE_LABELS[attribute]}
           />
         </Stack>
       ))}
@@ -200,7 +195,7 @@ function AttributeBonuses({
       {raised.map((attribute) => (
         <Badge key={attribute} size="sm" variant="light">
           {bonuses[attribute] > 0 ? "+" : ""}
-          {bonuses[attribute]} {ATTRIBUTE_LABELS[attribute]}
+          {bonuses[attribute]} {CHARACTER_ATTRIBUTE_LABELS[attribute]}
         </Badge>
       ))}
     </Group>
@@ -464,7 +459,7 @@ function skillNameCell(row: RaceSkillRow) {
 }
 
 const attributeLabel = (attribute: CharacterAttribute | null) =>
-  attribute === null ? null : ATTRIBUTE_LABELS[attribute];
+  attribute === null ? null : CHARACTER_ATTRIBUTE_LABELS[attribute];
 
 /** Columns every skill table shares: name, group, rank and attributes. */
 function skillColumns<T extends RaceSkillRow>(

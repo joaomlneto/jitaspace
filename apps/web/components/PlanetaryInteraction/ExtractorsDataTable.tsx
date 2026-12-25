@@ -8,6 +8,7 @@ import type { DataTableColumn } from "@jitaspace/datatable";
 import type { PiCatalog } from "./catalog";
 import type { ExtractorRow } from "./colonies";
 import { DataTable } from "~/components/DataTable";
+import { formatRelative } from "~/lib/format";
 import {
   CharacterCell,
   DimmedText,
@@ -23,7 +24,6 @@ import {
   COLONY_STATUS_COLORS,
   COLONY_STATUS_LABELS,
   EXTRACTOR_STATUSES,
-  formatRelative,
 } from "./colonies";
 
 const STATUS_OPTIONS = EXTRACTOR_STATUSES.map((status) => ({

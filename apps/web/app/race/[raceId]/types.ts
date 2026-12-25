@@ -9,14 +9,12 @@
  * See {@link RaceTables}.
  */
 
-import type { CHARACTER_ATTRIBUTES } from "./constants";
+import type { CharacterAttribute } from "~/lib/skillTraining";
 
 export interface RaceNamedEntity {
   id: number;
   name: string;
 }
-
-export type CharacterAttribute = (typeof CHARACTER_ATTRIBUTES)[number];
 
 export type RaceAttributeValues = Record<CharacterAttribute, number>;
 

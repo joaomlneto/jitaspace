@@ -481,12 +481,59 @@ describe("agents route server data", () => {
 });
 
 describe("skills route server data", () => {
-  it("passes the skill groups straight through", async () => {
-    const groups = [
-      { groupId: 255, name: "Gunnery", published: true, types: [] },
-    ];
-    groupFindMany.mockResolvedValue(groups);
-    expect(await propsOf("~/app/skills/page")).toEqual({ groups });
+  it("flattens the groups into skills with their rank and attributes", async () => {
+    groupFindMany.mockResolvedValue([
+      {
+        groupId: 255,
+        name: "Gunnery",
+        published: true,
+        types: [
+          {
+            typeId: 3300,
+            name: "Gunnery",
+            published: true,
+            attributes: [
+              { attributeId: 180, value: 167 },
+              { attributeId: 181, value: 168 },
+              { attributeId: 275, value: 1 },
+            ],
+          },
+        ],
+      },
+      {
+        groupId: 505,
+        name: "Fake Skills",
+        published: false,
+        types: [
+          { typeId: 9955, name: "Test", published: true, attributes: [] },
+        ],
+      },
+    ]);
+    const adapter = await propsOf("~/app/skills/page");
+    const page = adapter.children as ReactElement<{ catalog: unknown }>;
+    expect(page.props.catalog).toEqual([
+      {
+        typeId: 3300,
+        name: "Gunnery",
+        published: true,
+        groupId: 255,
+        groupName: "Gunnery",
+        rank: 1,
+        primaryAttribute: "perception",
+        secondaryAttribute: "willpower",
+      },
+      {
+        typeId: 9955,
+        name: "Test",
+        // Hidden with its group.
+        published: false,
+        groupId: 505,
+        groupName: "Fake Skills",
+        rank: null,
+        primaryAttribute: null,
+        secondaryAttribute: null,
+      },
+    ]);
   });
 });
 

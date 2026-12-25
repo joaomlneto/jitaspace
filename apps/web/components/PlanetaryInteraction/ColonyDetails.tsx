@@ -16,6 +16,7 @@ import type { ColonyLayout } from "@jitaspace/hooks";
 import type { PiCatalog } from "./catalog";
 import type { ColonyRow } from "./colonies";
 import { PlanetName } from "~/components/Text";
+import { formatRelative } from "~/lib/format";
 import { PIN_KIND_LABELS, PIN_KINDS } from "./catalog";
 import {
   CharacterCell,
@@ -28,7 +29,6 @@ import {
   StatusBadge,
   TypeCell,
 } from "./cells";
-import { formatRelative } from "./colonies";
 import { ColonyMap } from "./ColonyMap";
 
 export interface ColonyDetailsProps {

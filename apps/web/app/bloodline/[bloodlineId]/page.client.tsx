@@ -15,8 +15,8 @@ import { CorporationAvatar } from "@jitaspace/ui";
 import { CorporationAnchor, RaceAnchor, TypeAnchor } from "~/components/Anchor";
 import { RaceAvatar } from "~/components/Avatar";
 import { MailMessageViewer } from "~/components/EveMail";
-import { characterAttributes } from "~/components/Skills";
 import { BloodlineName, RaceName } from "~/components/Text";
+import { CHARACTER_ATTRIBUTES } from "~/lib/skillTraining";
 
 export default function Page() {
   const params = useParams();
@@ -78,7 +78,7 @@ export default function Page() {
           </Group>
         </Group>
         {bloodline &&
-          characterAttributes.map((attributeName) => (
+          CHARACTER_ATTRIBUTES.map((attributeName) => (
             <Group key={attributeName} justify="space-between">
               <Text>
                 {(attributeName as string)

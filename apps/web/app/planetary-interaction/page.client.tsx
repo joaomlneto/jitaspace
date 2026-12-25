@@ -42,7 +42,6 @@ import {
   colonyTotals,
   ExtractorsDataTable,
   ExtractorStatusChart,
-  formatRelative,
   parseColonyRowKey,
   PiPageHeader,
   ProductionChart,
@@ -51,9 +50,10 @@ import {
   toColonyRows,
   toExtractorRows,
   toStorageRows,
-  useNow,
 } from "~/components/PlanetaryInteraction";
 import { StatsGrid } from "~/components/UI";
+import { formatRelative } from "~/lib/format";
+import { useNow } from "~/lib/useNow";
 import { AccessStatusLine } from "./AccessStatusLine";
 
 const COLONY_SCOPES = [PLANETS_SCOPE];

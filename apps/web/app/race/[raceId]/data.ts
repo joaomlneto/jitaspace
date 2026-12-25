@@ -1,7 +1,6 @@
 import { cacheLife, cacheTag } from "next/cache";
 
 import type {
-  CharacterAttribute,
   RaceAgentCount,
   RaceAgentSummary,
   RaceAttributeValues,
@@ -19,25 +18,19 @@ import type {
   RaceStationTypeRow,
   RaceTables,
 } from "./types";
+import type { CharacterAttribute } from "~/lib/skillTraining";
 import { prisma } from "~/lib/db";
 import { cacheSdeRead, SDE_CACHE_TAG } from "~/lib/sdeCache";
+import {
+  CHARACTER_ATTRIBUTE_BY_DOGMA_ID,
+  PRIMARY_ATTRIBUTE_ID,
+  SECONDARY_ATTRIBUTE_ID,
+  SKILL_TIME_CONSTANT_ID,
+  skillPointsAt,
+} from "~/lib/skillTraining";
 
 const SHIP_CATEGORY_ID = 6;
 const SKILL_CATEGORY_ID = 16;
-
-/** A skill's two training attributes and its rank, as dogma attributes. */
-const PRIMARY_ATTRIBUTE_ID = 180;
-const SECONDARY_ATTRIBUTE_ID = 181;
-const SKILL_TIME_CONSTANT_ID = 275;
-
-/** The dogma attribute ids the training attributes above point at. */
-const CHARACTER_ATTRIBUTE_BY_DOGMA_ID = new Map<number, CharacterAttribute>([
-  [164, "charisma"],
-  [165, "intelligence"],
-  [166, "memory"],
-  [167, "perception"],
-  [168, "willpower"],
-]);
 
 /**
  * NPC corporation ids (`npcCorporationIdRanges` in `@jitaspace/esi-metadata`)
@@ -351,17 +344,6 @@ const bySkillGroup = <T extends { groupName: string; name: string }>(
   a: T,
   b: T,
 ) => a.groupName.localeCompare(b.groupName) || a.name.localeCompare(b.name);
-
-/**
- * Skill points at a level, from the skill's rank; null without a rank. The
- * game's formula, rounded up per skill (as `SkillTreeNavLink` computes it):
- * scaling a rounded rank-1 table instead overstates level II by a few points.
- */
-function skillPointsAt(level: number, rank: number | null): number | null {
-  if (rank === null) return null;
-  if (level <= 0) return 0;
-  return Math.ceil(250 * rank * Math.sqrt(32 ** (level - 1)));
-}
 
 /**
  * Builds a skill's row from the names and dogma attributes read for it: its

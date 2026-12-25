@@ -65,7 +65,7 @@ jest.mock("~/lib/eveOnlineLogin", () => ({
   loginWithEveOnline: (...args: unknown[]) => mockLogin(...args),
 }));
 let mockNow: number | null = NOW;
-jest.mock("~/components/PlanetaryInteraction/useNow", () => ({
+jest.mock("~/lib/useNow", () => ({
   useNow: () => mockNow,
 }));
 
