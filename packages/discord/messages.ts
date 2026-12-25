@@ -263,8 +263,11 @@ export function sdeSchemaDriftMessage({
         ({ path, from, to }) => `~ ${code(path)}: ${code(from)} → ${code(to)}`,
       ),
     ];
-    lines.push("", `**${escapeMarkdown(table)}**`);
-    lines.push(...entries.slice(0, MAX_LINES_PER_TABLE));
+    lines.push(
+      "",
+      `**${escapeMarkdown(table)}**`,
+      ...entries.slice(0, MAX_LINES_PER_TABLE),
+    );
     if (entries.length > MAX_LINES_PER_TABLE) {
       lines.push(`…and ${entries.length - MAX_LINES_PER_TABLE} more`);
     }
@@ -272,8 +275,8 @@ export function sdeSchemaDriftMessage({
   if (changelog.length > 0) {
     lines.push("", "**CCP's schema changelog**");
     for (const { date, afterBuildNumber, notes } of changelog) {
-      lines.push(`*${date}, after build ${afterBuildNumber}*`);
       lines.push(
+        `*${date}, after build ${afterBuildNumber}*`,
         ...notes
           .slice(0, MAX_LINES_PER_TABLE)
           .map((note) => `• ${escapeMarkdown(truncate(note, 200))}`),

@@ -14,6 +14,7 @@ import {
   fetchLiveSdeSchema,
   flattenTableSchema,
   hasSchemaDrift,
+  isSdeRelease,
   sdeReleaseId,
 } from "../jobs/scrape/sde/sdeSchemaDrift";
 
@@ -176,6 +177,18 @@ describe("sdeReleaseId", () => {
   });
 });
 
+describe("isSdeRelease", () => {
+  it.each([
+    ["latest", true],
+    ["20261217T111834Z", true],
+    ["2026-12-17T11:18:34Z", false],
+    ["../latest", false],
+    ["", false],
+  ])("%j is %s", (release, expected) => {
+    expect(isSdeRelease(release)).toBe(expected);
+  });
+});
+
 describe("fetchLiveSdeSchema", () => {
   const files: Record<string, string> = {
     "latest/": JSON.stringify({
@@ -209,6 +222,25 @@ describe("fetchLiveSdeSchema", () => {
     await expect(
       fetchLiveSdeSchema(fetchText, "20200101T000000Z"),
     ).resolves.toBeNull();
+  });
+
+  it("refuses a release that is not an id before fetching anything", async () => {
+    fetchText.mockClear();
+
+    await expect(fetchLiveSdeSchema(fetchText, "../x")).rejects.toThrow(
+      "Not an SDE release",
+    );
+    expect(fetchText).not.toHaveBeenCalled();
+  });
+
+  it("refuses an index that names no release", async () => {
+    const odd = jest.fn((_file: string) =>
+      Promise.resolve(
+        JSON.stringify({ buildNumber: 1, release: "../x", tables: {} }),
+      ),
+    );
+
+    await expect(fetchLiveSdeSchema(odd)).rejects.toThrow("names no release");
   });
 });
 

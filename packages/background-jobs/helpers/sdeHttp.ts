@@ -15,6 +15,17 @@ import { JITASPACE_USER_AGENT } from "./refResolution";
 
 const SDE_HTTP_ROOT = "https://sde.evetech.net/tranquility";
 
+/**
+ * A path under the root: segments of letters, digits, `_`, `-` and `.`, but
+ * never `..`, optionally ending in `/`. Anything else could reach outside it.
+ */
+const SDE_PATH = /^(?!.*(?:^|\/)\.\.(?:\/|$))[\w.-]+(?:\/[\w.-]+)*\/?$/;
+
+function sdeUrl(path: string): string {
+  if (!SDE_PATH.test(path)) throw new SdeHttpError(`Not an SDE path: ${path}`);
+  return `${SDE_HTTP_ROOT}/${path}`;
+}
+
 const MAX_ATTEMPTS = 6;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -29,7 +40,7 @@ const isRetryableStatus = (status: number) => status === 429 || status >= 500;
  * worth retrying.
  */
 async function fetchOnce(path: string): Promise<Response | null> {
-  const res = await fetch(`${SDE_HTTP_ROOT}/${path}`, {
+  const res = await fetch(sdeUrl(path), {
     headers: { "User-Agent": JITASPACE_USER_AGENT },
     signal: AbortSignal.timeout(60_000),
   });

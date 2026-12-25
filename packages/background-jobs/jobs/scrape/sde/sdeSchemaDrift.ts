@@ -49,17 +49,30 @@ export interface SdeSchemaSnapshot {
 
 const DEFS_PREFIX = "#/$defs/";
 
-/** Orders `[key, value]` entries by key, in code-point order like `sort()`. */
+/**
+ * Code-point order, as a bare `sort()` gives. Not `localeCompare`: the order
+ * is written to the committed snapshot, so it must not depend on the locale.
+ */
+const byCodePoint = (a: string, b: string): number => {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+};
+
+/** Orders `[key, value]` entries by key. */
 const byKey = ([a]: [string, unknown], [b]: [string, unknown]) =>
-  a < b ? -1 : a > b ? 1 : 0;
+  byCodePoint(a, b);
+
+function typeOf(node: SdeJsonSchema): string {
+  if (Array.isArray(node.type)) return node.type.join("|");
+  if (node.type) return node.type;
+  return node.properties ? "object" : "unknown";
+}
 
 function signature(node: SdeJsonSchema, optional: boolean): string {
-  const type = Array.isArray(node.type)
-    ? node.type.join("|")
-    : (node.type ?? (node.properties ? "object" : "unknown"));
+  const type = typeOf(node);
   let sig = node.format ? `${type}/${node.format}` : type;
   if (node.enum) {
-    const values = node.enum.map((value) => String(value)).sort();
+    const values = node.enum.map(String).sort(byCodePoint);
     sig += ` enum(${values.join("|")})`;
   }
   return optional ? `${sig}?` : sig;
@@ -131,7 +144,7 @@ export interface SdeSchemaDrift {
 }
 
 const sortedKeys = (record: Record<string, unknown>) =>
-  Object.keys(record).sort();
+  Object.keys(record).sort(byCodePoint);
 
 /** Compare the live schema with the snapshot. */
 export function diffSdeSchemas(
@@ -208,6 +221,10 @@ export const changelogSince = (
 ): SdeSchemaChangelogEntry[] =>
   entries.filter((entry) => entry.afterBuildNumber >= buildNumber);
 
+/** A release sde.evetech.net could serve: `latest`, or an id such as `20261217T111834Z`. */
+export const isSdeRelease = (release: string): boolean =>
+  release === "latest" || /^\d{8}T\d{6}Z$/.test(release);
+
 /**
  * The sde.evetech.net release id for an SDE release date: `20261217T111834Z`
  * for `2026-12-17T11:18:34Z` (or `…34.000Z`, as a parsed `_sde.yaml` gives it).
@@ -236,6 +253,9 @@ export async function fetchLiveSdeSchema(
   release = "latest",
   concurrency = 8,
 ): Promise<LiveSdeSchema | null> {
+  if (!isSdeRelease(release)) {
+    throw new Error(`Not an SDE release: ${JSON.stringify(release)}`);
+  }
   const indexText = await fetchText(`${release}/`);
   if (indexText === null) return null;
   const index = JSON.parse(indexText) as {
@@ -243,12 +263,17 @@ export async function fetchLiveSdeSchema(
     release: string;
     tables: Record<string, unknown>;
   };
+  if (index.release === "latest" || !isSdeRelease(index.release)) {
+    throw new Error(
+      `SDE index names no release: ${JSON.stringify(index.release)}`,
+    );
+  }
 
   // `_changes` and `_schemaChangelog` are CCP's metadata about the release,
   // not SDE data, and the archive does not ship them.
   const names = Object.keys(index.tables)
     .filter((name) => !name.startsWith("_"))
-    .sort();
+    .sort(byCodePoint);
   const tables: Record<string, SdeTableShape> = {};
   const queue = [...names];
   const worker = async () => {

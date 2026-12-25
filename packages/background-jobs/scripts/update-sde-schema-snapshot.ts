@@ -13,7 +13,10 @@ import { join } from "node:path";
 
 import type { SdeSchemaSnapshot } from "../jobs/scrape/sde/sdeSchemaDrift";
 import { fetchSdeText } from "../helpers/sdeHttp";
-import { fetchLiveSdeSchema } from "../jobs/scrape/sde/sdeSchemaDrift";
+import {
+  fetchLiveSdeSchema,
+  isSdeRelease,
+} from "../jobs/scrape/sde/sdeSchemaDrift";
 
 const SNAPSHOT_PATH = join(
   import.meta.dirname,
@@ -25,6 +28,9 @@ const SNAPSHOT_PATH = join(
 );
 
 const release = process.argv[2] ?? "latest";
+if (!isSdeRelease(release)) {
+  throw new Error("The release is `latest` or an id such as 20261217T111834Z.");
+}
 const live = await fetchLiveSdeSchema(fetchSdeText, release);
 if (!live) {
   throw new Error(`SDE release ${release} is not served by sde.evetech.net`);
@@ -42,5 +48,5 @@ const fields = Object.values(live.tables).reduce(
   0,
 );
 console.log(
-  `Wrote the schema of SDE build ${live.buildNumber} (${live.release}): ${Object.keys(live.tables).length} tables, ${fields} fields.`,
+  `Wrote the schema of SDE build ${Number(live.buildNumber)}: ${Object.keys(live.tables).length} tables, ${fields} fields.`,
 );
