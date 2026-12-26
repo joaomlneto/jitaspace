@@ -1,0 +1,13 @@
+{
+  "extends": "@jitaspace/tsconfig/base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "paths": {
+      "~/*": ["../web/*"]
+    },
+    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo.json"
+  },
+  "include": [".", ".storybook/*.ts", ".storybook/*.tsx"],
+  "exclude": ["node_modules", "storybook-static"]
+}
