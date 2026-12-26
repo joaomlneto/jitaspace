@@ -1,5 +1,5 @@
 /**
- * Refresh `swagger.json` and `src/tables.ts` from the live SDE: reads the
+ * Refresh `openapi.json` and `src/tables.ts` from the live SDE: reads the
  * index of the current release, downloads every data table's record schema,
  * and assembles them (see `./openapi.ts`). Run it when CCP changes a table's
  * shape, then `pnpm kubb:generate` and review the diff.
@@ -54,7 +54,7 @@ await Promise.all(
 
 const { document, tables } = assembleOpenApi(index, schemas);
 await writeFile(
-  path.join(root, "swagger.json"),
+  path.join(root, "openapi.json"),
   `${JSON.stringify(document, null, 2)}\n`,
 );
 

@@ -12,7 +12,7 @@ export default defineConfig(() => {
       // Assembled from the record schemas CCP publishes with each SDE table
       // (the SDE has no OpenAPI document of its own); see
       // scripts/download-schema.ts.
-      path: "./swagger.json",
+      path: "./openapi.json",
     },
     output: {
       path: "./src/generated",

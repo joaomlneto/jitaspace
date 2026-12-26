@@ -1,0 +1,4 @@
+# Downloaded or assembled by each package's `download-schema` script: collapse
+# them in GitHub diffs. zKillboard's is written by hand, so it stays visible.
+packages/*-client/openapi.json linguist-generated
+packages/zkillboard-client/openapi.json -linguist-generated
