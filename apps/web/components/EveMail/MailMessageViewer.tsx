@@ -1,6 +1,7 @@
 "use client";
 
 import type { RichTextEditorProps } from "@mantine/tiptap";
+import { useMounted } from "@mantine/hooks";
 import { openModal } from "@mantine/modals";
 
 import {
@@ -28,7 +29,29 @@ type MailMessageViewerProps = Omit<
   channelLinkColor?: string;
 };
 
-export function MailMessageViewer({
+/** The text without its formatting. */
+function PlainMessage({ content }: Readonly<{ content: string }>) {
+  return <div className={styles.content}>{stripEveMarkup(content)}</div>;
+}
+
+/**
+ * Shows the plain text on the server and until the page has loaded, so that it
+ * is in the HTML search engines read, then the formatted text.
+ *
+ * The editor must not even start on the server: TipTap's hook calls
+ * `Math.random()`, and Next leaves whatever does that out of a cached page, up
+ * to the nearest `<Suspense>`. On the entity pages that is the whole page.
+ */
+export function MailMessageViewer(props: MailMessageViewerProps) {
+  const mounted = useMounted();
+  return mounted ? (
+    <FormattedMessage {...props} />
+  ) : (
+    <PlainMessage content={props.content} />
+  );
+}
+
+function FormattedMessage({
   content,
   internalLinkColor = "#d98d00",
   externalLinkColor = "#ffd700",
@@ -54,13 +77,9 @@ export function MailMessageViewer({
     return externalLinkColor;
   };
 
-  // `editor` is null on the server and on the first render (TipTap creates it in
-  // an effect after mount; see useEveEditor). Show the plain text until then, so
-  // it is in the HTML that search engines read; the editor re-renders this
-  // component with the formatted text once it exists.
-  if (!editor) {
-    return <div className={styles.content}>{stripEveMarkup(content)}</div>;
-  }
+  // `editor` is null on the first render: TipTap creates it in an effect after
+  // mount (see useEveEditor), then re-renders this component.
+  if (!editor) return <PlainMessage content={content} />;
 
   const html = editor
     .getHTML()

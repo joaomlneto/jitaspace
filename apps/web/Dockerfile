@@ -67,7 +67,13 @@ COPY --from=manifests /out .
 # Install scripts need the source, so they run in `pnpm rebuild` below.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
-COPY . .
+# Named one by one so that a stray file at the repository root never reaches the
+# image. .gitignore: without git, Turbo reads it to leave node_modules and build
+# output out of its hashes.
+COPY .gitignore turbo.json ./
+COPY apps ./apps
+COPY packages ./packages
+COPY tooling ./tooling
 RUN pnpm rebuild
 RUN pnpm db:generate
 

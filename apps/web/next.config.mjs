@@ -53,7 +53,7 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  *   - font:    none — the app loads no web fonts.
  *   - worker:  `blob:` for Sentry Session Replay's compression Web Worker.
  *   - connect: data the client-side hooks (React Query / SWR) fetch directly —
- *              the EVE data plane (ESI, the self-hosted SDE, the EVE-Kill / EVE
+ *              the EVE data plane (ESI, CCP's SDE over HTTP, the EVE-Kill / EVE
  *              Tycoon / Fuzzwork market APIs, and the zKillboard killmail API),
  *              `images.evetech.net` (also fetched as JSON to choose an image
  *              variant, so it's in `connect-src` as well as `img-src`), Google
@@ -94,10 +94,10 @@ const contentSecurityPolicy = [
   // needing connect-src as well as img-src). The same-origin Sentry
   // (tunnel route) and PostHog (`/ingest`) proxies are covered by 'self'; don't
   // list them as bare paths, which aren't valid CSP sources and are ignored with
-  // a console error on every page load. Static EVE reference data is no longer fetched from
-  // the self-hosted SDE service: it is resolved from our own database, on the
-  // server or through same-origin server actions, both covered by 'self'.
-  "connect-src 'self' https://esi.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com https://cloudflareinsights.com",
+  // a console error on every page load. Static EVE reference data the browser
+  // still needs comes from CCP's SDE over HTTP (`sde.evetech.net`), read by the
+  // `@jitaspace/hooks` universe hooks through `@jitaspace/sde-client`.
+  "connect-src 'self' https://esi.evetech.net https://sde.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com https://cloudflareinsights.com",
   "frame-ancestors 'none'",
   // Sentry Security (CSP) endpoint derived from the browser DSN — see the note
   // above on why this is NOT the Sentry tunnel. TODO: `report-uri` is
@@ -196,6 +196,7 @@ const config = {
     "@jitaspace/eve-icons",
     "@jitaspace/hooks",
     "@jitaspace/kv",
+    "@jitaspace/sde-client",
     "@jitaspace/sde-utils",
     "@jitaspace/ship-tree",
     "@jitaspace/solar-system-map",

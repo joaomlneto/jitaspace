@@ -272,6 +272,9 @@ importers:
       '@jitaspace/kv':
         specifier: workspace:*
         version: link:../../packages/kv
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../../packages/sde-client
       '@jitaspace/ship-tree':
         specifier: workspace:*
         version: link:../../packages/ship-tree
@@ -616,6 +619,12 @@ importers:
       '@jitaspace/esi-metadata':
         specifier: workspace:*
         version: link:../esi-metadata
+      '@noble/curves':
+        specifier: ^2
+        version: 2.5.2
+      '@noble/hashes':
+        specifier: ^2
+        version: 2.5.1
       jose:
         specifier: ^6.2.3
         version: 6.2.3
@@ -1575,6 +1584,15 @@ importers:
       '@kubb/plugin-zod':
         specifier: ^4.38.0
         version: 4.38.0(@kubb/fabric-core@0.14.0)
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40(@swc/helpers@0.5.23)
+      '@swc/jest':
+        specifier: ^0.2.39
+        version: 0.2.39(@swc/core@1.15.40(@swc/helpers@0.5.23))
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
       '@types/node':
         specifier: ^24.12.4
         version: 24.12.4
@@ -1584,6 +1602,9 @@ importers:
       eslint:
         specifier: ^9.39.4
         version: 9.39.4(jiti@2.7.0)
+      jest:
+        specifier: ^30.4.2
+        version: 30.4.2(@types/node@24.12.4)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@24.12.4)(typescript@6.0.3))
       prettier:
         specifier: ^3.8.3
         version: 3.8.3
@@ -1727,6 +1748,9 @@ importers:
       '@jitaspace/fuzzworks-market-client':
         specifier: workspace:*
         version: link:../fuzzworks-market-client
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../sde-client
       '@react-hook/cache':
         specifier: ^1.1.1
         version: 1.1.1(react@19.2.6)
@@ -1843,6 +1867,73 @@ importers:
       prettier:
         specifier: ^3.8.3
         version: 3.8.3
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
+  packages/sde-client:
+    dependencies:
+      axios:
+        specifier: ^1.16.1
+        version: 1.20.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@jest/globals':
+        specifier: ^30.4.1
+        version: 30.4.1
+      '@jitaspace/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint
+      '@jitaspace/prettier-config':
+        specifier: workspace:*
+        version: link:../../tooling/prettier
+      '@jitaspace/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      '@kubb/cli':
+        specifier: ^4.38.0
+        version: 4.38.0(@kubb/fabric-core@0.14.0)(@kubb/react-fabric@0.14.0)(typescript@6.0.3)
+      '@kubb/core':
+        specifier: ^4.38.0
+        version: 4.38.0(@kubb/fabric-core@0.14.0)(@kubb/react-fabric@0.14.0)
+      '@kubb/plugin-client':
+        specifier: ^4.38.0
+        version: 4.38.0(@kubb/fabric-core@0.14.0)(@kubb/react-fabric@0.14.0)(axios@1.20.0)
+      '@kubb/plugin-oas':
+        specifier: ^4.38.0
+        version: 4.38.0(@kubb/fabric-core@0.14.0)(@kubb/react-fabric@0.14.0)
+      '@kubb/plugin-ts':
+        specifier: ^4.38.0
+        version: 4.38.0(@kubb/react-fabric@0.14.0)
+      '@kubb/plugin-zod':
+        specifier: ^4.38.0
+        version: 4.38.0(@kubb/fabric-core@0.14.0)
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40(@swc/helpers@0.5.23)
+      '@swc/jest':
+        specifier: ^0.2.39
+        version: 0.2.39(@swc/core@1.15.40(@swc/helpers@0.5.23))
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.19.2
+      eslint:
+        specifier: ^9.39.4
+        version: 9.39.4(jiti@2.7.0)
+      jest:
+        specifier: ^30.4.2
+        version: 30.4.2(@types/node@24.19.2)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@24.19.2)(typescript@6.0.3))
+      prettier:
+        specifier: ^3.8.3
+        version: 3.8.3
+      tsx:
+        specifier: ^4.22.3
+        version: 4.22.3
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -4503,6 +4594,14 @@ packages:
     peerDependencies:
       next: ^13.0.0 || ^14.0.0 || ^15.0.0 || ^16.0.0
       react: ^18.2.0 || 19.0.0-rc-de68d2f4-20241204 || ^19.0.0
+
+  '@noble/curves@2.5.2':
+    resolution: {integrity: sha512-3bU/EFdhd0MOqZOtnbY3LleUMT4ZFoGJxSWo8vZkmDnsxcQ3iUPHJ0F9PV6nQHo3RAaAG9VGy/OJYQUCk93meQ==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/hashes@2.5.1':
+    resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
+    engines: {node: '>= 20.19.0'}
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -14677,6 +14776,12 @@ snapshots:
       react: 19.2.6
       third-party-capital: 1.0.20
 
+  '@noble/curves@2.5.2':
+    dependencies:
+      '@noble/hashes': 2.5.1
+
+  '@noble/hashes@2.5.1': {}
+
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
       '@nodelib/fs.stat': 2.0.5
@@ -18534,8 +18639,8 @@ snapshots:
       '@babel/parser': 7.27.5
       eslint: 9.39.4(jiti@2.7.0)
       hermes-parser: 0.25.1
-      zod: 4.5.4
-      zod-validation-error: 4.0.2(zod@4.5.4)
+      zod: 4.6.7
+      zod-validation-error: 4.0.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -24156,9 +24261,9 @@ snapshots:
     dependencies:
       zod: 4.5.4
 
-  zod-validation-error@4.0.2(zod@4.5.4):
+  zod-validation-error@4.0.2(zod@4.6.7):
     dependencies:
-      zod: 4.5.4
+      zod: 4.6.7
 
   zod-validation-error@5.0.0(zod@4.5.4):
     dependencies:
