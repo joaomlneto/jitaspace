@@ -13,6 +13,9 @@ export const WATER = 3645;
 export const ELECTROLYTES = 2390;
 export const COOLANT = 9832;
 
+export const BARREN = 2016;
+export const GAS = 13;
+
 export const COMMAND_CENTER = 2254;
 export const ECU = 3060;
 export const BASIC_PROCESSOR = 2473;
@@ -127,6 +130,14 @@ export const CATALOG: PiCatalog = {
     ),
     [LAUNCHPAD]: type(LAUNCHPAD, "Barren Launchpad", 1030, "Spaceports", null),
   },
+  planets: [
+    { typeId: BARREN, name: "Barren", resourceTypeIds: [AQUEOUS_LIQUIDS] },
+    {
+      typeId: GAS,
+      name: "Gas",
+      resourceTypeIds: [AQUEOUS_LIQUIDS, IONIC_SOLUTIONS],
+    },
+  ],
 };
 
 export const NOW = Date.parse("2026-11-01T12:00:00Z");
