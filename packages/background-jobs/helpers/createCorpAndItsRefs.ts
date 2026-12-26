@@ -11,12 +11,14 @@
  */
 import pLimit from "p-limit";
 
+import type { SdeRecords, SdeTableName } from "@jitaspace/sde-client";
 import {
   getAlliancesAllianceId,
   getCharactersDetail,
   getCorporationsCorporationId,
   getWarsWarId,
 } from "@jitaspace/esi-client";
+import { fetchSdeRecord, fetchSdeTable } from "@jitaspace/sde-client";
 
 import type {
   Alliance,
@@ -37,16 +39,8 @@ import {
   fetchEveKill,
   NOT_FOUND,
   withEsiRetry,
+  withSdeRetry,
 } from "./refResolution";
-import {
-  enString,
-  optionalNumber,
-  plainString,
-  requiredBoolean,
-  requiredNumber,
-  subRecord,
-} from "./sdeFields";
-import { fetchSdeRecord, fetchSdeTable } from "./sdeHttp";
 
 // Columns on the ESI-scraped Character table that only an SDE ingest writes, so
 // the ESI row builder here must not claim to supply them (see sdeOwnedColumns.ts).
@@ -764,32 +758,47 @@ const existingSolarSystemIds = async (ids: number[]) =>
     ).map((system) => system.solarSystemId),
   );
 
+/**
+ * A small SDE table, by its records' keys. Only for the small tables; the big
+ * ones are what the ingest jobs are for.
+ */
+const fetchSdeTableByKey = async <T extends SdeTableName>(
+  table: T,
+  keyOf: (record: SdeRecords[T]) => number,
+): Promise<Map<number, SdeRecords[T]>> => {
+  const records = await withSdeRetry(`SDE ${table}`, (signal) =>
+    fetchSdeTable(table, signal),
+  );
+  if (!records) throw new Error(`SDE table ${table} does not exist`);
+  return new Map(records.map((record) => [keyOf(record), record]));
+};
+
 const fetchBloodlinesFromSde = async (
   bloodlineIds: number[],
 ): Promise<Row<Bloodline>[]> => {
   const [bloodlines, races] = await Promise.all([
-    fetchSdeTable("bloodlines"),
-    fetchSdeTable("races"),
+    fetchSdeTableByKey("bloodlines", (record) => record.bloodlineID),
+    fetchSdeTableByKey("races", (record) => record.raceID),
   ]);
   return bloodlineIds.flatMap((bloodlineId) => {
     const record = bloodlines.get(bloodlineId);
     if (!record) return [];
-    const raceId = requiredNumber(record.raceID);
+    const raceId = record.raceID;
     return [
       {
         bloodlineId,
-        corporationId: requiredNumber(record.corporationID),
-        name: enString(record.name) ?? "",
-        description: enString(record.description) ?? "",
+        corporationId: record.corporationID,
+        name: record.name.en,
+        description: record.description?.en ?? "",
         // A bloodline starts in its race's ship (see ingestSdeBloodlines).
-        shipTypeId: optionalNumber(races.get(raceId)?.shipTypeID),
+        shipTypeId: races.get(raceId)?.shipTypeID ?? null,
         raceId,
-        charisma: requiredNumber(record.charisma),
-        intelligence: requiredNumber(record.intelligence),
-        memory: requiredNumber(record.memory),
-        perception: requiredNumber(record.perception),
-        willpower: requiredNumber(record.willpower),
-        iconId: optionalNumber(record.iconID),
+        charisma: record.charisma,
+        intelligence: record.intelligence,
+        memory: record.memory,
+        perception: record.perception,
+        willpower: record.willpower,
+        iconId: record.iconID ?? null,
         isDeleted: false,
       },
     ];
@@ -939,38 +948,39 @@ const fetchCorporationsFromEsi = (
 const fetchFactionsFromSde = async (
   factionIds: number[],
 ): Promise<Row<Faction>[]> => {
-  const factions = await fetchSdeTable("factions");
+  const factions = await fetchSdeTableByKey(
+    "factions",
+    (record) => record.factionID,
+  );
   const systemIds = await existingSolarSystemIds(
     factionIds.flatMap((factionId) => {
-      const systemId = optionalNumber(factions.get(factionId)?.solarSystemID);
-      return systemId === null ? [] : [systemId];
+      const systemId = factions.get(factionId)?.solarSystemID;
+      return systemId === undefined ? [] : [systemId];
     }),
   );
   return factionIds.flatMap((factionId) => {
     const record = factions.get(factionId);
     if (!record) return [];
-    const solarSystemId = optionalNumber(record.solarSystemID);
     return [
       {
         factionId,
-        name: enString(record.name) ?? "",
-        description: enString(record.description) ?? "",
-        isUnique: requiredBoolean(record.uniqueName),
-        corporationId: optionalNumber(record.corporationID),
-        militiaCorporationId: optionalNumber(record.militiaCorporationID),
-        sizeFactor: requiredNumber(record.sizeFactor),
+        name: record.name.en,
+        description: record.description?.en ?? "",
+        isUnique: record.uniqueName,
+        corporationId: record.corporationID ?? null,
+        militiaCorporationId: record.militiaCorporationID ?? null,
+        sizeFactor: record.sizeFactor,
         // Set once the map is in: the faction's home system may not be yet.
-        solarSystemId:
-          solarSystemId !== null && systemIds.has(solarSystemId)
-            ? solarSystemId
-            : null,
+        solarSystemId: systemIds.has(record.solarSystemID)
+          ? record.solarSystemID
+          : null,
         // ingestSdeFactions counts these from npcStations; it fills them in.
         stationCount: 0,
         stationSystemCount: 0,
-        flatLogo: plainString(record.flatLogo),
-        flatLogoWithName: plainString(record.flatLogoWithName),
-        iconId: optionalNumber(record.iconID),
-        shortDescription: enString(record.shortDescription),
+        flatLogo: record.flatLogo ?? null,
+        flatLogoWithName: record.flatLogoWithName ?? null,
+        iconId: record.iconID,
+        shortDescription: record.shortDescription?.en ?? null,
         isDeleted: false,
       },
     ];
@@ -978,20 +988,20 @@ const fetchFactionsFromSde = async (
 };
 
 const fetchRacesFromSde = async (raceIds: number[]): Promise<Row<Race>[]> => {
-  const races = await fetchSdeTable("races");
+  const races = await fetchSdeTableByKey("races", (record) => record.raceID);
   return raceIds.flatMap((raceId) => {
     const record = races.get(raceId);
     if (!record) return [];
     return [
       {
         raceId,
-        name: enString(record.name) ?? "",
-        description: enString(record.description),
+        name: record.name.en,
+        description: record.description?.en ?? null,
         // ESI's `alliance_id`. The SDE does not say which faction a race
         // belongs to, so a race first seen this way has none.
         factionId: null,
-        shipTypeId: optionalNumber(record.shipTypeID),
-        iconId: optionalNumber(record.iconID),
+        shipTypeId: record.shipTypeID ?? null,
+        iconId: record.iconID ?? null,
         isDeleted: false,
       },
     ];
@@ -1002,7 +1012,10 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
   Promise.all(
     stationIds.map((stationId) =>
       limit(async (): Promise<Row<Station>> => {
-        const record = await fetchSdeRecord("npcStations", stationId);
+        const record = await withSdeRetry(
+          `SDE station ${stationId}`,
+          (signal) => fetchSdeRecord("npcStations", stationId, signal),
+        );
         if (!record) {
           // Not an NPC station (e.g. an Upwell structure) and no other source
           // lists stations: store a marker.
@@ -1027,8 +1040,7 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
             isDeleted: true,
           };
         }
-        const typeId = requiredNumber(record.typeID);
-        const solarSystemId = requiredNumber(record.solarSystemID);
+        const { typeID: typeId, solarSystemID: solarSystemId } = record;
         const [systemIds, type] = await Promise.all([
           existingSolarSystemIds([solarSystemId]),
           prisma.type.findUnique({
@@ -1044,7 +1056,6 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
                 select: { raceId: true },
                 where: { raceId: type.raceId },
               });
-        const position = subRecord(record.position);
         return {
           stationId,
           // The SDE has no station names; ingestSdeStations builds them from
@@ -1055,18 +1066,16 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
           // ESI-only, and ESI no longer serves stations.
           maxDockableShipVolume: null,
           officeRentalCost: null,
-          ownerId: optionalNumber(record.ownerID),
+          ownerId: record.ownerID,
           raceId: race?.raceId ?? null,
-          reprocessingEfficiency: requiredNumber(record.reprocessingEfficiency),
-          reprocessingStationsTake: requiredNumber(
-            record.reprocessingStationsTake,
-          ),
-          reprocessingHangarFlag: optionalNumber(record.reprocessingHangarFlag),
-          operationId: optionalNumber(record.operationID),
-          orbitId: optionalNumber(record.orbitID),
-          positionX: optionalNumber(position.x),
-          positionY: optionalNumber(position.y),
-          positionZ: optionalNumber(position.z),
+          reprocessingEfficiency: record.reprocessingEfficiency,
+          reprocessingStationsTake: record.reprocessingStationsTake,
+          reprocessingHangarFlag: record.reprocessingHangarFlag,
+          operationId: record.operationID,
+          orbitId: record.orbitID,
+          positionX: record.position.x,
+          positionY: record.position.y,
+          positionZ: record.position.z,
           isDeleted: false,
         };
       }),

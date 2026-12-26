@@ -104,6 +104,31 @@ describe("withEsiRetry", () => {
   });
 });
 
+describe("withSdeRetry", () => {
+  it("returns null on a 404: a key the table does not have", async () => {
+    await expect(
+      refResolution.withSdeRetry("station", () =>
+        Promise.reject(httpError(404)),
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("gives every attempt a fresh timeout signal", async () => {
+    const signals: AbortSignal[] = [];
+    const call = (signal: AbortSignal) => {
+      signals.push(signal);
+      return signals.length < 2
+        ? Promise.reject(httpError(503))
+        : Promise.resolve("record");
+    };
+    const result = refResolution.withSdeRetry("table", call);
+    await jest.runAllTimersAsync();
+    await expect(result).resolves.toBe("record");
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).not.toBe(signals[1]);
+  });
+});
+
 describe("fetchEveKill", () => {
   it("skips eve-kill for a while once it is unreachable, instead of retrying per lookup", async () => {
     // During an eve-kill outage (2026-10-17) every deleted character cost ~4 minutes.
