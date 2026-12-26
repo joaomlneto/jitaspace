@@ -6,6 +6,8 @@ import type {
 } from "../../../helpers/planIncursionUpdates.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
+import { notifyIncursionChanges } from "../../../discord";
+import { planIncursionNotifications } from "../../../helpers/planIncursionNotifications.ts";
 import {
   isObservedFromStart,
   planIncursionUpdates,
@@ -44,7 +46,7 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
     ).data.map(toIncursionSnapshot);
     const now = new Date();
 
-    const result = await prisma.$transaction(
+    const { plan: result, notifications } = await prisma.$transaction(
       async (tx) => {
         // One query at a time: a transaction holds a single connection.
         const trackedRows = await tx.incursion.findMany({
@@ -136,6 +138,7 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
         // The writes below run one at a time on purpose: the transaction holds
         // a single connection, and concurrent queries on it are what pg
         // deprecates. A poll touches about five incursions.
+        const createdIncursionIds: number[] = [];
         for (const { snapshot, stateTimestamps, events } of plan.created) {
           const { infestedSolarSystemIds, ...columns } = snapshot;
           const data = {
@@ -157,7 +160,12 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
             },
             events: { create: toEventRows(events) },
           };
-          await tx.incursion.create({ data }); // NOSONAR: one at a time, see above
+          // NOSONAR: one at a time, see above
+          const { incursionId } = await tx.incursion.create({
+            data,
+            select: { incursionId: true },
+          });
+          createdIncursionIds.push(incursionId);
         }
 
         // Unchanged incursions only need to be marked as still listed.
@@ -201,7 +209,19 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
           await tx.incursion.update({ where: { incursionId }, data }); // NOSONAR: one at a time, see above
         }
 
-        return plan;
+        // Planned here, posted only once the transaction commits: a run that
+        // rolls back (and is retried) must not announce what it never wrote.
+        const constellationById = new Map(
+          trackedRows.map((row) => [row.incursionId, row.constellationId]),
+        );
+        const notifications = planIncursionNotifications({
+          plan,
+          createdIncursionIds,
+          observedFromStart,
+          constellationOf: (incursionId) => constellationById.get(incursionId),
+        });
+
+        return { plan, notifications };
       },
       // Prisma's 5s default is tight for a remote database: a run with
       // several changes makes a few dozen round trips.
@@ -218,6 +238,8 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
         duplicates: result.duplicates,
       });
     }
+
+    await notifyIncursionChanges(notifications, now);
 
     const changed = result.matched.filter((m) => !isUnchanged(m));
     return {

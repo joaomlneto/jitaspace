@@ -1,5 +1,6 @@
 import type {
   DiscordMessage,
+  IncursionChange,
   JobFailedMessageOptions,
   KillmailScrapeMessageOptions,
   NotificationEvent,
@@ -10,6 +11,7 @@ import {
   createDiscordRest,
   createNotifier,
   deliveredNowhere,
+  incursionMessage,
   jobFailedMessage,
   killmailScrapeMessage,
 } from "@jitaspace/discord";
@@ -44,6 +46,111 @@ export async function notifyDiscord(
   message: DiscordMessage,
 ): Promise<NotifyResult | null> {
   return (await getNotifier()?.(event, message)) ?? null;
+}
+
+/** Where the posts link to; the live site when the env does not say. */
+const siteUrl = () =>
+  (env.NEXT_PUBLIC_SITE_URL ?? "https://www.jita.space").replace(/\/+$/, "");
+
+/**
+ * Posts each incursion change to the `incursion` event's channels, reading the
+ * incursions as committed and naming their places. Call it only after the
+ * changes are committed. Never throws: a Discord or lookup failure is logged
+ * and the job goes on.
+ */
+export async function notifyIncursionChanges(
+  notifications: { incursionId: number; change: IncursionChange }[],
+  observedAt: Date,
+): Promise<void> {
+  if (notifications.length === 0 || !getNotifier()) return;
+  try {
+    const incursions = await prisma.incursion.findMany({
+      where: {
+        incursionId: { in: notifications.map((n) => n.incursionId) },
+      },
+      select: {
+        incursionId: true,
+        constellationId: true,
+        factionId: true,
+        stagingSolarSystemId: true,
+        state: true,
+        influence: true,
+        hasBoss: true,
+        _count: { select: { infestedSolarSystems: true } },
+      },
+    });
+    const [constellations, systems, factions] = await Promise.all([
+      prisma.constellation.findMany({
+        where: {
+          constellationId: { in: incursions.map((i) => i.constellationId) },
+        },
+        select: {
+          constellationId: true,
+          name: true,
+          regionId: true,
+          region: { select: { name: true } },
+        },
+      }),
+      prisma.solarSystem.findMany({
+        where: {
+          solarSystemId: {
+            in: incursions.flatMap((i) =>
+              i.stagingSolarSystemId === null ? [] : [i.stagingSolarSystemId],
+            ),
+          },
+        },
+        select: { solarSystemId: true, name: true, securityStatus: true },
+      }),
+      prisma.faction.findMany({
+        where: { factionId: { in: incursions.map((i) => i.factionId) } },
+        select: { factionId: true, name: true },
+      }),
+    ]);
+    const byId = <T, K extends keyof T>(rows: T[], key: K) =>
+      new Map(rows.map((row) => [row[key], row]));
+    const incursionById = byId(incursions, "incursionId");
+    const constellationById = byId(constellations, "constellationId");
+    const systemById = byId(systems, "solarSystemId");
+    const factionById = byId(factions, "factionId");
+
+    for (const { incursionId, change } of notifications) {
+      const row = incursionById.get(incursionId);
+      // Ours always have these; only an imported row lacks them.
+      if (
+        row?.stagingSolarSystemId == null ||
+        row.influence === null ||
+        row.hasBoss === null
+      ) {
+        continue;
+      }
+      const constellation = constellationById.get(row.constellationId);
+      const staging = systemById.get(row.stagingSolarSystemId);
+      const message = incursionMessage({
+        siteUrl: siteUrl(),
+        change,
+        observedAt,
+        incursion: {
+          constellationId: row.constellationId,
+          constellationName: constellation?.name,
+          regionId: constellation?.regionId,
+          regionName: constellation?.region?.name,
+          stagingSolarSystemId: row.stagingSolarSystemId,
+          stagingSolarSystemName: staging?.name,
+          stagingSecurityStatus:
+            staging === undefined ? undefined : Number(staging.securityStatus),
+          factionId: row.factionId,
+          factionName: factionById.get(row.factionId)?.name,
+          state: row.state,
+          influence: row.influence,
+          hasBoss: row.hasBoss,
+          infestedSolarSystemCount: row._count.infestedSolarSystems,
+        },
+      });
+      await notifyDiscord("incursion", message); // NOSONAR: in order, one at a time
+    }
+  } catch (error) {
+    console.warn("Could not post incursion changes to Discord", error);
+  }
 }
 
 /** Status card from the zKillboard scraper (`killmail-scrape`). */
