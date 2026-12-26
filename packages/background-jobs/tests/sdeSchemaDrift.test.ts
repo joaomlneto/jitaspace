@@ -2,10 +2,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it, jest } from "@jest/globals";
 
+import sdeOpenApi from "@jitaspace/sde-client/openapi.json";
+
 import type {
   SdeJsonSchema,
   SdeSchemaChangelogEntry,
-  SdeSchemaSnapshot,
 } from "../jobs/scrape/sde/sdeSchemaDrift";
 import {
   changelogNotes,
@@ -15,6 +16,7 @@ import {
   flattenTableSchema,
   hasSchemaDrift,
   isSdeRelease,
+  schemaFromOpenApi,
   sdeReleaseId,
 } from "../jobs/scrape/sde/sdeSchemaDrift";
 
@@ -84,7 +86,7 @@ describe("flattenTableSchema", () => {
     };
     expect(flattenTableSchema(tree)).toEqual({
       root: "object",
-      "root.child": "ref(Node)?",
+      "root.child": "ref?",
     });
   });
 });
@@ -244,20 +246,8 @@ describe("fetchLiveSdeSchema", () => {
   });
 });
 
-describe("sdeSchemaSnapshot.json", () => {
-  const snapshot = JSON.parse(
-    fs.readFileSync(
-      path.join(
-        __dirname,
-        "..",
-        "jobs",
-        "scrape",
-        "sde",
-        "sdeSchemaSnapshot.json",
-      ),
-      "utf8",
-    ),
-  ) as SdeSchemaSnapshot;
+describe("schemaFromOpenApi", () => {
+  const baseline = schemaFromOpenApi(sdeOpenApi);
   // Read as text, as `sdeFileCoverage.test.ts` does: the sde-utils barrel does
   // not resolve under jest.
   const registered = [
@@ -279,15 +269,47 @@ describe("sdeSchemaSnapshot.json", () => {
 
   it("covers exactly the tables the ingest registers", () => {
     // `_sde` is the archive's metadata, not a table with a schema. A table
-    // added to the registry without refreshing the snapshot would be reported
+    // added to the registry without refreshing openapi.json would be reported
     // as drift on every build, so the two move together.
-    expect(Object.keys(snapshot.tables).sort()).toEqual(
+    expect(Object.keys(baseline.tables).sort()).toEqual(
       registered.filter((name) => name !== "_sde").sort(),
     );
   });
 
   it("records the build it was taken from", () => {
-    expect(snapshot.buildNumber).toBeGreaterThan(0);
-    expect(snapshot.release).toMatch(/^\d{8}T\d{6}Z$/);
+    expect(baseline.buildNumber).toBeGreaterThan(0);
+    expect(baseline.release).toMatch(/^\d{8}T\d{6}Z$/);
+  });
+
+  it("gives a table the shape its published schema gives", () => {
+    const { $defs, ...record } = stargates;
+    const spec = {
+      info: { version: "3857798", "x-sde-release": "20261217T111834Z" },
+      paths: {
+        "/mapStargates/{stargateID}.json": {
+          get: {
+            responses: {
+              "200": {
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/MapStargatesRecord" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: { schemas: { ...$defs, MapStargatesRecord: record } },
+    };
+
+    expect(schemaFromOpenApi(spec)).toEqual({
+      buildNumber: 3857798,
+      release: "20261217T111834Z",
+      tables: { mapStargates: flattenTableSchema(stargates) },
+    });
+    expect(() =>
+      schemaFromOpenApi({ ...spec, components: { schemas: {} } }),
+    ).toThrow("no schema for /mapStargates/{stargateID}.json");
   });
 });

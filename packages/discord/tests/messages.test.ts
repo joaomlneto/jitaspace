@@ -167,7 +167,7 @@ describe("sdeSchemaDriftMessage", () => {
         notes: ["blueprints.blueprintTypeID: removed (was identical to key)."],
       },
     ],
-    refreshCommand: "pnpm sde:schema-snapshot",
+    refreshCommand: "pnpm download-schema",
   };
 
   it("lists each table's changes and CCP's notes", () => {
@@ -180,7 +180,7 @@ describe("sdeSchemaDriftMessage", () => {
     );
     expect(description).toContain("~ `materials`: `array` → `array?`");
     expect(description).toContain("*2026-11-13, after build 3693310*");
-    expect(embed?.footer?.text).toContain("pnpm sde:schema-snapshot");
+    expect(embed?.footer?.text).toContain("pnpm download-schema");
   });
 
   it("counts what it does not list", () => {

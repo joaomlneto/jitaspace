@@ -217,7 +217,7 @@ export function killmailScrapeMessage(
 export interface SdeSchemaDriftMessageOptions {
   /** The build whose schema was checked. */
   buildNumber: number;
-  /** The build the committed snapshot was taken from. */
+  /** The build the committed schemas were taken from. */
   snapshotBuildNumber: number;
   addedTables: string[];
   removedTables: string[];
@@ -229,9 +229,9 @@ export interface SdeSchemaDriftMessageOptions {
     removed: string[];
     changed: { path: string; from: string; to: string }[];
   }[];
-  /** CCP's own changelog entries since the snapshot, as readable notes. */
+  /** CCP's own changelog entries since that build, as readable notes. */
   changelog: { date: string; afterBuildNumber: number; notes: string[] }[];
-  /** The command that refreshes the snapshot once the change is handled. */
+  /** The command that refreshes the schemas once the change is handled. */
   refreshCommand: string;
 }
 
@@ -294,7 +294,7 @@ export function sdeSchemaDriftMessage({
         color: Color.yellow,
         footer: {
           text: truncate(
-            `Compared with the snapshot from build ${snapshotBuildNumber}. Once handled, refresh it: ${refreshCommand}`,
+            `Compared with the schemas of build ${snapshotBuildNumber}. Once handled, refresh them: ${refreshCommand}`,
             2048,
           ),
         },

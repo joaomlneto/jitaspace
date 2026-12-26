@@ -51,4 +51,8 @@ Planets, moons, asteroid belts, stars and stargates have no name in the SDE. `pl
 | `pnpm kubb:generate`   | Regenerate `src/generated/` from `openapi.json`                  |
 | `pnpm test`            | Test the spec assembly, the clients and the localisation helpers |
 
-Run `download-schema` when CCP changes a table's shape (the SDE's `_schemaChangelog` table lists such changes), then `kubb:generate`, and review the diff.
+When CCP changes a table's shape, the `check-sde-schema` background job reports it to Discord, by comparing each new SDE release with `openapi.json`. Then:
+
+1. Run `download-schema` and `kubb:generate`, and review the diff.
+2. Run `pnpm type-check`: it shows the code a removed or changed field breaks.
+3. Update the SDE ingest jobs in `@jitaspace/background-jobs` if they should store or stop reading a field. Refreshing `openapi.json` also stops the reports, so do this in the same change.

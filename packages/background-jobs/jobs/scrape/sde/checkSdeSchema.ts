@@ -1,6 +1,6 @@
 import { sdeSchemaDriftMessage } from "@jitaspace/discord";
+import sdeOpenApi from "@jitaspace/sde-client/openapi.json";
 
-import type { SdeSchemaSnapshot } from "./sdeSchemaDrift";
 import { defineJob } from "../../../core";
 import { notifyDiscord } from "../../../discord";
 import { fetchSdeText } from "../../../helpers/sdeHttp";
@@ -10,14 +10,12 @@ import {
   diffSdeSchemas,
   fetchLiveSdeSchema,
   hasSchemaDrift,
+  schemaFromOpenApi,
 } from "./sdeSchemaDrift";
-import snapshotJson from "./sdeSchemaSnapshot.json";
-
-const snapshot = snapshotJson as SdeSchemaSnapshot;
 
 /** Printed in the Discord message and the logs, so it is copy-pasteable. */
-export const SDE_SCHEMA_SNAPSHOT_COMMAND =
-  "pnpm --filter @jitaspace/background-jobs sde:schema-snapshot";
+export const SDE_SCHEMA_REFRESH_COMMAND =
+  "pnpm --filter @jitaspace/sde-client download-schema";
 
 export interface CheckSdeSchemaEventPayload {
   data: {
@@ -30,28 +28,32 @@ export interface CheckSdeSchemaEventPayload {
 }
 
 /**
- * Compares the SDE's published JSON Schemas with `sdeSchemaSnapshot.json`, the
- * schema the ingest jobs were last checked against, and reports any table or
- * field CCP added, removed or retyped, with CCP's own changelog notes for the
- * builds since. See `sdeSchemaDrift.ts` for why.
+ * Compares the SDE's published JSON Schemas with the copy in
+ * `@jitaspace/sde-client`'s `openapi.json`, which the client's types are
+ * generated from, and reports any table or field CCP added, removed or retyped,
+ * with CCP's own changelog notes for the builds since. See `sdeSchemaDrift.ts`
+ * for why.
  *
  * Sent by `ingest-sde-all` for the release it ingests. It is a job of its own
  * so a failure here never fails the ingest. It reports and does not throw on
  * drift: an unknown field is harmless to the ingest until a job needs it, and
  * a change that does break a job already fails that job loudly.
  *
- * Reports on every build until the snapshot is refreshed. Refresh it once the
- * change is handled: a new field stored, or a decision made to leave it out.
+ * Reports on every build until that file is refreshed. Refresh it once the
+ * ingest jobs handle the change: a new field stored, or a decision made to
+ * leave it out. Type-check then shows what the change breaks in code that uses
+ * the client.
  */
 export const checkSdeSchema = defineJob<CheckSdeSchemaEventPayload["data"]>({
   id: "check-sde-schema",
   name: "Check the SDE schema for drift",
   description:
-    "Compare the SDE's published JSON Schemas with the committed snapshot and report new, removed or changed tables and fields to Discord. Run automatically by ingest-sde-all.",
+    "Compare the SDE's published JSON Schemas with the copy in @jitaspace/sde-client and report new, removed or changed tables and fields to Discord. Run automatically by ingest-sde-all.",
   trigger: { type: "event" },
   concurrencyLimit: 1,
   retries: 3,
   handler: async (ctx) => {
+    const snapshot = schemaFromOpenApi(sdeOpenApi);
     const release = ctx.payload.release ?? "latest";
     const live = await fetchLiveSdeSchema(fetchSdeText, release);
     if (!live) {
@@ -81,20 +83,20 @@ export const checkSdeSchema = defineJob<CheckSdeSchemaEventPayload["data"]>({
 
     if (!hasSchemaDrift(drift) && changelog.length === 0) {
       ctx.logger.info(
-        `SDE build ${live.buildNumber} matches the schema snapshot (build ${snapshot.buildNumber}).`,
+        `SDE build ${live.buildNumber} matches openapi.json (build ${snapshot.buildNumber}).`,
       );
       return { drift: false as const, ...result };
     }
 
     ctx.logger.warn(
-      `SDE schema drift in build ${live.buildNumber}; refresh the snapshot with \`${SDE_SCHEMA_SNAPSHOT_COMMAND}\` once handled.`,
+      `SDE schema drift in build ${live.buildNumber}; refresh openapi.json with \`${SDE_SCHEMA_REFRESH_COMMAND}\` once handled.`,
       result,
     );
     await notifyDiscord(
       "sde-schema-drift",
       sdeSchemaDriftMessage({
         ...result,
-        refreshCommand: SDE_SCHEMA_SNAPSHOT_COMMAND,
+        refreshCommand: SDE_SCHEMA_REFRESH_COMMAND,
       }),
     );
     return { drift: true as const, ...result };

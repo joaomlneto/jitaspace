@@ -9,13 +9,13 @@
  * November 2026 `militaryCampaigns.annotations` keys arrived unannounced.
  *
  * So `check-sde-schema` flattens every table's schema into field paths and
- * compares them with `sdeSchemaSnapshot.json`, a committed copy of the schema
- * the jobs were last checked against. Refresh that file
- * (`pnpm --filter @jitaspace/background-jobs sde:schema-snapshot`) once a
- * reported change has been dealt with.
+ * compares them with `@jitaspace/sde-client`'s `openapi.json`, which holds the
+ * same schemas as of the build it was last downloaded from. Refresh that file
+ * (`pnpm --filter @jitaspace/sde-client download-schema`) once a reported
+ * change has been dealt with.
  *
- * Pure and dependency-free, so it is unit-testable and the snapshot script can
- * use it without loading the job runtime. The fetching is injected.
+ * Pure and dependency-free, so it is unit-testable without loading the job
+ * runtime. The fetching is injected.
  */
 
 /** The subset of JSON Schema CCP's generator emits. */
@@ -38,8 +38,8 @@ export interface SdeJsonSchema {
  */
 export type SdeTableShape = Record<string, string>;
 
+/** The schemas of one SDE build. */
 export interface SdeSchemaSnapshot {
-  /** The SDE build the snapshot was taken from. */
   buildNumber: number;
   /** Its sde.evetech.net release id, e.g. `20261217T111834Z`. */
   release: string;
@@ -47,11 +47,9 @@ export interface SdeSchemaSnapshot {
   tables: Record<string, SdeTableShape>;
 }
 
-const DEFS_PREFIX = "#/$defs/";
-
 /**
- * Code-point order, as a bare `sort()` gives. Not `localeCompare`: the order
- * is written to the committed snapshot, so it must not depend on the locale.
+ * Code-point order, as a bare `sort()` gives. Not `localeCompare`, so a report
+ * reads the same whatever the locale.
  */
 const byCodePoint = (a: string, b: string): number => {
   if (a === b) return 0;
@@ -61,6 +59,9 @@ const byCodePoint = (a: string, b: string): number => {
 /** Orders `[key, value]` entries by key. */
 const byKey = ([a]: [string, unknown], [b]: [string, unknown]) =>
   byCodePoint(a, b);
+
+/** The definition a `$ref` names: `Localized` for `#/$defs/Localized`. */
+const refName = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
 
 function typeOf(node: SdeJsonSchema): string {
   if (Array.isArray(node.type)) return node.type.join("|");
@@ -78,9 +79,14 @@ function signature(node: SdeJsonSchema, optional: boolean): string {
   return optional ? `${sig}?` : sig;
 }
 
-/** Flatten one table's record schema into its field paths. */
-export function flattenTableSchema(schema: SdeJsonSchema): SdeTableShape {
-  const defs = schema.$defs ?? {};
+/**
+ * Flatten one table's record schema into its field paths. `defs` holds the
+ * definitions its `$ref`s name: the schema's own `$defs` as CCP publishes it.
+ */
+export function flattenTableSchema(
+  schema: SdeJsonSchema,
+  defs: Record<string, SdeJsonSchema> = schema.$defs ?? {},
+): SdeTableShape {
   const shape: SdeTableShape = {};
 
   const walk = (
@@ -94,11 +100,11 @@ export function flattenTableSchema(schema: SdeJsonSchema): SdeTableShape {
   ): void => {
     let node = raw;
     let chain = expanding;
-    if (raw.$ref?.startsWith(DEFS_PREFIX)) {
-      const name = raw.$ref.slice(DEFS_PREFIX.length);
+    if (raw.$ref) {
+      const name = refName(raw.$ref);
       const target = defs[name];
       if (!target || expanding.includes(name)) {
-        shape[path] = `ref(${name})${optional ? "?" : ""}`;
+        shape[path] = optional ? "ref?" : "ref";
         return;
       }
       node = target;
@@ -119,6 +125,43 @@ export function flattenTableSchema(schema: SdeJsonSchema): SdeTableShape {
 
   walk(schema, "", false, []);
   return Object.fromEntries(Object.entries(shape).sort(byKey));
+}
+
+/** The parts of `@jitaspace/sde-client`'s `openapi.json` this reads. */
+export interface SdeOpenApi {
+  info: { version: string; "x-sde-release": string };
+  /** One per table: `/types/{typeID}.json`. */
+  paths: Record<
+    string,
+    {
+      get: {
+        responses: {
+          "200": {
+            content: { "application/json": { schema: { $ref: string } } };
+          };
+        };
+      };
+    }
+  >;
+  components: { schemas: Record<string, SdeJsonSchema> };
+}
+
+/** Every table's shape, from `@jitaspace/sde-client`'s OpenAPI document. */
+export function schemaFromOpenApi(spec: SdeOpenApi): SdeSchemaSnapshot {
+  const { schemas } = spec.components;
+  const tables: Record<string, SdeTableShape> = {};
+  for (const [path, { get }] of Object.entries(spec.paths)) {
+    const table = path.split("/")[1] ?? "";
+    const { $ref } = get.responses["200"].content["application/json"].schema;
+    const schema = schemas[refName($ref)];
+    if (!schema) throw new Error(`openapi.json has no schema for ${path}`);
+    tables[table] = flattenTableSchema(schema, schemas);
+  }
+  return {
+    buildNumber: Number(spec.info.version),
+    release: spec.info["x-sde-release"],
+    tables,
+  };
 }
 
 export interface SdeFieldChange {
@@ -236,10 +279,7 @@ export function sdeReleaseId(releaseDate: string): string {
 /** GETs a path under `https://sde.evetech.net/tranquility/`; null on a 404. */
 export type FetchSdeText = (path: string) => Promise<string | null>;
 
-export interface LiveSdeSchema {
-  buildNumber: number;
-  release: string;
-  tables: Record<string, SdeTableShape>;
+export interface LiveSdeSchema extends SdeSchemaSnapshot {
   changelog: SdeSchemaChangelogEntry[];
 }
 

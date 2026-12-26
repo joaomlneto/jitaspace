@@ -8,8 +8,6 @@ import {
 } from "@jest/globals";
 
 import type { checkSdeSchema as CheckSdeSchema } from "../jobs/scrape/sde/checkSdeSchema";
-import type { SdeSchemaSnapshot } from "../jobs/scrape/sde/sdeSchemaDrift";
-import snapshotJson from "../jobs/scrape/sde/sdeSchemaSnapshot.json";
 
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // job is imported lazily in beforeAll. `../discord` opens Prisma and the env at
@@ -20,6 +18,34 @@ const fetchSdeText = jest.fn<(path: string) => Promise<string | null>>();
 
 jest.mock("../discord", () => ({ notifyDiscord }));
 jest.mock("../helpers/sdeHttp", () => ({ fetchSdeText }));
+// The baseline: one table with one field, from build 100.
+jest.mock("@jitaspace/sde-client/openapi.json", () => ({
+  info: { version: "100", "x-sde-release": "20991201T000000Z" },
+  paths: {
+    "/types/{typeID}.json": {
+      get: {
+        responses: {
+          "200": {
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TypesRecord" },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  components: {
+    schemas: {
+      TypesRecord: {
+        type: "object",
+        properties: { typeID: { type: "integer" } },
+        required: ["typeID"],
+      },
+    },
+  },
+}));
 
 let checkSdeSchema: typeof CheckSdeSchema;
 
@@ -27,56 +53,29 @@ beforeAll(async () => {
   ({ checkSdeSchema } = await import("../jobs/scrape/sde/checkSdeSchema"));
 });
 
-const snapshot = snapshotJson as SdeSchemaSnapshot;
 const RELEASE = "20991231T000000Z";
 
-/**
- * Serves a release whose schemas reproduce `tables` exactly: each flattened
- * path becomes a flat string property, which flattens back to itself.
- */
-function serve(
-  tables: Record<string, Record<string, string>>,
-  changelog: object[] = [],
-) {
-  const files = new Map<string, string>([
-    [
-      `${RELEASE}/`,
-      JSON.stringify({
-        buildNumber: snapshot.buildNumber + 1,
-        release: RELEASE,
-        tables: Object.fromEntries(Object.keys(tables).map((t) => [t, {}])),
-      }),
-    ],
-    [
-      `${RELEASE}/_schemaChangelog.jsonl`,
-      changelog.map((entry) => JSON.stringify(entry)).join("\n"),
-    ],
-  ]);
-  for (const [table, shape] of Object.entries(tables)) {
-    files.set(
-      `${RELEASE}/${table}.schema.json`,
-      JSON.stringify({
-        type: "object",
-        properties: Object.fromEntries(
-          Object.keys(shape).map((field) => [field, { type: "string" }]),
-        ),
-        required: Object.keys(shape),
-      }),
-    );
-  }
+/** Serves a release with one table, `types`, holding `fields`. */
+function serve(fields: Record<string, object>, changelog: object[] = []) {
+  const files: Record<string, string> = {
+    [`${RELEASE}/`]: JSON.stringify({
+      buildNumber: 101,
+      release: RELEASE,
+      tables: { types: {} },
+    }),
+    [`${RELEASE}/types.schema.json`]: JSON.stringify({
+      type: "object",
+      properties: fields,
+      required: ["typeID"],
+    }),
+    [`${RELEASE}/_schemaChangelog.jsonl`]: changelog
+      .map((entry) => JSON.stringify(entry))
+      .join("\n"),
+  };
   fetchSdeText.mockImplementation((path) =>
-    Promise.resolve(files.get(path) ?? null),
+    Promise.resolve(files[path] ?? null),
   );
 }
-
-/** The snapshot's own tables, as the flat stand-ins `serve` produces. */
-const flatSnapshotTables = () =>
-  Object.fromEntries(
-    Object.entries(snapshot.tables).map(([table, shape]) => [
-      table,
-      Object.fromEntries(Object.keys(shape).map((path) => [path, "string"])),
-    ]),
-  );
 
 const ctx = (release?: string) =>
   ({
@@ -101,12 +100,18 @@ beforeEach(() => {
 });
 
 describe("check-sde-schema", () => {
-  it("posts the drift to Discord, with CCP's changelog since the snapshot", async () => {
-    serve({ brandNewTable: { id: "integer/int32" } }, [
+  it("posts the drift to Discord, with CCP's changelog since openapi.json's build", async () => {
+    serve({ typeID: { type: "integer" }, techLevel: { type: "integer" } }, [
+      { afterBuildNumber: 99, date: "2099-12-01", tables: [] },
       {
-        afterBuildNumber: snapshot.buildNumber,
+        afterBuildNumber: 100,
         date: "2099-12-31",
-        tables: [{ table: "brandNewTable", change: "added." }],
+        tables: [
+          {
+            table: "types",
+            fields: [{ field: "techLevel", change: "added field." }],
+          },
+        ],
       },
     ]);
 
@@ -115,8 +120,13 @@ describe("check-sde-schema", () => {
     expect(result).toMatchObject({
       drift: true,
       release: RELEASE,
-      addedTables: ["brandNewTable"],
-      changelog: [{ date: "2099-12-31", notes: ["brandNewTable: added."] }],
+      snapshotBuildNumber: 100,
+      changedTables: [
+        { table: "types", added: ["techLevel: integer?"], removed: [] },
+      ],
+      changelog: [
+        { date: "2099-12-31", notes: ["types.techLevel: added field."] },
+      ],
     });
     expect(notifyDiscord).toHaveBeenCalledWith(
       "sde-schema-drift",
@@ -124,19 +134,13 @@ describe("check-sde-schema", () => {
     );
   });
 
-  it("stays quiet when only the snapshot's tables and fields are served", async () => {
-    // Signatures differ ("string" for everything), so only compare paths: a
-    // stand-in snapshot identical to what is served gives no drift.
-    serve(flatSnapshotTables());
-    const original = snapshot.tables;
-    snapshot.tables = flatSnapshotTables();
-    try {
-      const result = await checkSdeSchema.handler(ctx(RELEASE));
-      expect(result).toMatchObject({ drift: false });
-      expect(notifyDiscord).not.toHaveBeenCalled();
-    } finally {
-      snapshot.tables = original;
-    }
+  it("stays quiet when the release's schemas match openapi.json", async () => {
+    serve({ typeID: { type: "integer" } });
+
+    await expect(checkSdeSchema.handler(ctx(RELEASE))).resolves.toMatchObject({
+      drift: false,
+    });
+    expect(notifyDiscord).not.toHaveBeenCalled();
   });
 
   it("skips a release that is no longer served", async () => {

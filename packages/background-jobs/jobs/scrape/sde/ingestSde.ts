@@ -250,7 +250,7 @@ export const ingestSde = defineJob<IngestSdeEventPayload["data"]>({
 
     // The check above sees whole files only. A new field in a file we already
     // read is silent, so `check-sde-schema` compares this release's published
-    // JSON Schemas with the committed snapshot, field by field. It runs as its
+    // JSON Schemas with sde-client's copy, field by field. It runs as its
     // own task, pinned to this build's release, and never fails this run.
     try {
       await ctx.send("check-sde-schema", {
