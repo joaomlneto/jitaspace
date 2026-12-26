@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/esi-client",
   "description": "ESI Client for JitaSpace",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -10,7 +10,7 @@
   "license": "MIT",
   "scripts": {
     "clean": "rm -rf .turbo node_modules src/generated src/build-data.json",
-    "download-schema": "curl -L \"https://esi.evetech.net/meta/openapi.json?compatibility_date=2026-08-18\" | jq '(.. | objects | select(.name == \"X-Compatibility-Date\")) .required = false' > swagger.json",
+    "download-schema": "curl -L \"https://esi.evetech.net/meta/openapi.json?compatibility_date=2026-11-19\" | jq '(.. | objects | select(.name == \"X-Compatibility-Date\")) .required = false' > openapi.json",
     "get-esi-date": "node ./src/buildscript.js",
     "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "lint:fix": "pnpm lint --fix",

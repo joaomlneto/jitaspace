@@ -1,9 +1,12 @@
 import { describe, expect, it } from "@jest/globals";
 
+import type { IncursionMessageOptions } from "../messages";
 import {
   deployMessage,
+  incursionMessage,
   jobFailedMessage,
   killmailScrapeMessage,
+  sdeSchemaDriftMessage,
   truncate,
   typeMessage,
 } from "../messages";
@@ -142,5 +145,218 @@ describe("truncate", () => {
   it("leaves short text alone and marks a cut", () => {
     expect(truncate("abc", 5)).toBe("abc");
     expect(truncate("abcdefgh", 5)).toBe("abcd…");
+  });
+});
+
+describe("sdeSchemaDriftMessage", () => {
+  const options = {
+    buildNumber: 3857798,
+    snapshotBuildNumber: 3693310,
+    addedTables: ["archetypes"],
+    removedTables: [],
+    changedTables: [
+      {
+        table: "typeMaterials",
+        added: ["randomizedMaterials[].quantityMax: integer/int32"],
+        removed: [],
+        changed: [{ path: "materials", from: "array", to: "array?" }],
+      },
+    ],
+    changelog: [
+      {
+        date: "2026-11-13",
+        afterBuildNumber: 3693310,
+        notes: ["blueprints.blueprintTypeID: removed (was identical to key)."],
+      },
+    ],
+    refreshCommand: "pnpm download-schema",
+  };
+
+  it("lists each table's changes and CCP's notes", () => {
+    const [embed] = sdeSchemaDriftMessage(options).embeds ?? [];
+    expect(embed?.title).toBe("SDE schema changed in build 3857798");
+    const description = embed?.description ?? "";
+    expect(description).toContain("**New tables:** `archetypes`");
+    expect(description).toContain(
+      "+ `randomizedMaterials[].quantityMax: integer/int32`",
+    );
+    expect(description).toContain("~ `materials`: `array` → `array?`");
+    expect(description).toContain("*2026-11-13, after build 3693310*");
+    expect(embed?.footer?.text).toContain("pnpm download-schema");
+  });
+
+  it("counts what it does not list", () => {
+    const added = Array.from({ length: 12 }, (_, i) => `field${i}: string`);
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        changedTables: [{ table: "types", added, removed: [], changed: [] }],
+      }).embeds ?? [];
+    expect(embed?.description).toContain("…and 4 more");
+  });
+
+  it("lists removed tables and fields, and leaves out an empty changelog", () => {
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        addedTables: [],
+        removedTables: ["mapPlanets"],
+        changedTables: [
+          {
+            table: "types",
+            added: [],
+            removed: ["`odd`name: string"],
+            changed: [],
+          },
+        ],
+        changelog: [],
+      }).embeds ?? [];
+    const description = embed?.description ?? "";
+    expect(description).toContain("**Removed tables:** `mapPlanets`");
+    // A backtick in a name would end the code span early.
+    expect(description).toContain("− `'odd'name: string`");
+    expect(description).not.toContain("New tables");
+    expect(description).not.toContain("changelog");
+  });
+
+  it("counts the changelog notes it does not list", () => {
+    const notes = Array.from({ length: 10 }, (_, i) => `note ${i}`);
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        changelog: [{ date: "2026-11-13", afterBuildNumber: 1, notes }],
+      }).embeds ?? [];
+    const description = embed?.description ?? "";
+    expect(description).toContain("• note 7");
+    expect(description).not.toContain("• note 8");
+    expect(description).toContain("…and 2 more");
+  });
+});
+
+describe("incursionMessage", () => {
+  const options = (
+    overrides: Partial<IncursionMessageOptions> = {},
+  ): IncursionMessageOptions => ({
+    siteUrl: "https://www.jita.space",
+    change: { kind: "spawned" },
+    observedAt: new Date("2026-12-26T12:05:00Z"),
+    incursion: {
+      constellationId: 20000197,
+      constellationName: "Ihilakken",
+      regionId: 10000016,
+      regionName: "Lonetrek",
+      stagingSolarSystemId: 30001354,
+      stagingSolarSystemName: "Kaaputenen",
+      stagingSecurityStatus: 0.62,
+      factionId: 500019,
+      factionName: "Sansha's Nation",
+      state: "established",
+      influence: 0.374,
+      hasBoss: false,
+      infestedSolarSystemCount: 6,
+    },
+    ...overrides,
+  });
+  const field = (message: ReturnType<typeof incursionMessage>, name: string) =>
+    message.embeds?.[0]?.fields?.find((f) => f.name === name)?.value;
+
+  it("names the place, faction and state, linking the constellation", () => {
+    const message = incursionMessage(options());
+    const embed = message.embeds?.[0];
+    expect(embed?.title).toBe("Incursion spawned: Ihilakken");
+    expect(embed?.url).toBe("https://www.jita.space/constellation/20000197");
+    expect(embed?.timestamp).toBe("2026-12-26T12:05:00.000Z");
+    expect(embed?.description).toContain(
+      "[All incursions](https://www.jita.space/incursions)",
+    );
+    expect(field(message, "Region")).toBe(
+      "[Lonetrek](https://www.jita.space/region/10000016)",
+    );
+    expect(field(message, "Staging system")).toBe(
+      "[Kaaputenen](https://www.jita.space/system/30001354) (0.6, High-Sec)",
+    );
+    expect(field(message, "Faction")).toBe("Sansha's Nation");
+    expect(field(message, "State")).toBe("Established");
+    expect(field(message, "Influence")).toBe("37%");
+    expect(field(message, "Infested systems")).toBe("6");
+  });
+
+  it("falls back to ids for names it was not given", () => {
+    const base = options().incursion;
+    const message = incursionMessage(
+      options({
+        incursion: {
+          ...base,
+          constellationName: undefined,
+          regionId: undefined,
+          stagingSolarSystemName: undefined,
+          stagingSecurityStatus: undefined,
+          factionName: undefined,
+        },
+      }),
+    );
+    expect(message.embeds?.[0]?.title).toBe(
+      "Incursion spawned: Constellation 20000197",
+    );
+    expect(field(message, "Region")).toBeUndefined();
+    expect(field(message, "Staging system")).toBe(
+      "[System 30001354](https://www.jita.space/system/30001354)",
+    );
+    expect(field(message, "Faction")).toBe("Faction 500019");
+  });
+
+  it("escapes markdown in names", () => {
+    const base = options().incursion;
+    const message = incursionMessage(
+      options({
+        incursion: {
+          ...base,
+          stagingSolarSystemName: "6E-578",
+          stagingSecurityStatus: -0.2,
+        },
+      }),
+    );
+    expect(field(message, "Staging system")).toBe(
+      "[6E\\-578](https://www.jita.space/system/30001354) (0.0, Null-Sec)",
+    );
+  });
+
+  it("leads with a state change and lists what changed", () => {
+    const base = options().incursion;
+    const message = incursionMessage(
+      options({
+        change: {
+          kind: "updated",
+          previousState: "established",
+          bossAppeared: true,
+        },
+        incursion: { ...base, state: "mobilizing", hasBoss: true },
+      }),
+    );
+    const embed = message.embeds?.[0];
+    expect(embed?.title).toBe("Incursion mobilizing: Ihilakken");
+    expect(embed?.description).toContain("State: Established → Mobilizing");
+    expect(embed?.description).toContain("The boss site has spawned.");
+  });
+
+  it.each([
+    [{ kind: "ended" } as const, "Incursion ended: Ihilakken"],
+    [
+      { kind: "updated", bossAppeared: true } as const,
+      "Incursion boss spawned: Ihilakken",
+    ],
+    [
+      { kind: "updated", bossDisappeared: true } as const,
+      "Incursion boss gone: Ihilakken",
+    ],
+    [
+      { kind: "updated", resumed: true } as const,
+      "Incursion is back: Ihilakken",
+    ],
+    [{ kind: "updated" } as const, "Incursion updated: Ihilakken"],
+  ])("titles %j", (change, title) => {
+    expect(incursionMessage(options({ change })).embeds?.[0]?.title).toBe(
+      title,
+    );
   });
 });

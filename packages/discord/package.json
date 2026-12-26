@@ -17,7 +17,8 @@
     "with-env": "dotenv -e ../../.env --"
   },
   "dependencies": {
-    "@jitaspace/db": "workspace:*"
+    "@jitaspace/db": "workspace:*",
+    "@jitaspace/utils": "workspace:*"
   },
   "devDependencies": {
     "@jest/globals": "^30.4.1",

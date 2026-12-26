@@ -142,7 +142,6 @@ describe("system route server data", () => {
     securityClass: "B",
     star: {
       starId: 40009076,
-      name: "Jita",
       typeId: 3796,
       spectralClass: "K2 V",
       temperature: "3953",
@@ -210,7 +209,7 @@ describe("system route server data", () => {
       region: { id: 10000002, name: "The Forge" },
       star: {
         starId: 40009076,
-        name: "Jita",
+        name: "Jita - Star",
         typeId: 3796,
         spectralClass: "K2 V",
         temperature: 3953,

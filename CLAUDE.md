@@ -30,7 +30,7 @@ Packages that touch the validated env need `SKIP_ENV_VALIDATION=1` (several set 
 
 ## Critical: code generation before build
 
-Two generated artifacts are prerequisites and the Turbo `build`/`type-check` tasks depend on them. After a fresh clone, a schema change, or a `swagger.json`/`kubb.config.ts` change, run them explicitly:
+Two generated artifacts are prerequisites and the Turbo `build`/`type-check` tasks depend on them. After a fresh clone, a schema change, or a `openapi.json`/`kubb.config.ts` change, run them explicitly:
 
 ```bash
 pnpm db:generate     # Prisma client → packages/db
@@ -44,7 +44,7 @@ If you see import errors for `@jitaspace/db` or `@jitaspace/esi-client`, these h
 **Never edit generated files directly.** Instead edit the source and regenerate:
 
 - Prisma client → edit `packages/db/prisma/schema.prisma`, then `pnpm db:generate`
-- API clients → edit the package's `swagger.json` / `kubb.config.ts`, then `pnpm kubb:generate`
+- API clients → edit the package's `openapi.json` / `kubb.config.ts`, then `pnpm kubb:generate`
 
 ## Applying schema changes to the database
 
@@ -107,7 +107,7 @@ Workspaces are `apps/*`, `packages/*` and `tooling/*`; each `package.json` descr
 - There is no `apps/worker`. Background jobs run on Trigger.dev: the logic lives in `@jitaspace/background-jobs`, and the `@jitaspace/background-jobs-triggerdev` adapter runs it.
 - `packages/eve-icons` **commits CCP artwork** (`assets/*.png`, copied from the live client) and is publishable. Its LICENSE splits the terms: the code is MIT, the art is © CCP hf. / Fenris Creations and is not. Refresh the art with `pnpm --filter @jitaspace/eve-icons icons:sync` and review the diff: an icon CCP renames or removes is a breaking change for importers. The components in `src/generated/` are built from the PNGs by its `kubb:generate` script, which only reuses that task name. `apps/eve-icons-gallery` is a static site for browsing them (its `vercel.json` skips builds the commit does not affect).
 - `apps/icon-server` is a separate Nitro service, deployed on its own and not part of the web app. It resolves icon/type IDs through `@jitaspace/db` and fetches the images from CCP's CDN via `@jitaspace/eve-resources`. `@jitaspace/ui`'s `EveIconAvatar` points at it.
-- The Discord bot is `@jitaspace/discord`. Discord delivers its slash commands as signed POSTs to `apps/web/app/api/discord/interactions` (no Gateway connection, so no separate process), and its notifications are posted from where each event happens: the web app's startup hook (`deploy`), the Trigger.dev failure hook (`job-failed`) and jobs. Which channel gets which event is the `DiscordNotificationRoute` table, edited with `/notify`. Its README covers setup and adding an event.
+- The Discord bot is `@jitaspace/discord`. Discord delivers its slash commands as signed POSTs to `apps/web/app/api/discord/interactions` (no Gateway connection, so no separate process), and its notifications are posted from where each event happens: the web app's startup hook (`deploy`), the Trigger.dev failure hook (`job-failed`) and jobs. Which channel gets which event is the `DiscordNotificationRoute` table, edited with `/subscribe` and `/unsubscribe`. Its README covers setup and adding an event.
 
 ## Tech Stack
 

@@ -11,12 +11,13 @@ import {
 
 import { LPStoreIcon } from "@jitaspace/eve-icons";
 
+import type { LPStoreItemType } from "~/components/LPStore/itemType";
 import { HoverPrefetchLink } from "~/components/Link";
 import { LoyaltyPointsTable } from "~/components/LPStore";
 
 export interface LPStoreAllPageProps {
   corporations: { corporationId: number; name: string }[];
-  types: { typeId: number; name: string }[];
+  types: LPStoreItemType[];
   offers: {
     offerId: number;
     corporationId: number;
