@@ -90,6 +90,7 @@ describe("background-jobs registry", () => {
       "esi-update-alliances",
       "esi-update-wars",
       "everef-fill-insurance-price-gaps",
+      "generate-patch-notes",
       "scrape-zkillboard-recent-kills",
       "watch-sde",
     ]);

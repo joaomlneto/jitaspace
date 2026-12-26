@@ -71,6 +71,12 @@ const server = z.object({
   DEPLOYED_COMMIT: z.string().optional(),
   /** Set by Next.js while `next build` runs ("phase-production-build"). */
   NEXT_PHASE: z.string().optional(),
+  /**
+   * Anthropic API key for `/api/patch-notes/generate`, which writes the home
+   * page's patch-notes text. Optional: without it that route answers 503 and
+   * the card keeps its generic text.
+   */
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
 
   // Optional: a diagnostic toggle surfaced on /debug that nothing branches
   // on. Requiring it broke the README's one-click Vercel deploy, which
@@ -138,6 +144,7 @@ const processEnv = {
   DISCORD_ANNOUNCE_DEPLOYS: process.env.DISCORD_ANNOUNCE_DEPLOYS,
   DEPLOYED_COMMIT: process.env.DEPLOYED_COMMIT,
   NEXT_PHASE: process.env.NEXT_PHASE,
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
   SKIP_BUILD_STATIC_GENERATION: process.env.SKIP_BUILD_STATIC_GENERATION,
   VERCEL: process.env.VERCEL,
   NEXT_PUBLIC_GOOGLE_TAG_ID: process.env.NEXT_PUBLIC_GOOGLE_TAG_ID,

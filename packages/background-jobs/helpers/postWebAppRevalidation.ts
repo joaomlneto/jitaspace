@@ -5,9 +5,9 @@ import { JITASPACE_USER_AGENT } from "./refResolution";
 const DEFAULT_SITE_URL = "https://www.jita.space";
 
 /**
- * POSTs to one of the web app's `/api/revalidate/*` routes with
- * `Authorization: Bearer <CRON_SECRET>`, plus an optional JSON body. Returns
- * the URL it called.
+ * POSTs to one of the web app's internal routes (`/api/revalidate/*`,
+ * `/api/patch-notes/generate`) with `Authorization: Bearer <CRON_SECRET>`,
+ * plus an optional JSON body. Returns the URL it called.
  *
  * Misconfiguration (no secret, a secret the app rejects, or a site URL that is
  * not an absolute URL) throws {@link NonRetriableError}: retrying cannot fix
@@ -21,11 +21,14 @@ export async function postWebAppRevalidation({
   cronSecret,
   path,
   body,
+  timeoutMs = 30_000,
 }: {
   siteUrl: string | undefined;
   cronSecret: string | undefined;
   path: string;
   body?: unknown;
+  /** How long to wait for the web app's answer. */
+  timeoutMs?: number;
 }): Promise<string> {
   if (!cronSecret) {
     throw new NonRetriableError(
@@ -58,7 +61,7 @@ export async function postWebAppRevalidation({
             "user-agent": JITASPACE_USER_AGENT,
           },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 401) {
     throw new NonRetriableError(

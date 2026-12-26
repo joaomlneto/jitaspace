@@ -48,6 +48,14 @@ export async function getCachedBuildPage(
   "use cache";
   cacheLife("days");
 
+  return readBuildPage(build);
+}
+
+/**
+ * {@link getCachedBuildPage}'s read, uncached: for the patch-notes generator,
+ * which reads each build once and runs outside a page render.
+ */
+export async function readBuildPage(build: number): Promise<BuildPage | null> {
   const row = await buildsDb.build.findUnique({
     where: { buildNumber: build },
     select: BUILD_PLACEMENT_SELECT,

@@ -6,6 +6,7 @@ import type { LatestChangedBuild } from "~/lib/history";
 import { NewsCarouselPlaceholder } from "~/components/News";
 import { PatchNotesNewsCarousel } from "~/components/PatchNotes";
 import { getLatestChangedBuild } from "~/lib/history-cache";
+import { getCachedBuildSummary } from "~/lib/patch-notes";
 import HomePage from "./page.client";
 
 export const metadata: Metadata = {
@@ -17,7 +18,8 @@ export const metadata: Metadata = {
 
 /**
  * The news carousel, with the latest EVE static-data diff read on the server and
- * appended as a generated card.
+ * appended as a generated card, described by its AI-written summary when it
+ * has one.
  *
  * `connection()` marks the read as request-time — the same opt-out `/history`
  * uses. Without it the day-cached `getLatestChangedBuild` would be resolved
@@ -33,7 +35,15 @@ async function NewsCarouselWithPatchNotes() {
   } catch {
     latest = null; // history DB unreachable ⇒ just the curated cards, no crash
   }
-  return <PatchNotesNewsCarousel latest={latest} />;
+  let summary: string | null = null;
+  if (latest) {
+    try {
+      summary = await getCachedBuildSummary(latest.build);
+    } catch {
+      summary = null; // main DB unreachable ⇒ the card's generic text
+    }
+  }
+  return <PatchNotesNewsCarousel latest={latest} summary={summary} />;
 }
 
 export default function Page() {
