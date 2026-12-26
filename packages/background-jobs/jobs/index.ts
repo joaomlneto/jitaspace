@@ -1,6 +1,7 @@
 import type { JobDefinition } from "../core";
 import { createJobRegistry } from "../core";
 import { bootstrapDatabase } from "./bootstrap";
+import { announceNewBuilds } from "./history";
 import {
   backfillEveKillCharacterIds,
   backfillEveKillCorporationIds,
@@ -152,6 +153,7 @@ import { testPing } from "./test";
  * from this single list.
  */
 export const jobs: JobDefinition[] = [
+  announceNewBuilds,
   backfillEveKillCharacterIds,
   backfillEveKillCorporationIds,
   backfillEveRefKillmails,
@@ -303,3 +305,4 @@ export const registry = createJobRegistry(jobs);
 export * from "./scrape";
 export * from "./test";
 export * from "./bootstrap";
+export * from "./history";

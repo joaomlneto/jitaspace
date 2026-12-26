@@ -2,7 +2,7 @@ import { NonRetriableError } from "../core";
 import { JITASPACE_USER_AGENT } from "./refResolution";
 
 /** Where the web app lives when `NEXT_PUBLIC_SITE_URL` is unset — as in the app. */
-const DEFAULT_SITE_URL = "https://www.jita.space";
+export const DEFAULT_SITE_URL = "https://www.jita.space";
 
 /**
  * POSTs to one of the web app's `/api/revalidate/*` routes with

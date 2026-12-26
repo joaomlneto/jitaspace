@@ -2,8 +2,10 @@ import { describe, expect, it } from "@jest/globals";
 
 import {
   deployMessage,
+  describeBuildChanges,
   jobFailedMessage,
   killmailScrapeMessage,
+  newBuildMessage,
   truncate,
   typeMessage,
 } from "../messages";
@@ -142,5 +144,86 @@ describe("truncate", () => {
   it("leaves short text alone and marks a cut", () => {
     expect(truncate("abc", 5)).toBe("abc");
     expect(truncate("abcdefgh", 5)).toBe("abcd…");
+  });
+});
+
+describe("newBuildMessage", () => {
+  const SITE = "https://www.jita.space";
+
+  it("links the build's history page and summarises its diff", () => {
+    const embed = newBuildMessage({
+      siteUrl: SITE,
+      server: "tranquility",
+      build: {
+        build: 3857798,
+        date: "2026-12-17",
+        summary: { added: 15, modified: 3, removed: 0 },
+      },
+      recordedAt: "2026-12-17T11:22:25.921Z",
+    }).embeds?.[0];
+    expect(embed?.title).toBe("New EVE build: 3857798");
+    expect(embed?.url).toBe(`${SITE}/history/build/3857798`);
+    expect(embed?.description).toContain(
+      "18 changes to the static data: 15 added, 3 modified.",
+    );
+    expect(embed?.description).toContain(
+      `[See what changed](${SITE}/history/build/3857798)`,
+    );
+    expect(embed?.fields).toEqual([
+      { name: "Server", value: "Tranquility", inline: true },
+      { name: "Released", value: "2026-12-17", inline: true },
+    ]);
+    expect(embed?.timestamp).toBe("2026-12-17T11:22:25.921Z");
+  });
+
+  it("lists the earlier builds that arrived since the last post", () => {
+    const description =
+      newBuildMessage({
+        siteUrl: SITE,
+        server: "tranquility",
+        build: { build: 3, date: null, summary: null },
+        earlier: [
+          { build: 2, date: "2026-12-02", summary: null },
+          {
+            build: 1,
+            date: null,
+            summary: { added: 0, modified: 0, removed: 1 },
+          },
+        ],
+      }).embeds?.[0]?.description ?? "";
+    expect(description).toContain(
+      "Also new since the last announcement (2 builds):",
+    );
+    expect(description).toContain(`[2](${SITE}/history/build/2) — 2026-12-02`);
+    expect(description).toContain(
+      `[1](${SITE}/history/build/1) — 1 change to the static data: 1 removed.`,
+    );
+  });
+
+  it("leaves out what it does not know", () => {
+    const embed = newBuildMessage({
+      siteUrl: SITE,
+      server: "tranquility",
+      build: { build: 9, date: null, summary: null },
+    }).embeds?.[0];
+    expect(embed?.description).toBe(
+      `[See what changed](${SITE}/history/build/9)`,
+    );
+    expect(embed?.fields).toHaveLength(1);
+    expect(embed?.timestamp).toBeUndefined();
+  });
+});
+
+describe("describeBuildChanges", () => {
+  it("says so when a build changed no static data", () => {
+    expect(describeBuildChanges({ added: 0, modified: 0, removed: 0 })).toBe(
+      "No changes to the static data.",
+    );
+  });
+
+  it("groups digits and pluralises", () => {
+    expect(describeBuildChanges({ added: 1234, modified: 1, removed: 0 })).toBe(
+      "1,235 changes to the static data: 1,234 added, 1 modified.",
+    );
   });
 });

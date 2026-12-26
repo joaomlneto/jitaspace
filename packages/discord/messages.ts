@@ -277,3 +277,114 @@ export function typeMessage({
     ],
   };
 }
+
+// ---------------------------------------------------------------------------
+// new-build
+// ---------------------------------------------------------------------------
+
+/** How many entities a build's diff added, modified and removed. */
+export interface BuildChangeSummary {
+  added: number;
+  modified: number;
+  removed: number;
+}
+
+export interface AnnouncedBuild {
+  build: number;
+  /** When the server got it (YYYY-MM-DD), when known. */
+  date: string | null;
+  /** The diff from the build before it; null when there is none. */
+  summary: BuildChangeSummary | null;
+}
+
+export interface NewBuildMessageOptions {
+  siteUrl: string;
+  /** The server the builds reached, e.g. "tranquility". */
+  server: string;
+  /** The newest build. */
+  build: AnnouncedBuild;
+  /**
+   * Builds between the last one announced and {@link build}, newest first,
+   * when more than one arrived since the last post.
+   */
+  earlier?: AnnouncedBuild[];
+  /** When the build history recorded it (ISO 8601), when known. */
+  recordedAt?: string | null;
+}
+
+const MAX_LISTED_EARLIER_BUILDS = 10;
+
+const capitalize = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+const plural = (n: number, noun: string): string =>
+  `${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
+
+/**
+ * One line on what a build changed: "18 changes to the static data: 15 added,
+ * 3 modified". `undefined` when the history holds no diff into it.
+ */
+export const describeBuildChanges = (
+  summary: BuildChangeSummary | null,
+): string | undefined => {
+  if (!summary) return undefined;
+  const total = summary.added + summary.modified + summary.removed;
+  if (total === 0) return "No changes to the static data.";
+  const parts = (["added", "modified", "removed"] as const)
+    .filter((op) => summary[op] > 0)
+    .map((op) => `${summary[op].toLocaleString("en-US")} ${op}`);
+  return `${plural(total, "change")} to the static data: ${parts.join(", ")}.`;
+};
+
+export function newBuildMessage({
+  siteUrl,
+  server,
+  build,
+  earlier = [],
+  recordedAt,
+}: NewBuildMessageOptions): DiscordMessage {
+  const pageUrl = (b: number) => `${siteUrl}/history/build/${b}`;
+  const lines: string[] = [];
+  const changes = describeBuildChanges(build.summary);
+  if (changes) lines.push(changes);
+  if (earlier.length > 0) {
+    const listed = earlier.slice(0, MAX_LISTED_EARLIER_BUILDS);
+    if (lines.length > 0) lines.push("");
+    lines.push(
+      `Also new since the last announcement (${plural(earlier.length, "build")}):`,
+    );
+    for (const b of listed) {
+      const detail = [b.date, describeBuildChanges(b.summary)]
+        .filter(Boolean)
+        .join(" · ");
+      lines.push(
+        `[${b.build}](${pageUrl(b.build)})${detail ? ` — ${detail}` : ""}`,
+      );
+    }
+    if (earlier.length > listed.length) {
+      lines.push(`…and ${earlier.length - listed.length} more`);
+    }
+  }
+  if (lines.length > 0) lines.push("");
+  lines.push(`[See what changed](${pageUrl(build.build)})`);
+
+  const fields: EmbedField[] = [
+    { name: "Server", value: capitalize(server), inline: true },
+  ];
+  if (build.date) {
+    fields.push({ name: "Released", value: build.date, inline: true });
+  }
+
+  return {
+    embeds: [
+      {
+        title: `New EVE build: ${build.build}`,
+        url: pageUrl(build.build),
+        description: truncate(lines.join("\n"), 4000),
+        color: Color.blue,
+        fields,
+        ...(recordedAt ? { timestamp: recordedAt } : {}),
+      },
+    ],
+  };
+}
