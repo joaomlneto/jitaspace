@@ -56,8 +56,24 @@ const corporations = [
 const singleCorp = [corporations[0]!];
 
 const types = [
-  { typeId: 100, name: "Item Alpha" },
-  { typeId: 200, name: "Item Beta" },
+  {
+    typeId: 100,
+    name: "Item Alpha",
+    group: {
+      groupId: 10,
+      name: "Hybrid Charge",
+      category: { categoryId: 8, name: "Charge" },
+    },
+  },
+  {
+    typeId: 200,
+    name: "Item Beta",
+    group: {
+      groupId: 20,
+      name: "Cruiser",
+      category: { categoryId: 6, name: "Ship" },
+    },
+  },
 ];
 
 const MARKET_STATS: FuzzworkTypeMarketAggregate = {
@@ -494,6 +510,31 @@ describe("LoyaltyPointsTable — column filters", () => {
 
     expect(within(body()).getByText("2,500 LP")).toBeInTheDocument();
     expect(within(body()).queryByText("5,000 LP")).not.toBeInTheDocument();
+  });
+
+  it("links each reward item's group and category", () => {
+    renderFilterable();
+    const link = (name: string) => screen.getByRole("link", { name });
+    expect(link("Hybrid Charge")).toHaveAttribute("href", "/group/10");
+    expect(link("Charge")).toHaveAttribute("href", "/category/8");
+    expect(link("Cruiser")).toHaveAttribute("href", "/group/20");
+    expect(link("Ship")).toHaveAttribute("href", "/category/6");
+  });
+
+  it.each([
+    ["Group", "Cruiser"],
+    ["Category", "Ship"],
+  ])("filters offers by item %s", async (column, option) => {
+    renderFilterable();
+    await userEvent.click(
+      screen.getByRole("button", { name: `Filter ${column}` }),
+    );
+    await userEvent.click(
+      await screen.findByRole("combobox", { name: `Filter ${column}` }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: option }));
+    expect(screen.getByText("2,500 LP")).toBeInTheDocument();
+    expect(screen.queryByText("5,000 LP")).not.toBeInTheDocument();
   });
 
   it("filters offers by an LP cost range", async () => {
