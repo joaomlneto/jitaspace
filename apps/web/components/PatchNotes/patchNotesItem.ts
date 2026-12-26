@@ -16,22 +16,30 @@ export const PATCH_NOTES_BANNER_IMAGE = "/wallpapers/jita-4-4-banner.jpeg";
  * patch-notes card is built by the same component as the hand-written
  * announcements and sits in the same carousel.
  *
- * The count is formatted in a pinned locale rather than the ambient one: this
- * card is server-rendered and then hydrated, and a Node/browser disagreement
- * over digit grouping ("2,024" vs "2.024") would be a hydration mismatch.
+ * Its text is the build's AI-written summary (`summary`, from
+ * `/api/patch-notes/generate`) when there is one. Until then it says how many
+ * records changed, with the count formatted in a pinned locale rather than the
+ * ambient one: this card is server-rendered and then hydrated, and a
+ * Node/browser disagreement over digit grouping ("2,024" vs "2.024") would be a
+ * hydration mismatch.
  *
  * The `id` embeds the build number so it is stable per build and never collides
  * with a curated item's id — but note that dismissal is NOT keyed on it (see
  * `useDismissedPatchNotes`), so it is only an identity for React and the card's
  * close-button label.
  */
-export function patchNotesNewsItem(latest: LatestChangedBuild): NewsItem {
+export function patchNotesNewsItem(
+  latest: LatestChangedBuild,
+  summary?: string | null,
+): NewsItem {
   const count = latest.changeCount.toLocaleString("en-US");
   const noun = latest.changeCount === 1 ? "change" : "changes";
   return {
     id: `patch-notes-${latest.build}`,
     title: `Patch Notes: Build ${latest.build}`,
-    message: `${count} ${noun} to EVE's static data — items, attributes, blueprints, SKINs and everything else the client ships.`,
+    message:
+      summary ??
+      `${count} ${noun} to EVE's static data — items, attributes, blueprints, SKINs and everything else the client ships.`,
     ...(latest.date ? { date: latest.date } : {}),
     color: "blue",
     image: PATCH_NOTES_BANNER_IMAGE,

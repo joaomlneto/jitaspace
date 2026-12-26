@@ -4,6 +4,7 @@ import { Loader } from "@mantine/core";
 import { NuqsAdapter } from "nuqs/adapters/react";
 
 import { pageMetadata } from "~/lib/metadata";
+import { getCachedBuildSummary } from "~/lib/patch-notes";
 import { parsePositiveEntityId } from "~/lib/routeParams";
 import { getCachedBuildPage } from "./data";
 import BuildHistoryClient from "./page.client";
@@ -21,9 +22,15 @@ export async function generateMetadata({
   const { build } = await params;
   const buildNumber = parsePositiveEntityId(build);
   if (buildNumber === null) return {};
+  // The build's AI-written summary (`/api/patch-notes/generate`), when it has
+  // one. Not caught: this page is ISR, so a caught failure would store the
+  // generic text until the next revalidation; a throw stores nothing.
+  const summary = await getCachedBuildSummary(buildNumber);
   return pageMetadata({
     title: `Build ${buildNumber} — Change History`,
-    description: `Everything that changed in EVE Online client build ${buildNumber}.`,
+    description:
+      summary ??
+      `Everything that changed in EVE Online client build ${buildNumber}.`,
     path: `/history/build/${buildNumber}`,
     badge: "Change History",
   });

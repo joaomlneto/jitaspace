@@ -13,6 +13,8 @@ export interface PatchNotesNewsCarouselProps extends Omit<
 > {
   /** Newest recorded diff, or `null` when the history DB has nothing yet. */
   latest: LatestChangedBuild | null;
+  /** `latest`'s AI-written summary; the card says how many records changed without one. */
+  summary?: string | null;
   /** Override the patch-notes localStorage key (keeps tests independent). */
   patchNotesStorageKey?: UseDismissedPatchNotesOptions["storageKey"];
 }
@@ -31,6 +33,7 @@ export interface PatchNotesNewsCarouselProps extends Omit<
  */
 export function PatchNotesNewsCarousel({
   latest,
+  summary,
   patchNotesStorageKey,
   ...carouselProps
 }: Readonly<PatchNotesNewsCarouselProps>) {
@@ -42,7 +45,9 @@ export function PatchNotesNewsCarousel({
   return (
     <NewsCarousel
       {...carouselProps}
-      extraItems={latest && visible ? [patchNotesNewsItem(latest)] : []}
+      extraItems={
+        latest && visible ? [patchNotesNewsItem(latest, summary)] : []
+      }
       onDismissExtra={dismiss}
     />
   );

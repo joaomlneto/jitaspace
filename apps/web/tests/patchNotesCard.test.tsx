@@ -40,11 +40,13 @@ const build = (
 function renderCarousel(
   latest: LatestChangedBuild | null,
   items: NewsItem[] = [],
+  summary?: string | null,
 ) {
   return render(
     <MantineProvider>
       <PatchNotesNewsCarousel
         latest={latest}
+        summary={summary}
         items={items}
         storageKey={NEWS_KEY}
         patchNotesStorageKey={PATCH_KEY}
@@ -111,6 +113,18 @@ describe("patchNotesNewsItem", () => {
     );
   });
 
+  it("uses the build's summary as its text when it has one", () => {
+    expect(
+      patchNotesNewsItem(
+        build(),
+        "New Blood Raider SKINs for Triglavian hulls.",
+      ).message,
+    ).toBe("New Blood Raider SKINs for Triglavian hulls.");
+    expect(patchNotesNewsItem(build(), null).message).toMatch(
+      /^12,345 changes /,
+    );
+  });
+
   it("omits the date badge when the build has none", () => {
     expect(patchNotesNewsItem(build({ date: null }))).not.toHaveProperty(
       "date",
@@ -141,6 +155,15 @@ describe("PatchNotesNewsCarousel", () => {
       "href",
       "/history/build/3376632",
     );
+  });
+
+  it("shows the build's summary on the card", async () => {
+    renderCarousel(build(), [], "Pochven gets new Blood Raider sites.");
+
+    expect(
+      await screen.findByText("Pochven gets new Blood Raider sites."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/12,345 changes/)).not.toBeInTheDocument();
   });
 
   it("renders no patch-notes card when there is no recorded diff", async () => {

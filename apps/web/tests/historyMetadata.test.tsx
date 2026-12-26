@@ -19,6 +19,13 @@ const mockGetCachedBuildPage = jest.fn<(build: number) => Promise<unknown>>(
 jest.mock("~/app/history/build/[build]/data", () => ({
   getCachedBuildPage: (build: number) => mockGetCachedBuildPage(build),
 }));
+// The build page's description is the build's stored summary, when it has one.
+const mockGetCachedBuildSummary = jest.fn<
+  (build: number) => Promise<string | null>
+>(() => Promise.resolve(null));
+jest.mock("~/lib/patch-notes", () => ({
+  getCachedBuildSummary: (build: number) => mockGetCachedBuildSummary(build),
+}));
 // Every entity history page reads its history on the server; stub the read.
 // Unnamed by default, so the titles fall back to the kind and id.
 const mockEntityName = jest.fn<() => string | null>(() => null);
@@ -140,6 +147,50 @@ describe("history page metadata + wrappers", () => {
       }
     });
   }
+});
+
+describe("build page description", () => {
+  const metadata = async (build: string) => {
+    const mod =
+      (await import("~/app/history/build/[build]/page")) as unknown as PageModule;
+    return mod.generateMetadata({ params: rp({ build }) });
+  };
+
+  it("is the build's summary when it has one", async () => {
+    mockGetCachedBuildSummary.mockResolvedValueOnce(
+      "New Upwell structures and a rebalance of tech II drones.",
+    );
+    const meta = (await metadata("3383521")) as {
+      description?: string;
+      openGraph?: { description?: string };
+    };
+    expect(mockGetCachedBuildSummary).toHaveBeenCalledWith(3383521);
+    expect(meta.description).toBe(
+      "New Upwell structures and a rebalance of tech II drones.",
+    );
+    // The link preview carries the same text.
+    expect(meta.openGraph?.description).toBe(meta.description);
+  });
+
+  it("falls back to the generic text while the build has none", async () => {
+    mockGetCachedBuildSummary.mockResolvedValueOnce(null);
+    const meta = await metadata("3383521");
+    expect(meta.description).toBe(
+      "Everything that changed in EVE Online client build 3383521.",
+    );
+  });
+
+  // The page is ISR: a caught failure would store the generic text.
+  it("lets a failed read through instead of storing the generic text", async () => {
+    mockGetCachedBuildSummary.mockRejectedValueOnce(new Error("db down"));
+    await expect(metadata("3383521")).rejects.toThrow("db down");
+  });
+
+  it("reads nothing for a spelling it refuses", async () => {
+    mockGetCachedBuildSummary.mockClear();
+    await expect(metadata("03383521")).resolves.toEqual({});
+    expect(mockGetCachedBuildSummary).not.toHaveBeenCalled();
+  });
 });
 
 describe("entity history page titles", () => {

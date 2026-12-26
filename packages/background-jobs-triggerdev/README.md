@@ -28,7 +28,11 @@ Trigger.dev task (or a scheduled task for the cron job) and exported from
    `revalidate-sde-cache` also needs the web app's `CRON_SECRET` (the same
    value), and `NEXT_PUBLIC_SITE_URL` if the app is not at
    `https://www.jita.space`. Without them that job fails and SDE pages keep
-   serving the previous build.
+   serving the previous build. `generate-patch-notes` needs the same two, and
+   the web app needs `ANTHROPIC_API_KEY`; without them the home page's
+   patch-notes card and the build pages' descriptions keep their generic text.
+   Each run summarizes the newest builds first, then backfills a couple of
+   older ones, newest first, until every build has a summary.
 
 ## Commands
 
