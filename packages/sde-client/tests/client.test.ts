@@ -9,10 +9,12 @@ import { AxiosError } from "axios";
 import {
   fetchSdeRecord,
   fetchSdeTable,
+  fetchSdeText,
   getMapSolarSystemsRecord,
   getTranslationLanguagesRecord,
   getTypesRecord,
   SDE_BASE_URL,
+  SDE_ROOT_URL,
   sdeAxios,
   SERVER_USER_AGENT,
   typesRecordSchema,
@@ -149,5 +151,41 @@ describe("fetchSdeTable", () => {
       { regionID: 10000043 },
     ]);
     expect(requests[0]).toMatchObject({ responseType: "text" });
+  });
+});
+
+describe("fetchSdeText", () => {
+  it("reads any file under the root, as text", async () => {
+    responses["/20261217T111834Z/types.schema.json"] = {
+      status: 200,
+      data: "{}",
+    };
+    await expect(
+      fetchSdeText("20261217T111834Z/types.schema.json"),
+    ).resolves.toBe("{}");
+    expect(requests[0]).toMatchObject({
+      baseURL: SDE_ROOT_URL,
+      url: "/20261217T111834Z/types.schema.json",
+      responseType: "text",
+    });
+    expect(requests[0]?.headers.get("User-Agent")).toBe(SERVER_USER_AGENT);
+  });
+
+  it("rejects a path that does not exist with its 404", async () => {
+    await expect(fetchSdeText("20200101T000000Z/")).rejects.toMatchObject({
+      response: { status: 404 },
+    });
+  });
+
+  it.each([
+    "../ccp/",
+    "latest/../../x",
+    "/etc/passwd",
+    "latest?x=1",
+    "https://example.com/",
+    "",
+  ])("refuses %j without a request", async (path) => {
+    await expect(fetchSdeText(path)).rejects.toThrow("Not an SDE path");
+    expect(requests).toHaveLength(0);
   });
 });
