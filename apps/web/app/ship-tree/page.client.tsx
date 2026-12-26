@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Container, Group, Stack, Switch, Text, Title } from "@mantine/core";
+import { Group, Stack, Switch, Text } from "@mantine/core";
 import { parseAsBoolean, parseAsStringLiteral, useQueryState } from "nuqs";
 
 import type { FactionIdentifier } from "@jitaspace/ship-tree";
-import { ShipsIcon } from "@jitaspace/eve-icons";
 import {
   DEFAULT_SHIP_TREE_FACTION_SLUG,
   getShipTreeFaction,
@@ -50,44 +49,35 @@ export default function ShipTreePage() {
   );
 
   return (
-    <Container fluid>
-      <Stack gap="md">
-        <Group>
-          <ShipsIcon width={48} />
-          <Title>Ship Tree</Title>
+    <ShipTreePanel
+      faction={faction.id}
+      isOmega={isOmega}
+      controls={
+        <Group align="flex-end">
+          <Stack gap={4} hiddenFrom="sm">
+            <Text size="sm" fw={500}>
+              Faction: {getShipTreeFaction(shownFaction).name}
+            </Text>
+            {picker}
+          </Stack>
+          <Switch
+            label="Omega clone"
+            checked={isOmega}
+            onChange={(event) => {
+              void setIsOmega(event.currentTarget.checked);
+            }}
+            pb={6}
+          />
         </Group>
-
-        <ShipTreePanel
-          faction={faction.id}
-          isOmega={isOmega}
-          controls={
-            <Group align="flex-end">
-              <Stack gap={4} hiddenFrom="sm">
-                <Text size="sm" fw={500}>
-                  Faction: {getShipTreeFaction(shownFaction).name}
-                </Text>
-                {picker}
-              </Stack>
-              <Switch
-                label="Omega clone"
-                checked={isOmega}
-                onChange={(event) => {
-                  void setIsOmega(event.currentTarget.checked);
-                }}
-                pb={6}
-              />
-            </Group>
-          }
-          // On a phone the tree fits to the width and is only ~200px tall, so
-          // a full-height viewport would be mostly empty; leave room to pan.
-          // Elsewhere it fills what the header, the controls row and the footer
-          // leave, and never drops below what the picker and summary need.
-          h={{ base: 360, sm: "calc(100dvh - 280px)" }}
-          mih={{ base: 360, sm: 480 }}
-          summaryFaction={shownFaction}
-          cornerControls={picker}
-        />
-      </Stack>
-    </Container>
+      }
+      // On a phone the tree fits to the width and is only ~200px tall, so
+      // a full-height viewport would be mostly empty; leave room to pan.
+      // Elsewhere it fills what the header, the controls row and the footer
+      // leave, and never drops below what the picker and summary need.
+      h={{ base: 360, sm: "calc(100dvh - 280px)" }}
+      mih={{ base: 360, sm: 480 }}
+      summaryFaction={shownFaction}
+      cornerControls={picker}
+    />
   );
 }

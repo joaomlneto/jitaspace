@@ -44,6 +44,14 @@ jest.mock("@jitaspace/eve-components", () => ({
     <span>character {characterId}</span>
   ),
 }));
+const mockFindMany = jest.fn<(args: unknown) => Promise<unknown[]>>();
+jest.mock("~/lib/db", () => ({
+  prisma: { type: { findMany: (args: unknown) => mockFindMany(args) } },
+}));
+jest.mock("next/cache", () => ({
+  cacheLife: () => undefined,
+  cacheTag: () => undefined,
+}));
 jest.mock("@jitaspace/eve-icons", () => ({
   ShipsIcon: () => <svg data-testid="ships-icon" />,
 }));
@@ -151,9 +159,6 @@ describe("/ship-tree page", () => {
     it("opens on Caldari with an alpha tree and no skills", () => {
       renderPage();
 
-      expect(
-        screen.getByRole("heading", { name: "Ship Tree" }),
-      ).toBeInTheDocument();
       expect(lastViewProps().faction).toBe(500001);
       expect(lastViewProps().isOmega).toBe(false);
       expect(lastViewProps().skills).toBeUndefined();
@@ -269,6 +274,62 @@ describe("/ship-tree page", () => {
       expect(
         screen.getByText(/snapshot of EVE's static data/),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("the ship list", () => {
+    const ship = (
+      typeId: number,
+      name: string,
+      factionId: number,
+      group: [number, string],
+    ) => ({
+      typeId,
+      name,
+      factionId,
+      shipTreeGroup: { shipTreeGroupId: group[0], name: group[1] },
+    });
+
+    it("names and links each faction's ships, outside the tree's placeholder", async () => {
+      mockFindMany.mockResolvedValue([
+        ship(605, "Heron", 500001, [8, "Frigate"]),
+        ship(603, "Merlin", 500001, [8, "Frigate"]),
+        ship(587, "Rifter", 500002, [8, "Frigate"]),
+        ship(638, "Raven", 500001, [26, "Battleship"]),
+      ]);
+      const Page = require("../app/ship-tree/page")
+        .default as () => Promise<ReactElement>;
+      render(<MantineProvider>{await Page()}</MantineProvider>, {
+        wrapper: withNuqsTestingAdapter({}),
+      });
+
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Ship Tree" }),
+      ).toBeInTheDocument();
+      // Only the factions that have ships.
+      expect(
+        screen
+          .getAllByRole("heading", { level: 3 })
+          .map((heading) => heading.textContent),
+      ).toEqual(["Caldari State", "Minmatar Republic"]);
+      expect(screen.getByText("Battleship:").parentElement).toHaveTextContent(
+        "Battleship: Raven",
+      );
+      expect(
+        screen.getByRole("link", { name: "Merlin" }).parentElement,
+      ).toHaveTextContent("Frigate: Heron, Merlin");
+      expect(screen.getByRole("link", { name: "Rifter" })).toHaveAttribute(
+        "href",
+        "/type/587",
+      );
+    });
+
+    it("lets a database failure through, so that it is not cached", async () => {
+      mockFindMany.mockRejectedValue(new Error("db down"));
+      const { getShipTreeShips } = require("../app/ship-tree/data") as {
+        getShipTreeShips: () => Promise<unknown>;
+      };
+      await expect(getShipTreeShips()).rejects.toThrow("db down");
     });
   });
 
