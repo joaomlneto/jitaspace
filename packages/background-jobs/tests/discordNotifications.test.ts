@@ -15,9 +15,17 @@ const mockEnv: { DISCORD_BOT_TOKEN?: string } = {};
 jest.mock("../env", () => ({ env: mockEnv }));
 
 const mockFindMany = jest.fn<(args: unknown) => Promise<unknown[]>>();
+const mockIncursions = jest.fn<(args: unknown) => Promise<unknown[]>>();
+const mockConstellations = jest.fn<(args: unknown) => Promise<unknown[]>>();
+const mockSystems = jest.fn<(args: unknown) => Promise<unknown[]>>();
+const mockFactions = jest.fn<(args: unknown) => Promise<unknown[]>>();
 jest.mock("../db", () => ({
   prisma: {
     discordNotificationRoute: { findMany: mockFindMany, deleteMany: jest.fn() },
+    incursion: { findMany: mockIncursions },
+    constellation: { findMany: mockConstellations },
+    solarSystem: { findMany: mockSystems },
+    faction: { findMany: mockFactions },
   },
 }));
 
@@ -131,5 +139,82 @@ describe("postUpdateCard", () => {
     };
     expect(body.embeds[0]?.title).toBe("scrapeRecentKills: Idle");
     expect(body.allowed_mentions).toEqual({ parse: [] });
+  });
+});
+
+describe("notifyIncursionChanges", () => {
+  const observedAt = new Date("2026-12-26T12:05:00Z");
+
+  beforeEach(() => {
+    mockIncursions.mockReset().mockResolvedValue([
+      {
+        incursionId: 7,
+        constellationId: 20000197,
+        factionId: 500019,
+        stagingSolarSystemId: 30001354,
+        state: "established",
+        influence: 0.5,
+        hasBoss: false,
+        _count: { infestedSolarSystems: 6 },
+      },
+    ]);
+    mockConstellations.mockReset().mockResolvedValue([
+      {
+        constellationId: 20000197,
+        name: "Ihilakken",
+        regionId: 10000016,
+        region: { name: "Lonetrek" },
+      },
+    ]);
+    mockSystems
+      .mockReset()
+      .mockResolvedValue([
+        { solarSystemId: 30001354, name: "Kaaputenen", securityStatus: "0.62" },
+      ]);
+    mockFactions
+      .mockReset()
+      .mockResolvedValue([{ factionId: 500019, name: "Sansha's Nation" }]);
+  });
+
+  it("posts each change to the incursion event, with its names", async () => {
+    await load().notifyIncursionChanges(
+      [{ incursionId: 7, change: { kind: "spawned" } }],
+      observedAt,
+    );
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { event: "incursion" } }),
+    );
+    const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+      embeds: { title: string; fields: { value: string }[] }[];
+    };
+    expect(body.embeds[0]?.title).toBe("Incursion spawned: Ihilakken");
+    expect(body.embeds[0]?.fields.map((f) => f.value)).toContain(
+      "Sansha's Nation",
+    );
+  });
+
+  it("never throws when a lookup fails", async () => {
+    mockIncursions.mockRejectedValueOnce(new Error("db down"));
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await expect(
+      load().notifyIncursionChanges(
+        [{ incursionId: 7, change: { kind: "ended" } }],
+        observedAt,
+      ),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("reads nothing when there is nothing to post or no bot token", async () => {
+    await load().notifyIncursionChanges([], observedAt);
+    mockEnv.DISCORD_BOT_TOKEN = undefined;
+    await load().notifyIncursionChanges(
+      [{ incursionId: 7, change: { kind: "ended" } }],
+      observedAt,
+    );
+    expect(mockIncursions).not.toHaveBeenCalled();
   });
 });

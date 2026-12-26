@@ -1142,6 +1142,9 @@ importers:
       '@jitaspace/db':
         specifier: workspace:*
         version: link:../db
+      '@jitaspace/utils':
+        specifier: workspace:*
+        version: link:../utils
     devDependencies:
       '@jest/globals':
         specifier: ^30.4.1

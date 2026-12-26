@@ -6,6 +6,7 @@
  */
 export const NOTIFICATION_EVENTS = {
   deploy: "The website was updated to a new version",
+  incursion: "An incursion spawned, changed state, or ended",
   "job-failed": "A background job failed",
   "killmail-scrape": "Status of the zKillboard killmail scraper",
   "sde-schema-drift":

@@ -6,7 +6,10 @@
 #
 # `next build` prerenders pages from the databases (`cacheComponents`), so the
 # build needs the same variables as a real run AND a reachable DATABASE_URL and
-# EVE_BUILDS_DATABASE_URL. Supply them either way:
+# EVE_BUILDS_DATABASE_URL. Supply them in any of these ways:
+#   - an `apps/web/.env` file in the build context, which Dokploy writes from
+#     the app's variables when "Create Environment File" is on (its default).
+#     It is mounted for `next build` alone and is not in the image, or
 #   - a BuildKit secret named `env`, mounted as the root `.env` that the
 #     `with-env` script already reads (nothing is written to an image layer), or
 #   - build arguments, for hosts that only offer those. A database URL passed
@@ -38,6 +41,10 @@ WORKDIR /repo
 # until a manifest or the lockfile changes.
 FROM base AS manifests
 COPY . /src
+# Moved out of the source tree, so the copies below cannot pick it up. Empty
+# when there is none: a bind mount needs its source to exist.
+RUN if [ -f /src/apps/web/.env ]; then mv /src/apps/web/.env /build.env; \
+    else touch /build.env; fi
 RUN mkdir /out \
  && cd /src \
  && find . -name package.json -exec cp --parents {} /out/ \; \
@@ -71,7 +78,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 # image. .gitignore: without git, Turbo reads it to leave node_modules and build
 # output out of its hashes.
 COPY .gitignore turbo.json ./
-COPY apps ./apps
+COPY --from=manifests /src/apps ./apps
 COPY packages ./packages
 COPY tooling ./tooling
 RUN pnpm rebuild
@@ -90,7 +97,8 @@ ARG SKIP_ENV_VALIDATION
 # Defaults to the commit being built.
 ARG SENTRY_RELEASE
 COPY --from=manifests /release /release
-RUN --mount=type=secret,id=env,target=/repo/.env,required=false \
+RUN --mount=type=bind,from=manifests,source=/build.env,target=/repo/apps/web/.env \
+    --mount=type=secret,id=env,target=/repo/.env,required=false \
     --mount=type=secret,id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN,required=false \
     --mount=type=cache,id=jitaspace-turbo,target=/turbo-cache,sharing=locked \
     --mount=type=cache,id=jitaspace-web-next,target=/repo/apps/web/.next/cache,sharing=locked \
