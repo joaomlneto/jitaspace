@@ -68,14 +68,12 @@ export const checkSdeSchema = defineJob<CheckSdeSchemaEventPayload["data"]>({
     const snapshot = schemaFromOpenApi(sdeOpenApi);
     const release = ctx.payload.release ?? "latest";
     let live = await fetchLiveSdeSchema(fetchSdeText, release);
-    for (
-      let checks = 0;
-      !live && (await isSdeReleasePending(fetchSdeText, release));
-      checks++
-    ) {
+    let checks = 0;
+    while (!live && (await isSdeReleasePending(fetchSdeText, release))) {
       if (checks === MAX_RELEASE_CHECKS) {
         throw new Error(`sde.evetech.net has not published ${release} yet`);
       }
+      checks++;
       ctx.logger.info(`SDE release ${release} is not out yet; waiting.`);
       await ctx.sleep("wait for the release", `${RELEASE_CHECK_MINUTES}m`);
       live = await fetchLiveSdeSchema(fetchSdeText, release);
