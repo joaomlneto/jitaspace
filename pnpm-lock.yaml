@@ -272,6 +272,9 @@ importers:
       '@jitaspace/kv':
         specifier: workspace:*
         version: link:../../packages/kv
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../../packages/sde-client
       '@jitaspace/ship-tree':
         specifier: workspace:*
         version: link:../../packages/ship-tree
@@ -1733,6 +1736,9 @@ importers:
       '@jitaspace/fuzzworks-market-client':
         specifier: workspace:*
         version: link:../fuzzworks-market-client
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../sde-client
       '@react-hook/cache':
         specifier: ^1.1.1
         version: 1.1.1(react@19.2.6)
