@@ -34,6 +34,7 @@ import {
   WalletIcon,
   WarReportIcon,
   WarsIcon,
+  WindowFleetIcon,
   WindowGiftIcon,
   WindowMercenaryIcon,
 } from "@jitaspace/eve-icons";
@@ -254,6 +255,24 @@ const characterAppsDefinition = {
           scopes: ["esi-wallet.read_corporation_wallets.v1"],
         },
       ],
+    },
+  },
+  fleet: {
+    name: "Fleet",
+    description:
+      "See your current fleet, share your ship and location with its commander, and check who can fly a fit.",
+    url: "/fleet",
+    Icon: (props) => React.createElement(WindowFleetIcon, props),
+    scopes: {
+      required: [
+        {
+          reason: "Read your current fleet",
+          scopes: ["esi-fleets.read_fleet.v1"],
+        },
+      ],
+      // What a pilot can share (location, ship, online status, skills) is not
+      // listed as optional: getEnabledApps would then hide this app from a
+      // character that granted only the fleet scope. The page asks for them.
     },
   },
   mercenaryTacticalOperations: {
