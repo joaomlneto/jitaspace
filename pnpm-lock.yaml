@@ -233,6 +233,9 @@ importers:
       '@jitaspace/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@jitaspace/cdn-purge':
+        specifier: workspace:*
+        version: link:../../packages/cdn-purge
       '@jitaspace/datatable':
         specifier: workspace:*
         version: link:../../packages/datatable
@@ -808,6 +811,45 @@ importers:
       trigger.dev:
         specifier: ^4.8.3
         version: 4.8.3(@sinclair/typebox@0.34.46)(rxjs@7.8.2)(typescript@6.0.3)(valibot@1.2.0(typescript@6.0.3))
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
+  packages/cdn-purge:
+    devDependencies:
+      '@jest/globals':
+        specifier: ^30.4.1
+        version: 30.4.1
+      '@jitaspace/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint
+      '@jitaspace/prettier-config':
+        specifier: workspace:*
+        version: link:../../tooling/prettier
+      '@jitaspace/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40(@swc/helpers@0.5.23)
+      '@swc/jest':
+        specifier: ^0.2.39
+        version: 0.2.39(@swc/core@1.15.40(@swc/helpers@0.5.23))
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.19.2
+      eslint:
+        specifier: ^9.39.4
+        version: 9.39.4(jiti@2.7.0)
+      jest:
+        specifier: ^30.4.2
+        version: 30.4.2(@types/node@24.19.2)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@24.19.2)(typescript@6.0.3))
+      prettier:
+        specifier: ^3.8.3
+        version: 3.8.3
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

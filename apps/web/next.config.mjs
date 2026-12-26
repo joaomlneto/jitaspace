@@ -184,6 +184,7 @@ const config = {
   /** Enables hot reloading for local packages without a build step */
   transpilePackages: [
     "@jitaspace/auth",
+    "@jitaspace/cdn-purge",
     "@jitaspace/datatable",
     "@jitaspace/datatable-common",
     "@jitaspace/datatable-mantine",
