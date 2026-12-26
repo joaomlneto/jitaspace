@@ -1,6 +1,9 @@
 import { TABLES } from "@jitaspace/db/prisma/references";
 
-import type { ReferenceId } from "../helpers/missingReferences.ts";
+import type {
+  ReferenceColumn,
+  ReferenceId,
+} from "../helpers/missingReferences.ts";
 import { defineJob, SDE_INGEST_MACHINE } from "../core";
 import { prisma, Prisma } from "../db";
 import { idFieldOf, referenceColumns } from "../helpers/missingReferences.ts";
@@ -54,14 +57,21 @@ const findOrphanedIds = async (
   return rows.map((row) => row.id);
 };
 
-/** Creates the rows of `target` with these ids; returns the ids it could not. */
-async function fillOrphans(target: string, ids: ReferenceId[]) {
+/** Creates the rows a column's orphaned ids name; returns the ids it could not. */
+async function fillOrphans(
+  { target, required }: ReferenceColumn,
+  ids: ReferenceId[],
+): Promise<ReferenceId[]> {
   // A job fills its whole table, so its ids go in one call.
   const batchSize = (await jobFilling(target)) ? ids.length : ESI_BATCH_SIZE;
   const missing: ReferenceId[] = [];
   for (let i = 0; i < ids.length; i += batchSize) {
     const batch = ids.slice(i, i + batchSize);
     missing.push(...(await fillReferences(target, batch))); // NOSONAR: ESI is asked for one batch at a time
+  }
+  if (target === "Type" && required) {
+    await createPlaceholderTypes(missing);
+    return [];
   }
   return missing;
 }
@@ -95,7 +105,8 @@ export const backfillMissingReferences = defineJob<
     const unresolved: Record<string, ReferenceId[]> = {};
 
     for (const table of Object.keys(TABLES)) {
-      for (const { column, target, required } of referenceColumns(table)) {
+      for (const reference of referenceColumns(table)) {
+        const { column, target } = reference;
         const name = `${table}.${column}`;
         if (enforced.has(name)) continue;
         const orphaned = await findOrphanedIds(table, column, target); // NOSONAR: each step fills rows the next one checks
@@ -105,11 +116,7 @@ export const backfillMissingReferences = defineJob<
           target,
           count: orphaned.length,
         });
-        let missing = await fillOrphans(target, orphaned); // NOSONAR: each step fills rows the next one checks
-        if (target === "Type" && required) {
-          await createPlaceholderTypes(missing); // NOSONAR: each step fills rows the next one checks
-          missing = [];
-        }
+        const missing = await fillOrphans(reference, orphaned); // NOSONAR: each step fills rows the next one checks
         created[name] = orphaned.length - missing.length;
         if (missing.length > 0) unresolved[name] = missing;
       }
