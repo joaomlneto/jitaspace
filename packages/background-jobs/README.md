@@ -81,7 +81,8 @@ that neither ESI nor the SDE describes (`Mission.killDungeonId`).
    the backfill again until it returns no `created` and no `unresolved`.
 3. Ids that stay `unresolved` exist nowhere. Set the column to null, or, if it is
    required, delete the row and whatever points at it. `isDeleted` does not help:
-   the key still checks the row.
+   the key still checks the row. A required type never gets this far: the
+   backfill creates a placeholder for it, with `isDeleted` set.
 4. Add the keys as `NOT VALID`. They then apply to new writes at once, without
    reading the rows already there. A statement that cannot get its lock fails
    instead of holding up the site; repeat this step to add the ones left.

@@ -281,6 +281,7 @@ model Type {
   dogmaEffectModifiers                         DogmaEffectModifier[]              @relation("DogmaEffectModifierSkillType")
   moons                                        Moon[]                             @relation("MoonType")
   asteroidBelts                                AsteroidBelt[]                     @relation("AsteroidBeltType")
+  insurancePrices                              InsurancePrice[]                   @relation("InsurancePriceType")
   compressibleTypeAsType                       CompressibleType?                  @relation("CompressibleTypeType")
   compressibleTypesAsCompressedType            CompressibleType[]                 @relation("CompressibleTypeCompressedType")
   mapSecondarySunsAsType                       MapSecondarySun[]                  @relation("MapSecondarySunType")
@@ -2059,9 +2060,10 @@ model InsurancePriceSnapshot {
 /// what a loss pays out). ESI lists all six levels for every type seen so
 /// far; a level it leaves out is null.
 model InsurancePrice {
-  /// Not a foreign key: ESI can list a type before the SDE describes it, and its
-  /// price is recorded as listed.
+  /// ESI can list a type before the SDE describes it: the job then creates a
+  /// nameless Type row with `isDeleted` set, until the SDE ingest fills it in.
   typeId         Int
+  type           Type      @relation("InsurancePriceType", fields: [typeId], references: [typeId])
   /// The first observation listing these prices.
   validFrom      DateTime
   /// The first observation that no longer did (the prices changed, or the

@@ -5,6 +5,7 @@ import { defineJob, SDE_INGEST_MACHINE } from "../core";
 import { prisma, Prisma } from "../db";
 import { idFieldOf, referenceColumns } from "../helpers/missingReferences.ts";
 import { fillReferences, jobFilling } from "../helpers/references.ts";
+import { createPlaceholderTypes } from "../helpers/staticReferences.ts";
 
 export interface BackfillMissingReferencesEventPayload {
   data: Record<string, never>;
@@ -72,7 +73,8 @@ async function fillOrphans(target: string, ids: ReferenceId[]) {
  * database already enforces are skipped, so once the keys are in it does nothing.
  *
  * Ids that exist nowhere are returned as `unresolved`: their foreign key cannot
- * be validated until the rows holding them are corrected. Filling an SDE table
+ * be validated until the rows holding them are corrected. A type is the
+ * exception: a row that requires one gets a placeholder to point at. Filling an SDE table
  * runs its whole ingest, which updates the rows already there too.
  */
 export const backfillMissingReferences = defineJob<
@@ -93,7 +95,7 @@ export const backfillMissingReferences = defineJob<
     const unresolved: Record<string, ReferenceId[]> = {};
 
     for (const table of Object.keys(TABLES)) {
-      for (const { column, target } of referenceColumns(table)) {
+      for (const { column, target, required } of referenceColumns(table)) {
         const name = `${table}.${column}`;
         if (enforced.has(name)) continue;
         const orphaned = await findOrphanedIds(table, column, target); // NOSONAR: each step fills rows the next one checks
@@ -103,7 +105,11 @@ export const backfillMissingReferences = defineJob<
           target,
           count: orphaned.length,
         });
-        const missing = await fillOrphans(target, orphaned); // NOSONAR: each step fills rows the next one checks
+        let missing = await fillOrphans(target, orphaned); // NOSONAR: each step fills rows the next one checks
+        if (target === "Type" && required) {
+          await createPlaceholderTypes(missing); // NOSONAR: each step fills rows the next one checks
+          missing = [];
+        }
         created[name] = orphaned.length - missing.length;
         if (missing.length > 0) unresolved[name] = missing;
       }

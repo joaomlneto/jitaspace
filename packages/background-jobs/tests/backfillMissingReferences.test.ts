@@ -43,6 +43,14 @@ jest.mock("../helpers/references.ts", () => ({
     fillReferences(target, ids),
 }));
 
+const createPlaceholderTypes = jest.fn((_ids: Iterable<number>) =>
+  Promise.resolve(),
+);
+jest.mock("../helpers/staticReferences.ts", () => ({
+  createPlaceholderTypes: (ids: Iterable<number>) =>
+    createPlaceholderTypes(ids),
+}));
+
 let backfill: typeof Backfill;
 beforeAll(async () => {
   ({ backfillMissingReferences: backfill } =
@@ -72,6 +80,24 @@ describe("backfill-missing-references", () => {
       unresolved: { "Type.groupId": [999] },
     });
     expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives rows that require a type nobody knows a placeholder", async () => {
+    orphans = {
+      "InsurancePrice.typeId": [587, 999],
+      // Nullable, so it can be cleared instead.
+      "Type.variationParentTypeId": [999],
+    };
+    await expect(run()).resolves.toEqual({
+      stats: {
+        created: {
+          "InsurancePrice.typeId": 2,
+          "Type.variationParentTypeId": 0,
+        },
+      },
+      unresolved: { "Type.variationParentTypeId": [999] },
+    });
+    expect(createPlaceholderTypes.mock.calls).toEqual([[[999]]]);
   });
 
   it("does not look at columns whose key is already enforced", async () => {

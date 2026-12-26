@@ -8,7 +8,10 @@ import {
 } from "@jest/globals";
 
 import type { ensureReferences as EnsureReferences } from "../helpers/ensureReferences";
-import type { ensureStaticRows as EnsureStaticRows } from "../helpers/staticReferences";
+import type {
+  createPlaceholderTypes as CreatePlaceholderTypes,
+  ensureStaticRows as EnsureStaticRows,
+} from "../helpers/staticReferences";
 
 type Row = Record<string, unknown>;
 let stored: Record<string, number[]>;
@@ -46,6 +49,8 @@ const records: Record<string, Row> = {
   },
   "groups/25": { name: { en: "Frigate" }, categoryID: 6, published: true },
   "categories/6": { name: { en: "Ship" }, published: true },
+  "groups/0": { name: { en: "#System" }, categoryID: 0, published: false },
+  "categories/0": { name: { en: "#System" }, published: false },
   "mapSolarSystems/30": {
     name: { en: "Jita" },
     constellationID: 20,
@@ -67,9 +72,11 @@ jest.mock("../helpers/createCorpAndItsRefs", () => ({
 }));
 
 let ensureStaticRows: typeof EnsureStaticRows;
+let createPlaceholderTypes: typeof CreatePlaceholderTypes;
 let ensureReferences: typeof EnsureReferences;
 beforeAll(async () => {
-  ({ ensureStaticRows } = await import("../helpers/staticReferences"));
+  ({ createPlaceholderTypes, ensureStaticRows } =
+    await import("../helpers/staticReferences"));
   ({ ensureReferences } = await import("../helpers/ensureReferences"));
 });
 
@@ -118,6 +125,36 @@ describe("ensureStaticRows", () => {
 
   it("rejects a table it cannot create rows of", async () => {
     await expect(ensureStaticRows("Icon", [1])).rejects.toThrow("one by one");
+  });
+});
+
+describe("createPlaceholderTypes", () => {
+  it("creates nameless, deleted types, and the group they go in", async () => {
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await createPlaceholderTypes(new Set([999_999]));
+    expect(created.map(([table]) => table)).toEqual([
+      "category",
+      "group",
+      "type",
+    ]);
+    expect(created[2]?.[1]).toEqual([
+      {
+        typeId: 999_999,
+        name: "",
+        description: "",
+        groupId: 0,
+        published: false,
+        isDeleted: true,
+      },
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when no type is missing", async () => {
+    await createPlaceholderTypes(new Set());
+    expect(created).toEqual([]);
   });
 });
 

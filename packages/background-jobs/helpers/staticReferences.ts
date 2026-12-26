@@ -1,4 +1,5 @@
 import type { ReferenceId } from "./missingReferences";
+import { prisma } from "../db";
 import {
   delegateOf,
   findMissingIds,
@@ -68,4 +69,35 @@ export async function ensureStaticRows(
     });
   }
   return missing;
+}
+
+/** `#System`, the unpublished group the SDE keeps its own internal types in. */
+const PLACEHOLDER_GROUP_ID = 0;
+
+/**
+ * Creates a nameless, deleted row for types the SDE does not have, so that rows
+ * which cannot do without one can still be stored. If the SDE gains the type,
+ * `ingest-sde-types` fills the row in and clears `isDeleted`.
+ */
+export async function createPlaceholderTypes(
+  ids: Iterable<ReferenceId>,
+): Promise<void> {
+  const typeIds = [...ids].map(Number);
+  if (typeIds.length === 0) return;
+  console.warn(
+    "Creating placeholders for types the SDE does not have",
+    typeIds,
+  );
+  await ensureStaticRows("Group", [PLACEHOLDER_GROUP_ID]);
+  await prisma.type.createMany({
+    data: typeIds.map((typeId) => ({
+      typeId,
+      name: "",
+      description: "",
+      groupId: PLACEHOLDER_GROUP_ID,
+      published: false,
+      isDeleted: true,
+    })),
+    skipDuplicates: true,
+  });
 }
