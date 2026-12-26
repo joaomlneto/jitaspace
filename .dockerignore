@@ -22,6 +22,9 @@ apps/web/cypress/screenshots
 
 # Secrets never enter the image. Build-time values arrive as a BuildKit secret
 # or as build arguments; runtime values as container environment variables.
-.env
-.env.*
-!.env.example
+# `**/` is what covers every folder: a bare `.env` only matches the root one, and
+# some hosts write the app's variables to a `.env` beside the Dockerfile.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
