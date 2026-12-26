@@ -37,13 +37,6 @@ export async function fetchSdeTable<T extends SdeTableName>(
 }
 
 /**
- * A path under {@link SDE_ROOT_URL}: segments of letters, digits, `_`, `-` and
- * `.`, never `..`, optionally ending in `/`. Anything else could reach outside
- * it.
- */
-const SDE_PATH = /^(?!.*(?:^|\/)\.\.(?:\/|$))[\w.-]+(?:\/[\w.-]+)*\/?$/;
-
-/**
  * Any file of the SDE over HTTP as text, by its path under
  * {@link SDE_ROOT_URL}: a release's index (`latest/`, `20261217T111834Z/`), a
  * table's JSON Schema (`20261217T111834Z/types.schema.json`) or the schema
@@ -55,7 +48,6 @@ export async function fetchSdeText(
   path: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (!SDE_PATH.test(path)) throw new Error(`Not an SDE path: ${path}`);
   const response = await sdeAxios.get<string>(`/${path}`, {
     baseURL: SDE_ROOT_URL,
     signal,

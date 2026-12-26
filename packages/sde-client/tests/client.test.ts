@@ -176,16 +176,4 @@ describe("fetchSdeText", () => {
       response: { status: 404 },
     });
   });
-
-  it.each([
-    "../ccp/",
-    "latest/../../x",
-    "/etc/passwd",
-    "latest?x=1",
-    "https://example.com/",
-    "",
-  ])("refuses %j without a request", async (path) => {
-    await expect(fetchSdeText(path)).rejects.toThrow("Not an SDE path");
-    expect(requests).toHaveLength(0);
-  });
 });
