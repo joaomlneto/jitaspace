@@ -4,23 +4,26 @@ import { Box, Stack, Text, Title } from "@mantine/core";
 import type { ShipTreeFactionShips } from "./data";
 import { FactionAnchor, TypeAnchor } from "~/components/Anchor";
 
-/** Every ship in the trees as text and links, by faction and ship class. */
+/**
+ * Every ship in the trees as text and links, by faction and ship class. Closed
+ * until asked for: the tree above shows the same ships better. A native
+ * `<details>` keeps the links in the page's HTML while it is closed.
+ */
 export function ShipList({
   factions,
 }: Readonly<{ factions: ShipTreeFactionShips[] }>) {
   return (
-    <Stack gap="md">
-      <Title order={2} size="h3">
-        Ships by faction
-      </Title>
-      <Text>
-        Each faction in EVE Online has its own ship tree, from its first
-        frigates to its largest hulls. Pick a faction above to see how its ships
-        branch, or open a ship below for its attributes, bonuses and market
-        price.
-      </Text>
+    <details>
+      <summary style={{ cursor: "pointer" }}>
+        <Title order={2} size="h5" display="inline">
+          All ships as a list
+        </Title>
+      </summary>
       {/* Columns, not a grid: an empire has 40 ship classes, ORE a handful. */}
-      <Box style={{ columns: "22rem", columnGap: "var(--mantine-spacing-xl)" }}>
+      <Box
+        mt="md"
+        style={{ columns: "22rem", columnGap: "var(--mantine-spacing-xl)" }}
+      >
         {factions.map(({ faction, groups }) => (
           <Stack
             key={faction.id}
@@ -49,6 +52,6 @@ export function ShipList({
           </Stack>
         ))}
       </Box>
-    </Stack>
+    </details>
   );
 }

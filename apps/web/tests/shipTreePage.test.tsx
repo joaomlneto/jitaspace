@@ -306,6 +306,10 @@ describe("/ship-tree page", () => {
       expect(
         screen.getByRole("heading", { level: 1, name: "Ship Tree" }),
       ).toBeInTheDocument();
+      // Closed, but in the document: that is what search engines read.
+      expect(
+        screen.getByText("All ships as a list").closest("details"),
+      ).not.toHaveAttribute("open");
       // Only the factions that have ships.
       expect(
         screen
