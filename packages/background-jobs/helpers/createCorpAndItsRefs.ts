@@ -39,15 +39,14 @@ import {
   NOT_FOUND,
   withEsiRetry,
 } from "./refResolution";
-import {
-  enString,
-  optionalNumber,
-  plainString,
-  requiredBoolean,
-  requiredNumber,
-  subRecord,
-} from "./sdeFields";
+import { requiredNumber } from "./sdeFields";
 import { fetchSdeRecord, fetchSdeTable } from "./sdeHttp";
+import {
+  toBloodlineRow,
+  toFactionRow,
+  toRaceRow,
+  toStationRow,
+} from "./sdeRows";
 import { ensureStaticRows } from "./staticReferences";
 
 // Columns on the ESI-scraped Character table that only an SDE ingest writes, so
@@ -776,7 +775,6 @@ const fetchAlliancesFromEsi = (allianceIds: number[]) =>
  * current, so these fetchers only fill the gap for a row the next ingest has
  * not written yet — chiefly on a fresh database, where `bootstrap-database`
  * creates the NPC corporations before the races and bloodlines are ingested.
- * The rows are built the way the matching `ingest-sde-*` job builds them.
  */
 
 const fetchBloodlinesFromSde = async (
@@ -788,26 +786,7 @@ const fetchBloodlinesFromSde = async (
   ]);
   return bloodlineIds.flatMap((bloodlineId) => {
     const record = bloodlines.get(bloodlineId);
-    if (!record) return [];
-    const raceId = requiredNumber(record.raceID);
-    return [
-      {
-        bloodlineId,
-        corporationId: requiredNumber(record.corporationID),
-        name: enString(record.name) ?? "",
-        description: enString(record.description) ?? "",
-        // A bloodline starts in its race's ship (see ingestSdeBloodlines).
-        shipTypeId: optionalNumber(races.get(raceId)?.shipTypeID),
-        raceId,
-        charisma: requiredNumber(record.charisma),
-        intelligence: requiredNumber(record.intelligence),
-        memory: requiredNumber(record.memory),
-        perception: requiredNumber(record.perception),
-        willpower: requiredNumber(record.willpower),
-        iconId: optionalNumber(record.iconID),
-        isDeleted: false,
-      },
-    ];
+    return record ? [toBloodlineRow(record, bloodlineId, races)] : [];
   });
 };
 
@@ -958,26 +937,9 @@ const fetchFactionsFromSde = async (
   return factionIds.flatMap((factionId) => {
     const record = factions.get(factionId);
     if (!record) return [];
-    return [
-      {
-        factionId,
-        name: enString(record.name) ?? "",
-        description: enString(record.description) ?? "",
-        isUnique: requiredBoolean(record.uniqueName),
-        corporationId: optionalNumber(record.corporationID),
-        militiaCorporationId: optionalNumber(record.militiaCorporationID),
-        sizeFactor: requiredNumber(record.sizeFactor),
-        solarSystemId: optionalNumber(record.solarSystemID),
-        // ingestSdeFactions counts these from npcStations; it fills them in.
-        stationCount: 0,
-        stationSystemCount: 0,
-        flatLogo: plainString(record.flatLogo),
-        flatLogoWithName: plainString(record.flatLogoWithName),
-        iconId: optionalNumber(record.iconID),
-        shortDescription: enString(record.shortDescription),
-        isDeleted: false,
-      },
-    ];
+    // ingestSdeFactions counts the stations; it fills them in.
+    const counts = { stationCount: 0, stationSystemCount: 0 };
+    return [{ ...toFactionRow(record, factionId), ...counts }];
   });
 };
 
@@ -985,20 +947,7 @@ const fetchRacesFromSde = async (raceIds: number[]): Promise<Row<Race>[]> => {
   const races = await fetchSdeTable("races");
   return raceIds.flatMap((raceId) => {
     const record = races.get(raceId);
-    if (!record) return [];
-    return [
-      {
-        raceId,
-        name: enString(record.name) ?? "",
-        description: enString(record.description),
-        // ESI's `alliance_id`. The SDE does not say which faction a race
-        // belongs to, so a race first seen this way has none.
-        factionId: null,
-        shipTypeId: optionalNumber(record.shipTypeID),
-        iconId: optionalNumber(record.iconID),
-        isDeleted: false,
-      },
-    ];
+    return record ? [{ ...toRaceRow(record, raceId), factionId: null }] : [];
   });
 };
 
@@ -1036,31 +985,18 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
           select: { raceId: true },
           where: { typeId },
         });
-        const position = subRecord(record.position);
         return {
-          stationId,
+          ...toStationRow(
+            record,
+            stationId,
+            new Map([[typeId, type?.raceId ?? null]]),
+          ),
           // The SDE has no station names; ingestSdeStations builds them from
           // the map, and ESI's name lookup has the same name until it runs.
           name: (await esiNameOf(stationId)) ?? "",
-          solarSystemId: requiredNumber(record.solarSystemID),
-          typeId,
           // ESI-only, and ESI no longer serves stations.
           maxDockableShipVolume: null,
           officeRentalCost: null,
-          ownerId: optionalNumber(record.ownerID),
-          // A station is its type's race, as ESI reported it.
-          raceId: type?.raceId ?? null,
-          reprocessingEfficiency: requiredNumber(record.reprocessingEfficiency),
-          reprocessingStationsTake: requiredNumber(
-            record.reprocessingStationsTake,
-          ),
-          reprocessingHangarFlag: optionalNumber(record.reprocessingHangarFlag),
-          operationId: optionalNumber(record.operationID),
-          orbitId: optionalNumber(record.orbitID),
-          positionX: optionalNumber(position.x),
-          positionY: optionalNumber(position.y),
-          positionZ: optionalNumber(position.z),
-          isDeleted: false,
         };
       }),
     ),

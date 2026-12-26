@@ -2,15 +2,11 @@ import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
-  enString,
   ingestSdeCompositeTable,
   ingestSdeTable,
   loadSdeFiles,
-  optionalNumber,
-  plainString,
-  requiredBoolean,
-  requiredNumber,
 } from "../../../helpers";
+import { toFactionRow } from "../../../helpers/sdeRows";
 
 export interface IngestSdeFactionsEventPayload {
   data: Record<string, never>;
@@ -70,22 +66,9 @@ export const ingestSdeFactions = defineJob<
       idField: "factionId",
       delegate: prisma.faction,
       toRow: (record, id): Prisma.FactionCreateManyInput => ({
-        factionId: id,
-        name: enString(record.name) ?? "",
-        description: enString(record.description) ?? "",
-        isUnique: requiredBoolean(record.uniqueName),
-        corporationId: optionalNumber(record.corporationID),
-        militiaCorporationId: optionalNumber(record.militiaCorporationID),
-        solarSystemId: optionalNumber(record.solarSystemID),
-        sizeFactor: requiredNumber(record.sizeFactor),
+        ...toFactionRow(record, id),
         stationCount: counts.get(id)?.stations ?? 0,
         stationSystemCount: counts.get(id)?.systems.size ?? 0,
-        flatLogo: plainString(record.flatLogo),
-        flatLogoWithName: plainString(record.flatLogoWithName),
-        iconId: optionalNumber(record.iconID),
-        // Only the four empire factions carry a tagline.
-        shortDescription: enString(record.shortDescription),
-        isDeleted: false,
       }),
     });
     const memberRaces: Prisma.FactionMemberRaceCreateManyInput[] = [];
