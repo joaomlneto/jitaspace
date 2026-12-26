@@ -9,6 +9,8 @@ export const NOTIFICATION_EVENTS = {
   incursion: "An incursion spawned, changed state, or ended",
   "job-failed": "A background job failed",
   "killmail-scrape": "Status of the zKillboard killmail scraper",
+  "sde-schema-drift":
+    "CCP changed the SDE's schema since the ingest was last checked against it",
 } as const;
 
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS;

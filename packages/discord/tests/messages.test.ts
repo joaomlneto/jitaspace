@@ -6,6 +6,7 @@ import {
   incursionMessage,
   jobFailedMessage,
   killmailScrapeMessage,
+  sdeSchemaDriftMessage,
   truncate,
   typeMessage,
 } from "../messages";
@@ -144,6 +145,91 @@ describe("truncate", () => {
   it("leaves short text alone and marks a cut", () => {
     expect(truncate("abc", 5)).toBe("abc");
     expect(truncate("abcdefgh", 5)).toBe("abcd…");
+  });
+});
+
+describe("sdeSchemaDriftMessage", () => {
+  const options = {
+    buildNumber: 3857798,
+    snapshotBuildNumber: 3693310,
+    addedTables: ["archetypes"],
+    removedTables: [],
+    changedTables: [
+      {
+        table: "typeMaterials",
+        added: ["randomizedMaterials[].quantityMax: integer/int32"],
+        removed: [],
+        changed: [{ path: "materials", from: "array", to: "array?" }],
+      },
+    ],
+    changelog: [
+      {
+        date: "2026-11-13",
+        afterBuildNumber: 3693310,
+        notes: ["blueprints.blueprintTypeID: removed (was identical to key)."],
+      },
+    ],
+    refreshCommand: "pnpm download-schema",
+  };
+
+  it("lists each table's changes and CCP's notes", () => {
+    const [embed] = sdeSchemaDriftMessage(options).embeds ?? [];
+    expect(embed?.title).toBe("SDE schema changed in build 3857798");
+    const description = embed?.description ?? "";
+    expect(description).toContain("**New tables:** `archetypes`");
+    expect(description).toContain(
+      "+ `randomizedMaterials[].quantityMax: integer/int32`",
+    );
+    expect(description).toContain("~ `materials`: `array` → `array?`");
+    expect(description).toContain("*2026-11-13, after build 3693310*");
+    expect(embed?.footer?.text).toContain("pnpm download-schema");
+  });
+
+  it("counts what it does not list", () => {
+    const added = Array.from({ length: 12 }, (_, i) => `field${i}: string`);
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        changedTables: [{ table: "types", added, removed: [], changed: [] }],
+      }).embeds ?? [];
+    expect(embed?.description).toContain("…and 4 more");
+  });
+
+  it("lists removed tables and fields, and leaves out an empty changelog", () => {
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        addedTables: [],
+        removedTables: ["mapPlanets"],
+        changedTables: [
+          {
+            table: "types",
+            added: [],
+            removed: ["`odd`name: string"],
+            changed: [],
+          },
+        ],
+        changelog: [],
+      }).embeds ?? [];
+    const description = embed?.description ?? "";
+    expect(description).toContain("**Removed tables:** `mapPlanets`");
+    // A backtick in a name would end the code span early.
+    expect(description).toContain("− `'odd'name: string`");
+    expect(description).not.toContain("New tables");
+    expect(description).not.toContain("changelog");
+  });
+
+  it("counts the changelog notes it does not list", () => {
+    const notes = Array.from({ length: 10 }, (_, i) => `note ${i}`);
+    const [embed] =
+      sdeSchemaDriftMessage({
+        ...options,
+        changelog: [{ date: "2026-11-13", afterBuildNumber: 1, notes }],
+      }).embeds ?? [];
+    const description = embed?.description ?? "";
+    expect(description).toContain("• note 7");
+    expect(description).not.toContain("• note 8");
+    expect(description).toContain("…and 2 more");
   });
 });
 

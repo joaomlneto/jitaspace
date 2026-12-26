@@ -686,6 +686,9 @@ importers:
       '@jitaspace/kv':
         specifier: workspace:*
         version: link:../kv
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../sde-client
       '@jitaspace/sde-utils':
         specifier: workspace:*
         version: link:../sde-utils
