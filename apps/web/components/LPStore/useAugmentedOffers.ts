@@ -4,11 +4,12 @@ import { useMemo } from "react";
 
 import { useFuzzworkRegionalMarketAggregates } from "@jitaspace/hooks";
 
+import type { LPStoreItemType } from "./itemType";
 import type { AugmentedOffer } from "./pricing";
 
 interface UseAugmentedOffersArgs {
   corporations: { corporationId: number; name: string }[];
-  types: { typeId: number; name: string }[];
+  types: LPStoreItemType[];
   offers: {
     offerId: number;
     corporationId: number;
@@ -28,7 +29,7 @@ interface UseAugmentedOffersArgs {
 const THE_FORGE_REGION_ID = 10000002;
 
 /**
- * The LP store table's rows: builds id→name lookups from the server-resolved
+ * The LP store table's rows: builds id lookups from the server-resolved
  * props, fetches Jita market aggregates for every type, and augments each
  * offer — and each of its required items — with the resolved name and market
  * stats.
@@ -45,11 +46,10 @@ export function useAugmentedOffers({
     THE_FORGE_REGION_ID,
   );
 
-  const typeNames = useMemo(() => {
-    const map: Record<number, string> = {};
-    types.forEach((type) => (map[type.typeId] = type.name));
-    return map;
-  }, [types]);
+  const typesById = useMemo(
+    () => new Map(types.map((type) => [type.typeId, type])),
+    [types],
+  );
 
   const corporationNames = useMemo(() => {
     const map: Record<number, string> = {};
@@ -65,14 +65,15 @@ export function useAugmentedOffers({
         ...offer,
         requiredItems: offer.requiredItems.map((item) => ({
           ...item,
-          typeName: typeNames[item.typeId],
+          typeName: typesById.get(item.typeId)?.name,
           marketStats: marketStats.data?.[item.typeId],
         })),
-        typeName: typeNames[offer.typeId],
+        typeName: typesById.get(offer.typeId)?.name,
+        group: typesById.get(offer.typeId)?.group,
         corporationName: corporationNames[offer.corporationId],
         marketStats: marketStats.data?.[offer.typeId],
       })),
-    [offers, typeNames, corporationNames, marketStats.data],
+    [offers, typesById, corporationNames, marketStats.data],
   );
 
   return augmentedOffers;

@@ -57,10 +57,18 @@ const records: Record<string, Row> = {
     securityStatus: 0.9,
   },
 };
-const fetchSdeRecord = jest.fn((table: string, key: number) =>
-  Promise.resolve(records[`${table}/${key}`] ?? null),
-);
-jest.mock("../helpers/sdeHttp", () => ({
+const fetchSdeRecord = jest.fn((table: string, key: number) => {
+  const record = records[`${table}/${key}`];
+  return record
+    ? Promise.resolve(record)
+    : Promise.reject(
+        Object.assign(new Error("Not found"), {
+          isAxiosError: true,
+          response: { status: 404 },
+        }),
+      );
+});
+jest.mock("@jitaspace/sde-client", () => ({
   fetchSdeRecord: (table: string, key: number) => fetchSdeRecord(table, key),
 }));
 const createCorpAndItsRefRecords = jest.fn((_missing: unknown) =>

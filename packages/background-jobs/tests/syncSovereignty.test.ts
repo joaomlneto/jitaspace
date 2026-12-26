@@ -30,8 +30,14 @@ const factionFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 const allianceFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 let knownAllianceIds: number[];
 
-jest.mock("../helpers/sdeHttp", () => ({
-  fetchSdeRecord: () => Promise.resolve(null),
+jest.mock("@jitaspace/sde-client", () => ({
+  fetchSdeRecord: () =>
+    Promise.reject(
+      Object.assign(new Error("Not found"), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+    ),
 }));
 const absentCorporations = new Set<number>();
 const createCorpAndItsRefRecords = jest.fn((_missing: unknown) =>

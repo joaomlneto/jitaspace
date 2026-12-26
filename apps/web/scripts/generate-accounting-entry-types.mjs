@@ -31,7 +31,9 @@ const outFile = join(
 
 /** @param {string} url */
 async function fetchText(url) {
-  const response = await fetch(url);
+  const response = await fetch(url, {
+    headers: { "User-Agent": "JitaSpace (https://www.jita.space)" },
+  });
   if (!response.ok) {
     throw new Error(`GET ${url} failed: ${response.status}`);
   }

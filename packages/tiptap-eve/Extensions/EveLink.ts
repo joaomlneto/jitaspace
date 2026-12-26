@@ -1,6 +1,7 @@
 "use client";
 
-import TipTapLink from "@tiptap/extension-link";
+// Named, not default: see the note in ../index.ts.
+import { Link as TipTapLink } from "@tiptap/extension-link";
 
 const Link = TipTapLink.configure({ openOnClick: false });
 

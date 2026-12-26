@@ -1,3 +1,6 @@
+import type { SdeTableName } from "@jitaspace/sde-client";
+import { fetchSdeRecord } from "@jitaspace/sde-client";
+
 import type { ReferenceId } from "./missingReferences";
 import { prisma } from "../db";
 import {
@@ -6,7 +9,7 @@ import {
   nullMissingReferences,
   referenceColumns,
 } from "./missingReferences";
-import { fetchSdeRecord } from "./sdeHttp";
+import { withSdeRetry } from "./refResolution";
 import {
   toCategoryRow,
   toConstellationRow,
@@ -21,7 +24,8 @@ type SdeRow = Record<string, unknown>;
 /** Per table: its SDE file, and how a record of it becomes a row. */
 const STATIC_TABLES: Record<
   string,
-  { file: string; toRow: (record: SdeRow, id: number) => object } | undefined
+  | { file: SdeTableName; toRow: (record: SdeRow, id: number) => object }
+  | undefined
 > = {
   Type: { file: "types", toRow: toTypeRow },
   Group: { file: "groups", toRow: toGroupRow },
@@ -30,6 +34,12 @@ const STATIC_TABLES: Record<
   Constellation: { file: "mapConstellations", toRow: toConstellationRow },
   Region: { file: "mapRegions", toRow: toRegionRow },
 };
+
+/** One SDE record by its key, or null when the SDE does not have it. */
+export const fetchRecord = (table: SdeTableName, key: number) =>
+  withSdeRetry(`SDE ${table} ${key}`, (signal) =>
+    fetchSdeRecord(table, key, signal),
+  );
 
 export const isStaticTable = (table: string) => table in STATIC_TABLES;
 
@@ -51,7 +61,7 @@ export async function ensureStaticRows(
   const missing = await findMissingIds(table, ids);
   const rows: SdeRow[] = [];
   for (const id of missing) {
-    const record = await fetchSdeRecord(file, Number(id)); // NOSONAR: a handful at most, one request at a time
+    const record = await fetchRecord(file, Number(id)); // NOSONAR: a handful at most, one request at a time
     if (!record) continue;
     rows.push(toRow(record, Number(id)) as SdeRow);
     missing.delete(id);

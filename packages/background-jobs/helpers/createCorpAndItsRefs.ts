@@ -11,12 +11,14 @@
  */
 import pLimit from "p-limit";
 
+import type { SdeRecords, SdeTableName } from "@jitaspace/sde-client";
 import {
   getAlliancesAllianceId,
   getCharactersDetail,
   getCorporationsCorporationId,
   getWarsWarId,
 } from "@jitaspace/esi-client";
+import { fetchSdeRecord, fetchSdeTable } from "@jitaspace/sde-client";
 
 import type {
   Alliance,
@@ -38,9 +40,8 @@ import {
   fetchEveKill,
   NOT_FOUND,
   withEsiRetry,
+  withSdeRetry,
 } from "./refResolution";
-import { requiredNumber } from "./sdeFields";
-import { fetchSdeRecord, fetchSdeTable } from "./sdeHttp";
 import {
   toBloodlineRow,
   toFactionRow,
@@ -777,12 +778,27 @@ const fetchAlliancesFromEsi = (allianceIds: number[]) =>
  * creates the NPC corporations before the races and bloodlines are ingested.
  */
 
+/**
+ * A small SDE table, by its records' keys. Only for the small tables; the big
+ * ones are what the ingest jobs are for.
+ */
+const fetchSdeTableByKey = async <T extends SdeTableName>(
+  table: T,
+  keyOf: (record: SdeRecords[T]) => number,
+): Promise<Map<number, SdeRecords[T]>> => {
+  const records = await withSdeRetry(`SDE ${table}`, (signal) =>
+    fetchSdeTable(table, signal),
+  );
+  if (!records) throw new Error(`SDE table ${table} does not exist`);
+  return new Map(records.map((record) => [keyOf(record), record]));
+};
+
 const fetchBloodlinesFromSde = async (
   bloodlineIds: number[],
 ): Promise<Row<Bloodline>[]> => {
   const [bloodlines, races] = await Promise.all([
-    fetchSdeTable("bloodlines"),
-    fetchSdeTable("races"),
+    fetchSdeTableByKey("bloodlines", (record) => record.bloodlineID),
+    fetchSdeTableByKey("races", (record) => record.raceID),
   ]);
   return bloodlineIds.flatMap((bloodlineId) => {
     const record = bloodlines.get(bloodlineId);
@@ -933,7 +949,10 @@ const fetchCorporationsFromEsi = (
 const fetchFactionsFromSde = async (
   factionIds: number[],
 ): Promise<Row<Faction>[]> => {
-  const factions = await fetchSdeTable("factions");
+  const factions = await fetchSdeTableByKey(
+    "factions",
+    (record) => record.factionID,
+  );
   return factionIds.flatMap((factionId) => {
     const record = factions.get(factionId);
     if (!record) return [];
@@ -944,7 +963,7 @@ const fetchFactionsFromSde = async (
 };
 
 const fetchRacesFromSde = async (raceIds: number[]): Promise<Row<Race>[]> => {
-  const races = await fetchSdeTable("races");
+  const races = await fetchSdeTableByKey("races", (record) => record.raceID);
   return raceIds.flatMap((raceId) => {
     const record = races.get(raceId);
     return record ? [{ ...toRaceRow(record, raceId), factionId: null }] : [];
@@ -955,7 +974,10 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
   Promise.all(
     stationIds.map((stationId) =>
       limit(async (): Promise<Row<Station>> => {
-        const record = await fetchSdeRecord("npcStations", stationId);
+        const record = await withSdeRetry(
+          `SDE station ${stationId}`,
+          (signal) => fetchSdeRecord("npcStations", stationId, signal),
+        );
         if (!record) {
           // Not an NPC station (e.g. an Upwell structure) and no other source
           // lists stations: store a marker.
@@ -980,7 +1002,7 @@ const fetchStationsFromSde = (stationIds: number[]): Promise<Row<Station>[]> =>
             isDeleted: true,
           };
         }
-        const typeId = requiredNumber(record.typeID);
+        const { typeID: typeId } = record;
         const type = await prisma.type.findUnique({
           select: { raceId: true },
           where: { typeId },

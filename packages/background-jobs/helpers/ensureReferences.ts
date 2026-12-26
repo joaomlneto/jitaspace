@@ -5,8 +5,11 @@ import {
   referenceColumns,
   referencedIds,
 } from "./missingReferences";
-import { fetchSdeRecord } from "./sdeHttp";
-import { ensureStaticRows, isStaticTable } from "./staticReferences";
+import {
+  ensureStaticRows,
+  fetchRecord,
+  isStaticTable,
+} from "./staticReferences";
 
 type MissingIds = Parameters<typeof createCorpAndItsRefRecords>[0];
 
@@ -36,7 +39,7 @@ export async function createById(
     // Asked for one the SDE does not have, createCorpAndItsRefRecords would
     // look for it over and over, then throw.
     for (const id of missing) {
-      if (!(await fetchSdeRecord("factions", Number(id)))) creatable.delete(id); // NOSONAR: a handful at most, one request at a time
+      if (!(await fetchRecord("factions", Number(id)))) creatable.delete(id); // NOSONAR: a handful at most, one request at a time
     }
   }
   if (creatable.size === 0) return missing;

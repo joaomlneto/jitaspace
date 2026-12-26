@@ -42,8 +42,14 @@ const tx = {
 };
 /** Ids with no row, which the SDE does not have either. */
 const absent = new Set<number>();
-jest.mock("../helpers/sdeHttp", () => ({
-  fetchSdeRecord: () => Promise.resolve(null),
+jest.mock("@jitaspace/sde-client", () => ({
+  fetchSdeRecord: () =>
+    Promise.reject(
+      Object.assign(new Error("Not found"), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+    ),
 }));
 // Records the order of commits and posts, so a test can tell a post came after.
 const timeline: string[] = [];

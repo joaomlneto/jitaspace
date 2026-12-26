@@ -40,8 +40,14 @@ const tx = {
 const transactionOptions = jest.fn((_options: unknown) => undefined);
 /** Ids with no row, which the SDE does not have either. */
 const absent = new Set<number>();
-jest.mock("../helpers/sdeHttp", () => ({
-  fetchSdeRecord: () => Promise.resolve(null),
+jest.mock("@jitaspace/sde-client", () => ({
+  fetchSdeRecord: () =>
+    Promise.reject(
+      Object.assign(new Error("Not found"), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+    ),
 }));
 const createCorpAndItsRefRecords = jest.fn((_missing: unknown) =>
   Promise.resolve(),

@@ -1160,6 +1160,9 @@ importers:
       '@jitaspace/db':
         specifier: workspace:*
         version: link:../db
+      '@jitaspace/ui':
+        specifier: workspace:*
+        version: link:../ui
       '@jitaspace/utils':
         specifier: workspace:*
         version: link:../utils

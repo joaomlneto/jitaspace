@@ -1,5 +1,9 @@
 # @jitaspace/tiptap-eve
 
+## 0.2.4 — 2026-12-26
+
+- Fix the package crashing on load with `require()`: `import_extension_link.default.configure is not a function`. The CommonJS build read the default export of three Tiptap extensions, which Node resolves to the whole module object. Version 0.1.6 fails the same way with `import` in Node, because it had no `exports` map and always loaded the CommonJS build.
+
 ## 0.2.3 — 2026-12-13
 
 - Build and type-check with TypeScript 6.0. No runtime or public-type changes. Each package's tsconfig now lists the ambient `types` (and the DOM `lib`, where used) it relies on, since TypeScript 6 no longer includes every installed `@types/*` package automatically. ([#1011](https://github.com/joaomlneto/jitaspace/pull/1011))

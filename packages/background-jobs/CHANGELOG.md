@@ -1,5 +1,14 @@
 # @jitaspace/background-jobs
 
+## 0.18.0 — 2026-12-25
+
+- `scrape-zkillboard-recent-kills` now runs every minute, so the killmail tables follow zKillboard's live feed. It used to run only when started by hand. ([#1021](https://github.com/joaomlneto/jitaspace/pull/1021))
+  - Requests go through the new `@jitaspace/zkillboard-client`, generated from a hand-written spec of the R2Z2 feed.
+  - It follows zKillboard's current rules: 10 requests a second instead of 20, one 404 at the end of the feed, `sequence.json` only to find its place, and a long pause when blocked.
+  - After an outage longer than the feed's retention (about a day) it resumes at the oldest killmail still available instead of jumping to the newest.
+  - A batch that keeps failing no longer gets skipped whole. Only the killmails that cannot be stored are, and none are while the database is down.
+  - The Discord `killmail-scrape` event is posted when the job is blocked or skips killmails, no longer on every run.
+
 ## 0.17.1 — 2026-12-14
 
 - Added the JitaSpace Discord bot. Look up any item with `/type`, in a server or in your DMs, with suggestions as you type. Server admins can also have site updates and background-job failures posted to their channels. ([#1015](https://github.com/joaomlneto/jitaspace/pull/1015))

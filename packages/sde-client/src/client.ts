@@ -10,6 +10,9 @@ import axios from "axios";
  */
 export const SDE_BASE_URL = "https://sde.evetech.net/tranquility/latest";
 
+/** Where every release lives, `latest` and the dated ones. */
+export const SDE_ROOT_URL = "https://sde.evetech.net/tranquility";
+
 /**
  * Browsers will not let a page set User-Agent; on the server it identifies us
  * to CCP like every other EVE request this project makes.
