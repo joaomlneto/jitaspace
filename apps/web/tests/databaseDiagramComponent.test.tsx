@@ -17,14 +17,12 @@ interface FlowProps {
   nodeTypes: Record<string, ComponentType<{ data: unknown }>>;
   edgeTypes: Record<string, ComponentType<{ id: string; data: unknown }>>;
   onNodeClick: (event: unknown, node: { id: string }) => void;
-  onPaneClick: () => void;
   children: ReactNode;
 }
 
 jest.mock("@xyflow/react", () => ({
   ReactFlow: (props: FlowProps) => (
     <div>
-      <button onClick={props.onPaneClick}>Background</button>
       {props.nodes.map((node) => {
         const Table = props.nodeTypes[node.type]!;
         return (
@@ -41,20 +39,9 @@ jest.mock("@xyflow/react", () => ({
     </div>
   ),
   ReactFlowProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  BaseEdge: ({
-    id,
-    label,
-    "data-emphasis": emphasis,
-  }: {
-    id: string;
-    label?: ReactNode;
-    "data-emphasis"?: string;
-  }) => (
-    <div data-testid={id} data-emphasis={emphasis}>
-      {label}
-    </div>
+  BaseEdge: ({ id, label }: { id: string; label?: ReactNode }) => (
+    <div data-testid={id}>{label}</div>
   ),
-  Panel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Controls: () => null,
   Handle: () => null,
   MiniMap: () => null,
@@ -63,11 +50,33 @@ jest.mock("@xyflow/react", () => ({
   useReactFlow: () => ({ fitView: mockFitView }),
 }));
 
+const columnsOf = (table: string) =>
+  table === "Type"
+    ? [
+        { name: "typeId", type: "integer", primaryKey: true, nullable: false },
+        { name: "groupId", type: "integer", primaryKey: false, nullable: true },
+      ]
+    : [];
 const tables = [
-  { name: "Type", label: "Type", rowCount: 52000 },
-  { name: "Group", label: "Group", rowCount: 1500 },
-  { name: "Category", label: "Category", rowCount: 47 },
-  { name: "Attribute", label: "Attribute", rowCount: 3 },
+  { name: "Type", label: "Type", rowCount: 52000, columns: columnsOf("Type") },
+  {
+    name: "Group",
+    label: "Group",
+    rowCount: 1500,
+    columns: columnsOf("Group"),
+  },
+  {
+    name: "Category",
+    label: "Category",
+    rowCount: 47,
+    columns: columnsOf("Category"),
+  },
+  {
+    name: "Attribute",
+    label: "Attribute",
+    rowCount: 3,
+    columns: columnsOf("Attribute"),
+  },
 ];
 const relations = [
   ...["firstId", "secondId", "thirdId"].map((column) => ({
@@ -103,59 +112,69 @@ function renderDiagram() {
   );
 }
 
-const emphasis = (table: string) =>
-  screen.getByTitle(table).getAttribute("data-emphasis");
+const isShown = (table: string) => screen.queryByTitle(table) !== null;
 
 describe("DatabaseDiagram", () => {
   beforeEach(() => {
     mockFitView.mockReset();
   });
 
-  it("shows every table with its record count, and nothing highlighted", () => {
+  it("shows every table with its record count, and names no keys", () => {
     renderDiagram();
     expect(screen.getByTitle("Type")).toHaveTextContent("52,000 records");
     expect(screen.getByTitle("Category")).toHaveTextContent("47 records");
-    expect(emphasis("Type")).toBeNull();
-    expect(screen.queryByText("groupId")).not.toBeInTheDocument();
-  });
-
-  it("highlights a clicked table's relations and names their columns", () => {
-    renderDiagram();
-    fireEvent.click(screen.getByTitle("Type"));
-    expect(emphasis("Type")).toBe("selected");
-    expect(emphasis("Group")).toBe("related");
-    expect(emphasis("Category")).toBe("dimmed");
-    expect(screen.getAllByText("groupId")[0]).toBeInTheDocument();
-    expect(screen.queryByText("categoryId")).not.toBeInTheDocument();
     expect(screen.queryByText("3 keys")).not.toBeInTheDocument();
-    // The diagram stays where the reader left it.
-    expect(mockFitView).not.toHaveBeenCalled();
+    expect(screen.queryByText("Show all tables")).not.toBeInTheDocument();
   });
 
-  it("clears the highlight on a second click or a click on the background", () => {
+  it("lists each table's columns, marking its keys", () => {
+    renderDiagram();
+    expect(screen.getByTitle("typeId: integer, primary key")).toHaveTextContent(
+      "typeIdinteger",
+    );
+    expect(
+      screen.getByTitle("groupId: integer, foreign key, can be empty"),
+    ).toHaveTextContent("groupIdinteger?");
+  });
+
+  it("shows only a clicked table and its relations, naming the keys", () => {
+    renderDiagram();
+    fireEvent.click(screen.getByTitle("Type"));
+    expect(screen.getByTitle("Type")).toHaveAttribute("data-selected", "true");
+    expect(screen.getByTitle("Group")).toHaveAttribute(
+      "data-selected",
+      "false",
+    );
+    expect(isShown("Category")).toBe(false);
+    expect(screen.getByTestId("Type,Group,false,false")).toHaveTextContent(
+      "groupId",
+    );
+    expect(mockFitView).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to every table on a second click, or with the button", () => {
     renderDiagram();
     fireEvent.click(screen.getByTitle("Type"));
     fireEvent.click(screen.getByTitle("Type"));
-    expect(emphasis("Category")).toBeNull();
+    expect(isShown("Category")).toBe(true);
 
     fireEvent.click(screen.getByTitle("Type"));
-    fireEvent.click(screen.getByText("Background"));
-    expect(emphasis("Category")).toBeNull();
+    fireEvent.click(screen.getByText("Show all tables"));
+    expect(isShown("Category")).toBe(true);
   });
 
-  it("moves to a table picked by name, along with its relations", async () => {
+  it("shows a table picked by name", async () => {
     renderDiagram();
     fireEvent.click(screen.getByRole("combobox", { name: "Find a table" }));
     fireEvent.click(
       await screen.findByRole("option", { name: "Category", hidden: true }),
     );
-    expect(emphasis("Category")).toBe("selected");
+    expect(["Type", "Group", "Category", "Attribute"].filter(isShown)).toEqual([
+      "Group",
+      "Category",
+      "Attribute",
+    ]);
     // Too many to name on one line.
     expect(screen.getByText("3 keys")).toBeInTheDocument();
-    expect(mockFitView).toHaveBeenCalledWith(
-      expect.objectContaining({
-        nodes: [{ id: "Category" }, { id: "Attribute" }, { id: "Group" }],
-      }),
-    );
   });
 });

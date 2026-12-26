@@ -32,9 +32,19 @@ const statusFixture: DatabaseStatusResponse = {
   staleMinutes: 5,
   approximate: true,
   tables: [
-    { name: "KillmailVictim", label: "Killmail Victim", rowCount: 1234567 },
-    { name: "MarketGroup", label: "Market Group", rowCount: 50000 },
-    { name: "SolarSystem", label: "Solar System", rowCount: 0 },
+    {
+      name: "KillmailVictim",
+      label: "Killmail Victim",
+      rowCount: 1234567,
+      columns: [],
+    },
+    {
+      name: "MarketGroup",
+      label: "Market Group",
+      rowCount: 50000,
+      columns: [],
+    },
+    { name: "SolarSystem", label: "Solar System", rowCount: 0, columns: [] },
   ],
   relations: [
     {

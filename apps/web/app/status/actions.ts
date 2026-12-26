@@ -2,6 +2,7 @@
 
 import type { SdeIngestState } from "./types";
 import type {
+  DatabaseColumn,
   DatabaseRelation,
   DatabaseStatusResponse,
 } from "~/lib/databaseStatus";
@@ -118,9 +119,9 @@ export async function getTriggerStatus(): Promise<TriggerStatusResponse> {
 // Database status
 //
 // Reports the estimated row count of every table in the connected database, and
-// the foreign keys between them, for the status-page dashboard. The Prisma
-// client must never reach the browser; this function only returns counts, table
-// names and column names. Responses are cached for a few minutes so status-page
+// the columns and foreign keys of those tables, for the status-page dashboard.
+// The Prisma client must never reach the browser; this function only returns
+// counts and the shape of the schema. Responses are cached for a few minutes so status-page
 // polling does not hit the database on every load.
 // ---------------------------------------------------------------------------
 
@@ -168,6 +169,30 @@ const readForeignKeys = () => prisma.$queryRaw<DatabaseRelation[]>`
   ORDER BY child.relname, con.conname
 `;
 
+/** The columns of every table in the public schema, from the system catalog. */
+const readColumns = () => prisma.$queryRaw<
+  { table: string; columns: DatabaseColumn[] }[]
+>`
+  SELECT
+    cls.relname::text AS "table",
+    json_agg(
+      json_build_object(
+        'name', att.attname,
+        -- Quoted when the type's name has capitals, as Prisma's enums do.
+        'type', replace(format_type(att.atttypid, NULL), '"', ''),
+        'primaryKey', att.attnum = ANY (coalesce(pk.conkey, '{}')),
+        'nullable', NOT att.attnotnull
+      )
+      ORDER BY att.attnum
+    ) AS "columns"
+  FROM pg_class cls
+  JOIN pg_attribute att
+    ON att.attrelid = cls.oid AND att.attnum > 0 AND NOT att.attisdropped
+  LEFT JOIN pg_constraint pk ON pk.conrelid = cls.oid AND pk.contype = 'p'
+  WHERE cls.relkind = 'r' AND cls.relnamespace = 'public'::regnamespace
+  GROUP BY cls.oid, cls.relname
+`;
+
 let databaseCache: {
   expiresAt: number;
   payload: DatabaseStatusResponse;
@@ -190,11 +215,15 @@ const computeDatabaseStatus = async (): Promise<DatabaseStatusResponse> => {
       WHERE schemaname = 'public'
     `;
     const relations = await readForeignKeys();
+    const columns = new Map(
+      (await readColumns()).map((row) => [row.table, row.columns]),
+    );
 
     return buildDatabaseStatusResponse({
       rows: rows.map((row) => ({
         name: row.table_name,
         rowCount: Number(row.estimated_row_count ?? 0),
+        columns: columns.get(row.table_name) ?? [],
       })),
       relations,
       fetchedAt,

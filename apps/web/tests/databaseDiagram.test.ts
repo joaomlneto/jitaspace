@@ -8,8 +8,8 @@ import {
   bundleRelations,
   drawRelations,
   layoutTables,
-  TABLE_HEIGHT,
   TABLE_WIDTH,
+  tableHeight,
 } from "~/lib/databaseDiagram";
 
 const relation = (
@@ -28,7 +28,12 @@ const relation = (
 describe("layoutTables", () => {
   // A hub with 30 tables around it, a separate pair, and two loners.
   const spokes = Array.from({ length: 30 }, (_, index) => `Spoke${index}`);
-  const tables = ["Alone", "Hub", "Left", "Lonely", "Right", ...spokes];
+  const names = ["Alone", "Hub", "Left", "Lonely", "Right", ...spokes];
+  // Anything from no columns to 34.
+  const tables = names.map((name, index) => ({
+    name,
+    height: tableHeight(index),
+  }));
   const relations = [
     ...spokes.map((spoke) => relation(spoke, "Hub")),
     relation("Hub", "Hub"),
@@ -37,14 +42,14 @@ describe("layoutTables", () => {
   const positions = layoutTables(tables, relations);
 
   it("places every table, without overlaps", () => {
-    expect([...positions.keys()].sort()).toEqual([...tables].sort());
+    expect([...positions.keys()].sort()).toEqual([...names].sort());
 
     const placed = [...positions.values()];
     placed.forEach((a, index) => {
       for (const b of placed.slice(index + 1)) {
         const apart =
           Math.abs(a.x - b.x) >= TABLE_WIDTH ||
-          Math.abs(a.y - b.y) >= TABLE_HEIGHT;
+          Math.abs(a.y - b.y) >= (a.height + b.height) / 2;
         expect(apart).toBe(true);
       }
     });
@@ -86,8 +91,8 @@ describe("bundleRelations", () => {
 
 describe("drawRelations", () => {
   const positions = new Map([
-    ["Child", { x: 0, y: 0 }],
-    ["Parent", { x: 500, y: 0 }],
+    ["Child", { x: 0, y: 0, height: 60 }],
+    ["Parent", { x: 500, y: 0, height: 200 }],
   ]);
   const draw = (...relations: DatabaseRelation[]) =>
     drawRelations(bundleRelations(relations), positions);
@@ -96,7 +101,7 @@ describe("drawRelations", () => {
 
   it("runs from border to border, labelled halfway", () => {
     const [line] = draw(relation("Child", "Parent"));
-    expect(line?.path).toMatch(/^M115\.0,0\.0L385\.0,0\.0M/);
+    expect(line?.path).toMatch(/^M130\.0,0\.0L370\.0,0\.0M/);
     expect(line?.label).toEqual({ x: 250, y: 0 });
   });
 
@@ -126,7 +131,7 @@ describe("drawRelations", () => {
   it("loops a table's reference to itself outside the table", () => {
     const [line] = draw(relation("Child", "Child"));
     expect(line?.label.x).toBeGreaterThan(TABLE_WIDTH / 2);
-    expect(line?.label.y).toBeLessThan(-TABLE_HEIGHT / 2);
+    expect(line?.label.y).toBeLessThan(-30);
   });
 
   it("refuses a relation to a table it has no position for", () => {

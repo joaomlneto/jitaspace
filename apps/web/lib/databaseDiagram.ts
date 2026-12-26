@@ -15,11 +15,19 @@ import type { DatabaseRelation } from "./databaseStatus";
  * seeds its own generator), so the same schema always draws the same picture.
  */
 
-export const TABLE_WIDTH = 230;
-export const TABLE_HEIGHT = 58;
+export const TABLE_WIDTH = 260;
+/** Height of a table's name and record count. */
+export const HEADER_HEIGHT = 52;
+/** Height of one of the columns listed below them. */
+export const COLUMN_HEIGHT = 18;
 
-/** Space kept between two tables of the same group. */
-const TABLE_GAP = 28;
+/** How tall a table is drawn: its header, then its columns. */
+export const tableHeight = (columnCount: number): number =>
+  // The 8 is the space below the last column.
+  HEADER_HEIGHT + (columnCount > 0 ? columnCount * COLUMN_HEIGHT + 8 : 0);
+
+/** Space kept between two tables of the same group: room for a line's marks. */
+const TABLE_GAP = 64;
 /** Space kept between groups of tables that no foreign key joins. */
 const GROUP_GAP = 56;
 /** Distance between two lines joining the same two tables. */
@@ -28,40 +36,55 @@ const PARALLEL_GAP = 16;
 const SIMULATION_TICKS = 400;
 const MAX_OVERLAP_PASSES = 1000;
 
-/** Centre of a table. */
 export interface Point {
   x: number;
   y: number;
 }
 
+/** Where a table goes: its centre, and how tall it is. */
+export interface TableBox extends Point {
+  height: number;
+}
+
+/** A table to place. */
+export interface TableToPlace {
+  name: string;
+  height: number;
+}
+
 interface LayoutNode extends SimulationNodeDatum {
   name: string;
+  height: number;
   x: number;
   y: number;
 }
 
 /** Split the tables into groups joined by foreign keys, largest first. */
 const groupTables = (
-  tables: readonly string[],
+  tables: readonly TableToPlace[],
   relations: readonly DatabaseRelation[],
-): string[][] => {
-  const neighbours = new Map<string, string[]>(
-    tables.map((table) => [table, []]),
+): TableToPlace[][] => {
+  const byName = new Map(tables.map((table) => [table.name, table]));
+  const neighbours = new Map<string, TableToPlace[]>(
+    tables.map((table) => [table.name, []]),
   );
   for (const { table, references } of relations) {
-    neighbours.get(table)?.push(references);
-    neighbours.get(references)?.push(table);
+    const child = byName.get(table);
+    const parent = byName.get(references);
+    if (!child || !parent) continue;
+    neighbours.get(table)?.push(parent);
+    neighbours.get(references)?.push(child);
   }
 
-  const seen = new Set<string>();
-  const groups: string[][] = [];
+  const seen = new Set<TableToPlace>();
+  const groups: TableToPlace[][] = [];
   for (const start of tables) {
     if (seen.has(start)) continue;
     seen.add(start);
     // `group` grows while it is walked: a breadth-first search.
     const group = [start];
     for (const table of group) {
-      for (const neighbour of neighbours.get(table) ?? []) {
+      for (const neighbour of neighbours.get(table.name) ?? []) {
         if (seen.has(neighbour)) continue;
         seen.add(neighbour);
         group.push(neighbour);
@@ -80,7 +103,7 @@ const separatePair = (a: LayoutNode, b: LayoutNode): boolean => {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const overlapX = TABLE_WIDTH + TABLE_GAP - Math.abs(dx);
-  const overlapY = TABLE_HEIGHT + TABLE_GAP - Math.abs(dy);
+  const overlapY = (a.height + b.height) / 2 + TABLE_GAP - Math.abs(dy);
   // Ignore the rounding error left by the previous pass.
   if (overlapX < 0.01 || overlapY < 0.01) return false;
   if (overlapX < overlapY) {
@@ -110,13 +133,19 @@ const separateTables = (nodes: LayoutNode[]) => {
 
 /** Lay out one group on its own, with its top-left corner at the origin. */
 const layoutGroup = (
-  group: readonly string[],
+  group: readonly TableToPlace[],
   relations: readonly DatabaseRelation[],
 ) => {
-  const members = new Set(group);
+  const members = new Set(group.map((table) => table.name));
+  const area = group.reduce(
+    (sum, table) => sum + TABLE_WIDTH * table.height,
+    0,
+  );
+  // The forces see points, so spread them by how much room the tables need.
+  const spacing = Math.sqrt(area / group.length);
   // d3-force fills in the coordinates when the simulation is created.
-  const nodes: LayoutNode[] = group.map((name) => ({
-    name,
+  const nodes: LayoutNode[] = group.map((table) => ({
+    ...table,
     x: Number.NaN,
     y: Number.NaN,
   }));
@@ -131,9 +160,9 @@ const layoutGroup = (
       "link",
       forceLink<LayoutNode, SimulationLinkDatum<LayoutNode>>(links)
         .id((node) => node.name)
-        .distance(170),
+        .distance(spacing * 1.4),
     )
-    .force("charge", forceManyBody().strength(-2600))
+    .force("charge", forceManyBody().strength(-22 * spacing))
     // Tables are wide and screens are too, so squash vertically.
     .force("x", forceX().strength(0.05))
     .force("y", forceY().strength(0.11))
@@ -142,7 +171,7 @@ const layoutGroup = (
   separateTables(nodes);
 
   const left = Math.min(...nodes.map((node) => node.x)) - TABLE_WIDTH / 2;
-  const top = Math.min(...nodes.map((node) => node.y)) - TABLE_HEIGHT / 2;
+  const top = Math.min(...nodes.map((node) => node.y - node.height / 2));
   for (const node of nodes) {
     node.x -= left;
     node.y -= top;
@@ -150,7 +179,7 @@ const layoutGroup = (
   return {
     nodes,
     width: Math.max(...nodes.map((node) => node.x)) + TABLE_WIDTH / 2,
-    height: Math.max(...nodes.map((node) => node.y)) + TABLE_HEIGHT / 2,
+    height: Math.max(...nodes.map((node) => node.y + node.height / 2)),
   };
 };
 
@@ -160,15 +189,15 @@ const layoutGroup = (
  * foreign keys.
  */
 export const layoutTables = (
-  tables: readonly string[],
+  tables: readonly TableToPlace[],
   relations: readonly DatabaseRelation[],
-): Map<string, Point> => {
+): Map<string, TableBox> => {
   const groups = groupTables(tables, relations).map((group) =>
     layoutGroup(group, relations),
   );
   const rowWidth = Math.max(0, ...groups.map((group) => group.width));
 
-  const positions = new Map<string, Point>();
+  const positions = new Map<string, TableBox>();
   let left = 0;
   let top = 0;
   let rowHeight = 0;
@@ -178,8 +207,8 @@ export const layoutTables = (
       top += rowHeight + GROUP_GAP;
       rowHeight = 0;
     }
-    for (const { name, x, y } of nodes) {
-      positions.set(name, { x: x + left, y: y + top });
+    for (const { name, x, y, height } of nodes) {
+      positions.set(name, { x: x + left, y: y + top, height });
     }
     left += width + GROUP_GAP;
     rowHeight = Math.max(rowHeight, height);
@@ -255,14 +284,14 @@ const cardinalityMarks = (
   ].join("");
 
 /** Where a line starting inside a table, `offset` from its centre, leaves it. */
-const borderExit = (centre: Point, offset: Point, out: Point): LineEnd => {
+const borderExit = (centre: TableBox, offset: Point, out: Point): LineEnd => {
   const distance = Math.min(
     out.x === 0
       ? Infinity
       : (TABLE_WIDTH / 2 - Math.sign(out.x) * offset.x) / Math.abs(out.x),
     out.y === 0
       ? Infinity
-      : (TABLE_HEIGHT / 2 - Math.sign(out.y) * offset.y) / Math.abs(out.y),
+      : (centre.height / 2 - Math.sign(out.y) * offset.y) / Math.abs(out.y),
   );
   return {
     at: {
@@ -281,13 +310,16 @@ export interface RelationLine {
 }
 
 /** The line for a table that points at itself: around its top-right corner. */
-const selfLine = (centre: Point, relation: RelationBundle): RelationLine => {
+const selfLine = (centre: TableBox, relation: RelationBundle): RelationLine => {
   const child: LineEnd = {
-    at: { x: centre.x + TABLE_WIDTH / 2, y: centre.y },
+    at: {
+      x: centre.x + TABLE_WIDTH / 2,
+      y: centre.y - centre.height / 2 + HEADER_HEIGHT / 2,
+    },
     out: { x: 1, y: 0 },
   };
   const parent: LineEnd = {
-    at: { x: centre.x + TABLE_WIDTH / 2 - 30, y: centre.y - TABLE_HEIGHT / 2 },
+    at: { x: centre.x + TABLE_WIDTH / 2 - 30, y: centre.y - centre.height / 2 },
     out: { x: 0, y: -1 },
   };
   const corner = {
@@ -306,7 +338,7 @@ const selfLine = (centre: Point, relation: RelationBundle): RelationLine => {
 /** The line for each bundle, in the order given. */
 export const drawRelations = (
   relations: readonly RelationBundle[],
-  positions: ReadonlyMap<string, Point>,
+  positions: ReadonlyMap<string, TableBox>,
 ): RelationLine[] => {
   // Lines joining the same two tables, either way round, run side by side.
   const pairKey = ({ table, references }: RelationBundle) =>

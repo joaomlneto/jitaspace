@@ -22,6 +22,16 @@
  */
 export const DATABASE_STATUS_STALE_MINUTES = 5;
 
+/** One column of a table, as the database defines it. */
+export interface DatabaseColumn {
+  name: string;
+  /** PostgreSQL's name for the type, e.g. `integer`. */
+  type: string;
+  /** Part of the table's primary key. */
+  primaryKey: boolean;
+  nullable: boolean;
+}
+
 export interface DatabaseTableStat {
   /** Physical table name (equals the Prisma model name — no `@@map` is used). */
   name: string;
@@ -29,6 +39,8 @@ export interface DatabaseTableStat {
   label: string;
   /** Estimated number of rows, from PostgreSQL table statistics. */
   rowCount: number;
+  /** In the order the database keeps them. */
+  columns: DatabaseColumn[];
 }
 
 /** One foreign key: `table` holds `columns`, which point at a row of `references`. */
@@ -105,7 +117,7 @@ export const buildDatabaseStatusResponse = ({
   staleMinutes = DATABASE_STATUS_STALE_MINUTES,
   error,
 }: {
-  rows: { name: string; rowCount: number }[];
+  rows: Omit<DatabaseTableStat, "label">[];
   relations?: DatabaseRelation[];
   fetchedAt: Date;
   staleMinutes?: number;
@@ -117,6 +129,7 @@ export const buildDatabaseStatusResponse = ({
       label: humanizeTableName(row.name),
       // Guard against NaN/negative estimates so totals stay sane.
       rowCount: Number.isFinite(row.rowCount) ? Math.max(0, row.rowCount) : 0,
+      columns: row.columns,
     }))
     .sort((a, b) => b.rowCount - a.rowCount || a.name.localeCompare(b.name));
 
