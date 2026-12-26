@@ -1,9 +1,10 @@
-import { sdeSchemaDriftMessage } from "@jitaspace/discord";
+import { deliveredNowhere, sdeSchemaDriftMessage } from "@jitaspace/discord";
 import sdeOpenApi from "@jitaspace/sde-client/openapi.json";
 
 import { defineJob } from "../../../core";
-import { notifyDiscordOnce } from "../../../discord";
+import { notifyDiscord } from "../../../discord";
 import { fetchSdeText } from "../../../helpers/sdeHttp";
+import { getRedis } from "../../../kv";
 import {
   changelogNotes,
   changelogSince,
@@ -115,15 +116,27 @@ export const checkSdeSchema = defineJob<CheckSdeSchemaEventPayload["data"]>({
       `SDE schema drift in build ${live.buildNumber}; refresh openapi.json with \`${SDE_SCHEMA_REFRESH_COMMAND}\` once handled.`,
       result,
     );
-    await notifyDiscordOnce(
-      `sde-schema-drift:${live.buildNumber}:${snapshot.buildNumber}`,
-      DRIFT_QUIET_SECONDS,
+
+    const redis = await getRedis();
+    const postedKey = `discord:sde-schema-drift:${live.buildNumber}:${snapshot.buildNumber}`;
+    if (await redis.get(postedKey)) return { drift: true as const, ...result };
+
+    const posted = await notifyDiscord(
       "sde-schema-drift",
       sdeSchemaDriftMessage({
         ...result,
         refreshCommand: SDE_SCHEMA_REFRESH_COMMAND,
       }),
     );
+    if (posted && deliveredNowhere(posted)) {
+      // Nothing checks this build again, so let the job's retries post it.
+      throw new Error("Could not post the SDE schema drift to Discord");
+    }
+    if (posted?.sent) {
+      await redis.set(postedKey, new Date().toISOString(), {
+        expiration: { type: "EX", value: DRIFT_QUIET_SECONDS },
+      });
+    }
     return { drift: true as const, ...result };
   },
 });

@@ -12,20 +12,25 @@ import type { checkSdeSchema as CheckSdeSchema } from "../jobs/scrape/sde/checkS
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // job is imported lazily in beforeAll. `../discord` opens Prisma and the env at
 // import, and `../helpers/sdeHttp` would reach the network.
-const notifyDiscordOnce =
+const notifyDiscord =
   jest.fn<
     (
-      key: string,
-      quietSeconds: number,
       event: string,
       message: unknown,
-    ) => Promise<void>
+    ) => Promise<{ sent: number; failed: number; lookupFailed: boolean }>
   >();
+const redis = {
+  get: jest.fn<(key: string) => Promise<string | null>>(),
+  set: jest.fn<
+    (key: string, value: string, options: unknown) => Promise<string>
+  >(),
+};
 const fetchSdeText = jest.fn<(path: string) => Promise<string | null>>();
 const sleep = jest.fn<(name: string, duration: unknown) => Promise<void>>();
 
-jest.mock("../discord", () => ({ notifyDiscordOnce }));
+jest.mock("../discord", () => ({ notifyDiscord }));
 jest.mock("../helpers/sdeHttp", () => ({ fetchSdeText }));
+jest.mock("../kv", () => ({ getRedis: () => Promise.resolve(redis) }));
 // The baseline: one table with one field, from build 100.
 jest.mock("@jitaspace/sde-client/openapi.json", () => ({
   info: { version: "100", "x-sde-release": "20991201T000000Z" },
@@ -116,8 +121,10 @@ const ctx = (release?: string) =>
   }) as unknown as Parameters<typeof checkSdeSchema.handler>[0];
 
 beforeEach(() => {
-  notifyDiscordOnce.mockReset();
-  notifyDiscordOnce.mockResolvedValue(undefined);
+  notifyDiscord.mockReset();
+  notifyDiscord.mockResolvedValue({ sent: 1, failed: 0, lookupFailed: false });
+  redis.get.mockReset().mockResolvedValue(null);
+  redis.set.mockReset().mockResolvedValue("OK");
   fetchSdeText.mockReset();
   sleep.mockReset().mockResolvedValue(undefined);
 });
@@ -151,13 +158,57 @@ describe("check-sde-schema", () => {
         { date: "2099-12-31", notes: ["types.techLevel: added field."] },
       ],
     });
-    // Keyed by build, so re-running a failed ingest does not post it again.
-    expect(notifyDiscordOnce).toHaveBeenCalledWith(
-      "sde-schema-drift:101:100",
-      expect.any(Number),
+    expect(notifyDiscord).toHaveBeenCalledWith(
       "sde-schema-drift",
       expect.objectContaining({ embeds: expect.any(Array) }),
     );
+  });
+
+  describe("with drift to report", () => {
+    const key = "discord:sde-schema-drift:101:100";
+    beforeEach(() => serve({ typeID: { type: "string" } }));
+
+    it("posts it once per build", async () => {
+      await checkSdeSchema.handler(ctx(RELEASE));
+      expect(redis.set).toHaveBeenCalledWith(
+        key,
+        expect.any(String),
+        expect.anything(),
+      );
+
+      redis.get.mockResolvedValue("2099-12-31T00:00:00.000Z");
+      await expect(checkSdeSchema.handler(ctx(RELEASE))).resolves.toMatchObject(
+        { drift: true },
+      );
+      expect(redis.get).toHaveBeenLastCalledWith(key);
+      expect(notifyDiscord).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails when Discord could not be reached, so that it is retried", async () => {
+      notifyDiscord.mockResolvedValue({
+        sent: 0,
+        failed: 1,
+        lookupFailed: false,
+      });
+
+      await expect(checkSdeSchema.handler(ctx(RELEASE))).rejects.toThrow(
+        "Could not post",
+      );
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it("does not count it as posted while no channel is subscribed", async () => {
+      notifyDiscord.mockResolvedValue({
+        sent: 0,
+        failed: 0,
+        lookupFailed: false,
+      });
+
+      await expect(checkSdeSchema.handler(ctx(RELEASE))).resolves.toMatchObject(
+        { drift: true },
+      );
+      expect(redis.set).not.toHaveBeenCalled();
+    });
   });
 
   it("stays quiet when the release's schemas match openapi.json", async () => {
@@ -166,7 +217,7 @@ describe("check-sde-schema", () => {
     await expect(checkSdeSchema.handler(ctx(RELEASE))).resolves.toMatchObject({
       drift: false,
     });
-    expect(notifyDiscordOnce).not.toHaveBeenCalled();
+    expect(notifyDiscord).not.toHaveBeenCalled();
   });
 
   it("skips a release that newer ones have replaced", async () => {
@@ -179,7 +230,7 @@ describe("check-sde-schema", () => {
     });
     expect(context.logger.warn).toHaveBeenCalled();
     expect(sleep).not.toHaveBeenCalled();
-    expect(notifyDiscordOnce).not.toHaveBeenCalled();
+    expect(notifyDiscord).not.toHaveBeenCalled();
   });
 
   it("waits for a release that is not out yet", async () => {
