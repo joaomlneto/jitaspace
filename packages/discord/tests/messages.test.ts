@@ -2,11 +2,17 @@ import { describe, expect, it } from "@jest/globals";
 
 import type { IncursionMessageOptions } from "../messages";
 import {
+  allianceMessage,
+  constellationMessage,
   deployMessage,
+  factionMessage,
   incursionMessage,
   jobFailedMessage,
   killmailScrapeMessage,
+  regionMessage,
   sdeSchemaDriftMessage,
+  solarSystemMessage,
+  stationMessage,
   truncate,
   typeMessage,
 } from "../messages";
@@ -358,5 +364,121 @@ describe("incursionMessage", () => {
     expect(incursionMessage(options({ change })).embeds?.[0]?.title).toBe(
       title,
     );
+  });
+});
+
+describe("/search messages", () => {
+  const siteUrl = "https://www.jita.space";
+
+  it("colours a system by its security and rounds it as EVE does", () => {
+    const [embed] =
+      solarSystemMessage({
+        siteUrl,
+        system: {
+          solarSystemId: 30000001,
+          name: "Tanoo",
+          securityStatus: -0.2,
+          constellation: {
+            constellationId: 20000001,
+            name: "San Matar",
+            region: null,
+          },
+        },
+      }).embeds ?? [];
+    expect(embed?.fields?.[0]).toEqual({
+      name: "Security",
+      value: "0.0",
+      inline: true,
+    });
+    expect(embed?.color).toBe(0x813861);
+    expect(embed?.fields?.map((field) => field.name)).toEqual([
+      "Security",
+      "Constellation",
+    ]);
+  });
+
+  it("escapes names inside page links", () => {
+    const [embed] =
+      stationMessage({
+        siteUrl,
+        station: {
+          stationId: 60003760,
+          name: "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+          typeId: 1529,
+          solarSystem: { solarSystemId: 30000142, name: "Jita" },
+          owner: { corporationId: 1000035, name: "Caldari Navy [CN]" },
+        },
+      }).embeds ?? [];
+    expect(embed?.url).toBe(`${siteUrl}/station/60003760`);
+    expect(embed?.fields?.[1]?.value).toBe(
+      `[Caldari Navy \\[CN\\]](${siteUrl}/corporation/1000035)`,
+    );
+  });
+
+  it("shows an alliance's ticker, founding date and executor", () => {
+    const [embed] =
+      allianceMessage({
+        siteUrl,
+        alliance: {
+          allianceId: 99000001,
+          name: "Some Alliance",
+          ticker: "S-A",
+          dateFounded: new Date("2010-05-04T12:00:00Z"),
+          executorCorporation: null,
+          memberCorporationCount: 3,
+        },
+      }).embeds ?? [];
+    expect(embed?.fields).toEqual([
+      { name: "Ticker", value: "S\\-A", inline: true },
+      { name: "Founded", value: "2010-05-04", inline: true },
+      { name: "Corporations", value: "3", inline: true },
+    ]);
+    expect(embed?.thumbnail?.url).toBe(
+      "https://images.evetech.net/alliances/99000001/logo?size=64",
+    );
+  });
+
+  it("links a region, constellation and faction to their pages", () => {
+    expect(
+      regionMessage({
+        siteUrl,
+        region: {
+          regionId: 10000002,
+          name: "The Forge",
+          description: "<b>Home</b> of Jita",
+          constellationCount: 13,
+        },
+      }).embeds?.[0],
+    ).toMatchObject({
+      url: `${siteUrl}/region/10000002`,
+      description: "Home of Jita",
+    });
+    expect(
+      constellationMessage({
+        siteUrl,
+        constellation: {
+          constellationId: 20000020,
+          name: "Kimotoro",
+          region: null,
+          solarSystemCount: 7,
+        },
+      }).embeds?.[0]?.url,
+    ).toBe(`${siteUrl}/constellation/20000020`);
+    expect(
+      factionMessage({
+        siteUrl,
+        faction: {
+          factionId: 500001,
+          name: "Caldari State",
+          description: "",
+          corporationId: null,
+          solarSystem: null,
+        },
+      }).embeds?.[0],
+    ).toMatchObject({
+      url: `${siteUrl}/faction/500001`,
+      thumbnail: undefined,
+      fields: [],
+    });
   });
 });
