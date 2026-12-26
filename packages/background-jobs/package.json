@@ -24,6 +24,7 @@
     "@jitaspace/esi-client": "workspace:*",
     "@jitaspace/evekill-client": "workspace:*",
     "@jitaspace/kv": "workspace:*",
+    "@jitaspace/sde-client": "workspace:*",
     "@jitaspace/sde-utils": "workspace:*",
     "@jitaspace/zkillboard-client": "workspace:*",
     "axios": "^1.16.1",
