@@ -9,7 +9,6 @@ import type {
 import {
   createDiscordRest,
   createNotifier,
-  deliveredNowhere,
   jobFailedMessage,
   killmailScrapeMessage,
 } from "@jitaspace/discord";
@@ -81,8 +80,9 @@ export async function notifyDiscordOnce(
     console.warn(`Discord ${event} throttle unavailable`, error);
   }
   const result = await notifyDiscord(event, message);
-  if (result && deliveredNowhere(result)) {
-    // Nobody heard about it: let the next call try again.
+  if (!result?.sent) {
+    // Nobody heard about it, because every post failed or no channel is
+    // subscribed yet: let the next call try again.
     await redis?.del(redisKey).catch(() => undefined);
   }
 }

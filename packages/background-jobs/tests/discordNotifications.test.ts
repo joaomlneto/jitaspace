@@ -96,6 +96,13 @@ describe("notifyJobFailed", () => {
     warn.mockRestore();
   });
 
+  it("lets the next failure try again when no channel is subscribed", async () => {
+    mockFindMany.mockResolvedValue([]);
+    await load().notifyJobFailed(failure);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockDel).toHaveBeenCalledWith("discord:job-failed:esi-update-wars");
+  });
+
   it("keeps the hour's quiet once the post went out", async () => {
     await load().notifyJobFailed(failure);
     expect(mockDel).not.toHaveBeenCalled();
