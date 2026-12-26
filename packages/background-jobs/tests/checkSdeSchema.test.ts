@@ -197,6 +197,18 @@ describe("check-sde-schema", () => {
     expect(sleep).toHaveBeenCalledTimes(1);
   });
 
+  it("asks again when the release comes out between two requests", async () => {
+    serve({ typeID: { type: "integer" } });
+    // The first request for the release is still a 404; `latest` is already it.
+    fetchSdeText.mockResolvedValueOnce(null);
+
+    await expect(checkSdeSchema.handler(ctx(RELEASE))).resolves.toMatchObject({
+      drift: false,
+      release: RELEASE,
+    });
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
   it("fails when the release does not come out", async () => {
     serveOnlyAnOlderRelease();
     const context = ctx(RELEASE);

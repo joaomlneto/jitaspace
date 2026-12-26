@@ -309,9 +309,9 @@ async function fetchSdeIndex(
 }
 
 /**
- * Whether a release that is not served is still to come, rather than already
- * rotated out: whether it is newer than the current one. The archive the
- * ingest reads is on another host and can be out first.
+ * Whether a release that was not served is worth asking for again, rather than
+ * rotated out: it is newer than the current one, or has just become it. The
+ * archive the ingest reads is on another host and can be out first.
  */
 export async function isSdeReleasePending(
   fetchText: FetchSdeText,
@@ -320,7 +320,7 @@ export async function isSdeReleasePending(
   const current = await fetchSdeIndex(fetchText, "latest");
   if (!current) throw new Error("sde.evetech.net serves no current release");
   // Release ids are timestamps, so they sort by age.
-  return current.release < release;
+  return current.release <= release;
 }
 
 /**
