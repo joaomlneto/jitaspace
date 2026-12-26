@@ -32,7 +32,12 @@ const config: Config = {
   // and skip the HTML report, whose vendored JS would trip the package's
   // checkJs type-check.
   coverageReporters: ["lcovonly", "text"],
-  collectCoverageFrom: ["core/**/*.ts", "jobs/**/*.ts", "utils/**/*.ts"],
+  collectCoverageFrom: [
+    "core/**/*.ts",
+    "jobs/**/*.ts",
+    "utils/**/*.ts",
+    "discord.ts",
+  ],
   clearMocks: true,
   restoreMocks: true,
 };

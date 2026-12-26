@@ -10,7 +10,7 @@ export default defineConfig(async () => {
     name: "fuzzworks-market-client",
     root: ".",
     input: {
-      path: "./swagger.json",
+      path: "./openapi.json",
     },
     output: {
       path: "./src/generated",

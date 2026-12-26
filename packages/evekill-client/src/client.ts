@@ -1,87 +1,22 @@
-import type {
-  AxiosError,
-  AxiosHeaders,
-  AxiosRequestConfig,
-  AxiosResponse,
-} from "axios";
+import type { AxiosError, AxiosRequestConfig, AxiosResponse } from "axios";
 import axios from "axios";
 
-declare const AXIOS_BASE: string;
-declare const AXIOS_HEADERS: string;
+/** EVE-KILL requires a User-Agent naming the application and its operator. */
+const USER_AGENT = "JitaSpace (https://www.jita.space)";
 
-/**
- * Subset of AxiosRequestConfig
- */
-export interface RequestConfig<TData = unknown> {
-  baseURL?: string;
-  url?: string;
-  method?: "GET" | "PUT" | "PATCH" | "POST" | "DELETE" | "OPTIONS" | "HEAD";
-  params?: unknown;
-  data?: TData | FormData;
-  responseType?:
-    | "arraybuffer"
-    | "blob"
-    | "document"
-    | "json"
-    | "text"
-    | "stream";
-  signal?: AbortSignal;
-  headers?: AxiosRequestConfig["headers"];
-}
-
-/**
- * Subset of AxiosResponse
- */
-export interface ResponseConfig<TData = unknown> {
-  data: TData;
-  status: number;
-  statusText: string;
-  headers: AxiosResponse["headers"];
-}
-
+export type RequestConfig<TData = unknown> = AxiosRequestConfig<TData>;
+export type ResponseConfig<TData = unknown> = AxiosResponse<TData>;
 export type ResponseErrorConfig<TError = unknown> = AxiosError<TError>;
 
-let _config: Partial<RequestConfig> = {
-  baseURL: typeof AXIOS_BASE !== "undefined" ? AXIOS_BASE : undefined,
-  headers:
-    typeof AXIOS_HEADERS !== "undefined"
-      ? (JSON.parse(AXIOS_HEADERS) as AxiosHeaders)
-      : undefined,
-};
-
-export const getConfig = () => _config;
-
-export const setConfig = (config: RequestConfig) => {
-  _config = config;
-  return getConfig();
-};
-
-export const axiosInstance = axios.create(getConfig());
-
-export const client = async <TData, TError = unknown, TVariables = unknown>(
+/** The request function behind every generated operation. */
+export const client = <TData, _TError = unknown, TVariables = unknown>(
   config: RequestConfig<TVariables>,
-): Promise<ResponseConfig<TData>> => {
-  const globalConfig = getConfig();
+): Promise<ResponseConfig<TData>> =>
+  axios.request({
+    ...config,
+    headers: { "User-Agent": USER_AGENT, ...config.headers },
+  });
 
-  const instance = axiosInstance
-    .request<TData, ResponseConfig<TData>>({
-      ...globalConfig,
-      ...config,
-      headers: {
-        "X-User-Agent":
-          "jitaspace-esi-client/1.0.0 (joao@jita.space) (eve:Joao Neto)",
-        ...globalConfig.headers,
-        ...config.headers,
-      },
-    })
-    .catch((e: AxiosError<TError>) => {
-      throw e;
-    });
-
-  return instance;
-};
-
-client.getConfig = getConfig;
-client.setConfig = setConfig;
+export type Client = typeof client;
 
 export default client;

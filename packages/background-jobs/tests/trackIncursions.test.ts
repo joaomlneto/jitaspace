@@ -26,7 +26,7 @@ jest.mock("@jitaspace/esi-client", () => ({
 
 type Row = Record<string, unknown>;
 const findMany = jest.fn<(a?: unknown) => Promise<Row[]>>();
-const create = jest.fn((_a: unknown) => Promise.resolve({}));
+const create = jest.fn((_a: unknown) => Promise.resolve({ incursionId: 99 }));
 const update = jest.fn((_a: unknown) => Promise.resolve({}));
 const updateMany = jest.fn((_a: unknown) => Promise.resolve({ count: 0 }));
 const sovFindMany = jest.fn<(a?: unknown) => Promise<Row[]>>();
@@ -46,10 +46,28 @@ jest.mock("../helpers/ensureReferences.ts", () => ({
   ensureReferences: (table: string, rows: readonly object[]) =>
     ensureReferences(table, rows),
 }));
+// Records the order of commits and posts, so a test can tell a post came after.
+const timeline: string[] = [];
+let commitFails = false;
 jest.mock("../db", () => ({
   prisma: {
-    $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => {
+      const result = await fn(tx);
+      if (commitFails) throw new Error("serialization failure");
+      timeline.push("commit");
+      return result;
+    },
   },
+}));
+const notifyIncursionChanges = jest.fn(
+  (_notifications: unknown, _observedAt: Date) => {
+    timeline.push("notify");
+    return Promise.resolve();
+  },
+);
+jest.mock("../discord", () => ({
+  notifyIncursionChanges: (notifications: unknown, observedAt: Date) =>
+    notifyIncursionChanges(notifications, observedAt),
 }));
 
 let trackIncursions: typeof TrackIncursions;
@@ -107,6 +125,8 @@ const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  timeline.length = 0;
+  commitFails = false;
   esiIncursions = [esi()];
   findMany.mockResolvedValue([]);
   sovFindMany.mockResolvedValue([]);
@@ -271,5 +291,47 @@ describe("trackIncursions", () => {
       "Skipped incursions missing ESI's fields",
       { incursionIds: [9] },
     );
+  });
+
+  describe("Discord", () => {
+    const posted = () =>
+      notifyIncursionChanges.mock.calls[0]?.[0] as {
+        incursionId: number;
+        change: { kind: string };
+      }[];
+
+    it("announces a new incursion after the transaction commits", async () => {
+      esiIncursions = [esi({ constellation_id: 20000001 }), esi()];
+      findMany.mockResolvedValue([
+        row({ incursionId: 2, constellationId: 20000001 }),
+      ]);
+      await run();
+      expect(timeline).toEqual(["commit", "notify"]);
+      expect(posted()).toEqual([
+        { incursionId: 99, change: { kind: "spawned" } },
+      ]);
+    });
+
+    it("posts nothing when the transaction rolls back", async () => {
+      commitFails = true;
+      await expect(run()).rejects.toThrow("serialization failure");
+      expect(notifyIncursionChanges).not.toHaveBeenCalled();
+    });
+
+    it("does not announce incursions first listed after a gap as spawns", async () => {
+      // The first poll ever: nothing tracked, so no previous poll.
+      await run();
+      expect(posted()).toEqual([]);
+    });
+
+    it("announces an end", async () => {
+      esiIncursions = [esi({ constellation_id: 20000001 })];
+      findMany.mockResolvedValue([
+        row(),
+        row({ incursionId: 2, constellationId: 20000001 }),
+      ]);
+      await run();
+      expect(posted()).toEqual([{ incursionId: 1, change: { kind: "ended" } }]);
+    });
   });
 });
