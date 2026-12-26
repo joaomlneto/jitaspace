@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@jitaspace/db": "workspace:*",
+    "@jitaspace/ui": "workspace:*",
     "@jitaspace/utils": "workspace:*"
   },
   "devDependencies": {

@@ -72,12 +72,10 @@ export const subscriptionsCommand: CommandDefinition = {
 };
 
 /**
- * `/type`: looks up an item. Registered globally, usable in servers and DMs,
- * and by people who added the app to their own account (user install).
+ * What the public commands share: usable in servers and DMs, and by people who
+ * added the app to their own account (user install).
  */
-export const typeCommand: CommandDefinition = {
-  name: "type",
-  description: "Look up an EVE Online item on JitaSpace",
+const publicCommand = {
   contexts: [
     InteractionContextType.Guild,
     InteractionContextType.BotDm,
@@ -87,6 +85,13 @@ export const typeCommand: CommandDefinition = {
     ApplicationIntegrationType.GuildInstall,
     ApplicationIntegrationType.UserInstall,
   ],
+} satisfies Partial<CommandDefinition>;
+
+/** `/type`: looks up an item. */
+export const typeCommand: CommandDefinition = {
+  ...publicCommand,
+  name: "type",
+  description: "Look up an EVE Online item on JitaSpace",
   options: [
     {
       type: ApplicationCommandOptionType.String,
@@ -98,8 +103,30 @@ export const typeCommand: CommandDefinition = {
   ],
 };
 
+/**
+ * `/search`: finds an item, solar system, constellation, region, alliance,
+ * faction or station by name.
+ */
+export const searchCommand: CommandDefinition = {
+  ...publicCommand,
+  name: "search",
+  description: "Search EVE Online items, places and alliances on JitaSpace",
+  options: [
+    {
+      type: ApplicationCommandOptionType.String,
+      name: "query",
+      description: "Name to search for",
+      required: true,
+      autocomplete: true,
+    },
+  ],
+};
+
 /** Commands registered everywhere the app is installed. */
-export const GLOBAL_COMMANDS: CommandDefinition[] = [typeCommand];
+export const GLOBAL_COMMANDS: CommandDefinition[] = [
+  typeCommand,
+  searchCommand,
+];
 
 /** Commands registered only in the admin server. */
 export const ADMIN_GUILD_COMMANDS: CommandDefinition[] = [
