@@ -12,10 +12,17 @@ This package reads no environment variables. Apps build the REST client, notifie
 | `handleInteraction`    | Answers `/type` (with autocomplete) and the subscription commands; returns Discord's JSON response |
 | `createDiscordRest`    | The REST calls the bot makes: post a message, register commands. Mentions are always disabled      |
 | `createNotifier`       | Posts a message to every channel routed to an event; never throws; drops routes to gone channels   |
-| `NOTIFICATION_EVENTS`  | The events that can be routed (`deploy`, `job-failed`, `killmail-scrape`)                          |
+| `NOTIFICATION_EVENTS`  | The events that can be routed (`deploy`, `incursion`, `job-failed`, `killmail-scrape`)             |
 | `*Message` builders    | The embeds for each event and for `/type`                                                          |
 
 Routes live in the `DiscordNotificationRoute` table, one row per (channel, event).
+
+## Events
+
+- **`deploy`**: the web app came up on a new commit, with the commits since the last one.
+- **`incursion`**: posted by the `esi-track-incursions` job (every 5 minutes) when an incursion spawns, changes state (mobilizing, withdrawing), its boss appears or leaves, it ends, or ESI lists again one it had dropped (a correction to an earlier "ended"). Influence, staging-system and infested-system changes are not posted: influence moves on most polls. An incursion first listed on the job's first poll, or after a gap of more than 30 minutes, is not announced as a spawn, as it may have been running for days. Posts go out only after the poll's transaction commits, and a Discord failure never fails the job. Each post links the constellation's page, which lists its incursions.
+- **`job-failed`**: a Trigger.dev task failed, at most once an hour per task.
+- **`killmail-scrape`**: status of the zKillboard scraper.
 
 ## Commands
 

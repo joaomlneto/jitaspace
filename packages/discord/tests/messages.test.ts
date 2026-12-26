@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
 
+import type { IncursionMessageOptions } from "../messages";
 import {
   deployMessage,
+  incursionMessage,
   jobFailedMessage,
   killmailScrapeMessage,
   truncate,
@@ -142,5 +144,133 @@ describe("truncate", () => {
   it("leaves short text alone and marks a cut", () => {
     expect(truncate("abc", 5)).toBe("abc");
     expect(truncate("abcdefgh", 5)).toBe("abcd…");
+  });
+});
+
+describe("incursionMessage", () => {
+  const options = (
+    overrides: Partial<IncursionMessageOptions> = {},
+  ): IncursionMessageOptions => ({
+    siteUrl: "https://www.jita.space",
+    change: { kind: "spawned" },
+    observedAt: new Date("2026-12-26T12:05:00Z"),
+    incursion: {
+      constellationId: 20000197,
+      constellationName: "Ihilakken",
+      regionId: 10000016,
+      regionName: "Lonetrek",
+      stagingSolarSystemId: 30001354,
+      stagingSolarSystemName: "Kaaputenen",
+      stagingSecurityStatus: 0.62,
+      factionId: 500019,
+      factionName: "Sansha's Nation",
+      state: "established",
+      influence: 0.374,
+      hasBoss: false,
+      infestedSolarSystemCount: 6,
+    },
+    ...overrides,
+  });
+  const field = (message: ReturnType<typeof incursionMessage>, name: string) =>
+    message.embeds?.[0]?.fields?.find((f) => f.name === name)?.value;
+
+  it("names the place, faction and state, linking the constellation", () => {
+    const message = incursionMessage(options());
+    const embed = message.embeds?.[0];
+    expect(embed?.title).toBe("Incursion spawned: Ihilakken");
+    expect(embed?.url).toBe("https://www.jita.space/constellation/20000197");
+    expect(embed?.timestamp).toBe("2026-12-26T12:05:00.000Z");
+    expect(embed?.description).toContain(
+      "[All incursions](https://www.jita.space/incursions)",
+    );
+    expect(field(message, "Region")).toBe(
+      "[Lonetrek](https://www.jita.space/region/10000016)",
+    );
+    expect(field(message, "Staging system")).toBe(
+      "[Kaaputenen](https://www.jita.space/system/30001354) (0.6, High-Sec)",
+    );
+    expect(field(message, "Faction")).toBe("Sansha's Nation");
+    expect(field(message, "State")).toBe("Established");
+    expect(field(message, "Influence")).toBe("37%");
+    expect(field(message, "Infested systems")).toBe("6");
+  });
+
+  it("falls back to ids for names it was not given", () => {
+    const base = options().incursion;
+    const message = incursionMessage(
+      options({
+        incursion: {
+          ...base,
+          constellationName: undefined,
+          regionId: undefined,
+          stagingSolarSystemName: undefined,
+          stagingSecurityStatus: undefined,
+          factionName: undefined,
+        },
+      }),
+    );
+    expect(message.embeds?.[0]?.title).toBe(
+      "Incursion spawned: Constellation 20000197",
+    );
+    expect(field(message, "Region")).toBeUndefined();
+    expect(field(message, "Staging system")).toBe(
+      "[System 30001354](https://www.jita.space/system/30001354)",
+    );
+    expect(field(message, "Faction")).toBe("Faction 500019");
+  });
+
+  it("escapes markdown in names", () => {
+    const base = options().incursion;
+    const message = incursionMessage(
+      options({
+        incursion: {
+          ...base,
+          stagingSolarSystemName: "6E-578",
+          stagingSecurityStatus: -0.2,
+        },
+      }),
+    );
+    expect(field(message, "Staging system")).toBe(
+      "[6E\\-578](https://www.jita.space/system/30001354) (0.0, Null-Sec)",
+    );
+  });
+
+  it("leads with a state change and lists what changed", () => {
+    const base = options().incursion;
+    const message = incursionMessage(
+      options({
+        change: {
+          kind: "updated",
+          previousState: "established",
+          bossAppeared: true,
+        },
+        incursion: { ...base, state: "mobilizing", hasBoss: true },
+      }),
+    );
+    const embed = message.embeds?.[0];
+    expect(embed?.title).toBe("Incursion mobilizing: Ihilakken");
+    expect(embed?.description).toContain("State: Established → Mobilizing");
+    expect(embed?.description).toContain("The boss site has spawned.");
+  });
+
+  it.each([
+    [{ kind: "ended" } as const, "Incursion ended: Ihilakken"],
+    [
+      { kind: "updated", bossAppeared: true } as const,
+      "Incursion boss spawned: Ihilakken",
+    ],
+    [
+      { kind: "updated", bossDisappeared: true } as const,
+      "Incursion boss gone: Ihilakken",
+    ],
+    [
+      { kind: "updated", resumed: true } as const,
+      "Incursion is back: Ihilakken",
+    ],
+    [{ kind: "updated" } as const, "Incursion updated: Ihilakken"],
+  ])("titles %j", (change, title) => {
+    expect(incursionMessage(options({ change })).embeds?.[0]?.title).toBe(
+      title,
+    );
   });
 });
