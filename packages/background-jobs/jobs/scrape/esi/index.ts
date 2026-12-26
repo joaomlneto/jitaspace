@@ -8,6 +8,7 @@ export * from "./scrapeEsiLoyaltyStoreOffers";
 export * from "./scrapeEsiMarketGroups";
 export * from "./scrapeEsiNpcCorporations";
 export * from "./scrapeEsiWars";
+export * from "./syncIndustryCostIndices";
 export * from "./syncPublicContracts";
 export * from "./trackIncursions";
 export * from "./trackInsurancePrices";
