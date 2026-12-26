@@ -14,6 +14,14 @@ import { buildPiGraph, tracePiGraph } from "./schematics";
 import { SchematicsDiagram } from "./SchematicsDiagram";
 import classes from "./SchematicsDiagram.module.css";
 
+/** The line under the search box: what it found, or how to begin. */
+function searchSummary(matches: ReadonlySet<number> | null): string {
+  if (matches === null)
+    return "Choose a planet or commodity to follow its production chain.";
+  if (matches.size === 0) return "Nothing matches your search.";
+  return matches.size === 1 ? "1 match" : `${matches.size} matches`;
+}
+
 /**
  * Every schematic as one diagram, with a search box. Pointing at an item shows
  * its production chain; choosing it keeps the chain shown and lists its recipe.
@@ -111,11 +119,7 @@ export const SchematicsBrowser = memo(
         </Group>
 
         <Text size="sm" c="dimmed" aria-live="polite">
-          {matches === null
-            ? "Choose a planet or commodity to follow its production chain."
-            : matches.size === 0
-              ? "Nothing matches your search."
-              : `${matches.size} ${matches.size === 1 ? "match" : "matches"}`}
+          {searchSummary(matches)}
         </Text>
 
         <SchematicsDiagram
