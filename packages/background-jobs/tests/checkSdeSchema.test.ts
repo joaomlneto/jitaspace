@@ -12,11 +12,19 @@ import type { checkSdeSchema as CheckSdeSchema } from "../jobs/scrape/sde/checkS
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // job is imported lazily in beforeAll. `../discord` opens Prisma and the env at
 // import, and `../helpers/sdeHttp` would reach the network.
-const notifyDiscord =
-  jest.fn<(event: string, message: unknown) => Promise<null>>();
+const notifyDiscordOnce =
+  jest.fn<
+    (
+      key: string,
+      quietSeconds: number,
+      event: string,
+      message: unknown,
+    ) => Promise<void>
+  >();
 const fetchSdeText = jest.fn<(path: string) => Promise<string | null>>();
+const sleep = jest.fn<(name: string, duration: unknown) => Promise<void>>();
 
-jest.mock("../discord", () => ({ notifyDiscord }));
+jest.mock("../discord", () => ({ notifyDiscordOnce }));
 jest.mock("../helpers/sdeHttp", () => ({ fetchSdeText }));
 // The baseline: one table with one field, from build 100.
 jest.mock("@jitaspace/sde-client/openapi.json", () => ({
@@ -57,12 +65,14 @@ const RELEASE = "20991231T000000Z";
 
 /** Serves a release with one table, `types`, holding `fields`. */
 function serve(fields: Record<string, object>, changelog: object[] = []) {
+  const index = JSON.stringify({
+    buildNumber: 101,
+    release: RELEASE,
+    tables: { types: {} },
+  });
   const files: Record<string, string> = {
-    [`${RELEASE}/`]: JSON.stringify({
-      buildNumber: 101,
-      release: RELEASE,
-      tables: { types: {} },
-    }),
+    "latest/": index,
+    [`${RELEASE}/`]: index,
     [`${RELEASE}/types.schema.json`]: JSON.stringify({
       type: "object",
       properties: fields,
@@ -74,6 +84,18 @@ function serve(fields: Record<string, object>, changelog: object[] = []) {
   };
   fetchSdeText.mockImplementation((path) =>
     Promise.resolve(files[path] ?? null),
+  );
+}
+
+/** `RELEASE` is not out yet: the current release is an earlier one. */
+function serveOnlyAnOlderRelease() {
+  const index = JSON.stringify({
+    buildNumber: 100,
+    release: "20991201T000000Z",
+    tables: {},
+  });
+  fetchSdeText.mockImplementation((path) =>
+    Promise.resolve(path === "latest/" ? index : null),
   );
 }
 
@@ -90,13 +112,14 @@ const ctx = (release?: string) =>
     send: jest.fn(),
     invoke: jest.fn(),
     run: jest.fn(),
-    sleep: jest.fn(),
+    sleep,
   }) as unknown as Parameters<typeof checkSdeSchema.handler>[0];
 
 beforeEach(() => {
-  notifyDiscord.mockReset();
-  notifyDiscord.mockResolvedValue(null);
+  notifyDiscordOnce.mockReset();
+  notifyDiscordOnce.mockResolvedValue(undefined);
   fetchSdeText.mockReset();
+  sleep.mockReset().mockResolvedValue(undefined);
 });
 
 describe("check-sde-schema", () => {
@@ -128,7 +151,10 @@ describe("check-sde-schema", () => {
         { date: "2099-12-31", notes: ["types.techLevel: added field."] },
       ],
     });
-    expect(notifyDiscord).toHaveBeenCalledWith(
+    // Keyed by build, so re-running a failed ingest does not post it again.
+    expect(notifyDiscordOnce).toHaveBeenCalledWith(
+      "sde-schema-drift:101:100",
+      expect.any(Number),
       "sde-schema-drift",
       expect.objectContaining({ embeds: expect.any(Array) }),
     );
@@ -140,11 +166,11 @@ describe("check-sde-schema", () => {
     await expect(checkSdeSchema.handler(ctx(RELEASE))).resolves.toMatchObject({
       drift: false,
     });
-    expect(notifyDiscord).not.toHaveBeenCalled();
+    expect(notifyDiscordOnce).not.toHaveBeenCalled();
   });
 
-  it("skips a release that is no longer served", async () => {
-    fetchSdeText.mockResolvedValue(null);
+  it("skips a release that newer ones have replaced", async () => {
+    serve({});
     const context = ctx("20200101T000000Z");
 
     await expect(checkSdeSchema.handler(context)).resolves.toEqual({
@@ -152,14 +178,49 @@ describe("check-sde-schema", () => {
       release: "20200101T000000Z",
     });
     expect(context.logger.warn).toHaveBeenCalled();
-    expect(notifyDiscord).not.toHaveBeenCalled();
+    expect(sleep).not.toHaveBeenCalled();
+    expect(notifyDiscordOnce).not.toHaveBeenCalled();
+  });
+
+  it("waits for a release that is not out yet", async () => {
+    serveOnlyAnOlderRelease();
+    const context = ctx(RELEASE);
+    sleep.mockImplementation(() => {
+      serve({ typeID: { type: "integer" } });
+      return Promise.resolve();
+    });
+
+    await expect(checkSdeSchema.handler(context)).resolves.toMatchObject({
+      drift: false,
+      release: RELEASE,
+    });
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails when the release does not come out", async () => {
+    serveOnlyAnOlderRelease();
+    const context = ctx(RELEASE);
+
+    await expect(checkSdeSchema.handler(context)).rejects.toThrow(
+      `has not published ${RELEASE}`,
+    );
+    expect(sleep).toHaveBeenCalledTimes(12);
   });
 
   it("checks the current release when none is given", async () => {
+    serve({ typeID: { type: "integer" } });
+
+    await expect(checkSdeSchema.handler(ctx())).resolves.toMatchObject({
+      drift: false,
+      release: RELEASE,
+    });
+  });
+
+  it("fails when there is no current release at all", async () => {
     fetchSdeText.mockResolvedValue(null);
 
-    await checkSdeSchema.handler(ctx());
-
-    expect(fetchSdeText).toHaveBeenCalledWith("latest/");
+    await expect(checkSdeSchema.handler(ctx())).rejects.toThrow(
+      "serves no current release",
+    );
   });
 });

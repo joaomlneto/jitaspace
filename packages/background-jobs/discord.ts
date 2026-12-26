@@ -56,27 +56,44 @@ export const postUpdateCard = (options: KillmailScrapeMessageOptions) =>
  */
 const JOB_FAILED_QUIET_SECONDS = 60 * 60;
 
-/** Posts a `job-failed` notification, at most once an hour per task. */
-export async function notifyJobFailed(
-  options: JobFailedMessageOptions,
+/**
+ * Posts to every channel routed to the event, unless `key` was already posted
+ * in the last `quietSeconds`. Never throws.
+ */
+export async function notifyDiscordOnce(
+  key: string,
+  quietSeconds: number,
+  event: NotificationEvent,
+  message: DiscordMessage,
 ): Promise<void> {
   if (!getNotifier()) return;
-  const key = `discord:job-failed:${options.taskId}`;
+  const redisKey = `discord:${key}`;
   let redis: Awaited<ReturnType<typeof getRedis>> | undefined;
   try {
     redis = await getRedis();
-    const claimed = await redis.set(key, new Date().toISOString(), {
+    const claimed = await redis.set(redisKey, new Date().toISOString(), {
       condition: "NX",
-      expiration: { type: "EX", value: JOB_FAILED_QUIET_SECONDS },
+      expiration: { type: "EX", value: quietSeconds },
     });
     if (claimed !== "OK") return;
   } catch (error) {
     // Without Redis there is no throttle; post rather than stay silent.
-    console.warn("Discord job-failed throttle unavailable", error);
+    console.warn(`Discord ${event} throttle unavailable`, error);
   }
-  const result = await notifyDiscord("job-failed", jobFailedMessage(options));
+  const result = await notifyDiscord(event, message);
   if (result && deliveredNowhere(result)) {
-    // Nobody heard about it: let the task's next failure try again.
-    await redis?.del(key).catch(() => undefined);
+    // Nobody heard about it: let the next call try again.
+    await redis?.del(redisKey).catch(() => undefined);
   }
 }
+
+/** Posts a `job-failed` notification, at most once an hour per task. */
+export const notifyJobFailed = (
+  options: JobFailedMessageOptions,
+): Promise<void> =>
+  notifyDiscordOnce(
+    `job-failed:${options.taskId}`,
+    JOB_FAILED_QUIET_SECONDS,
+    "job-failed",
+    jobFailedMessage(options),
+  );

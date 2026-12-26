@@ -2,7 +2,7 @@ import { sdeSchemaDriftMessage } from "@jitaspace/discord";
 import sdeOpenApi from "@jitaspace/sde-client/openapi.json";
 
 import { defineJob } from "../../../core";
-import { notifyDiscord } from "../../../discord";
+import { notifyDiscordOnce } from "../../../discord";
 import { fetchSdeText } from "../../../helpers/sdeHttp";
 import {
   changelogNotes,
@@ -10,12 +10,23 @@ import {
   diffSdeSchemas,
   fetchLiveSdeSchema,
   hasSchemaDrift,
+  isSdeReleasePending,
   schemaFromOpenApi,
 } from "./sdeSchemaDrift";
 
 /** Printed in the Discord message and the logs, so it is copy-pasteable. */
 export const SDE_SCHEMA_REFRESH_COMMAND =
   "pnpm --filter @jitaspace/sde-client download-schema";
+
+/** How long to wait for a release sde.evetech.net does not serve yet: 2 hours. */
+const RELEASE_CHECK_MINUTES = 10;
+const MAX_RELEASE_CHECKS = 12;
+
+/**
+ * One post per build, however often the check runs for it: an ingest that a
+ * schema change breaks is retried every hour, and each run sends this job.
+ */
+const DRIFT_QUIET_SECONDS = 30 * 24 * 60 * 60;
 
 export interface CheckSdeSchemaEventPayload {
   data: {
@@ -39,7 +50,7 @@ export interface CheckSdeSchemaEventPayload {
  * drift: an unknown field is harmless to the ingest until a job needs it, and
  * a change that does break a job already fails that job loudly.
  *
- * Reports on every build until that file is refreshed. Refresh it once the
+ * Reports once per build until that file is refreshed. Refresh it once the
  * ingest jobs handle the change: a new field stored, or a decision made to
  * leave it out. Type-check then shows what the change breaks in code that uses
  * the client.
@@ -55,10 +66,22 @@ export const checkSdeSchema = defineJob<CheckSdeSchemaEventPayload["data"]>({
   handler: async (ctx) => {
     const snapshot = schemaFromOpenApi(sdeOpenApi);
     const release = ctx.payload.release ?? "latest";
-    const live = await fetchLiveSdeSchema(fetchSdeText, release);
+    let live = await fetchLiveSdeSchema(fetchSdeText, release);
+    for (
+      let checks = 0;
+      !live && (await isSdeReleasePending(fetchSdeText, release));
+      checks++
+    ) {
+      if (checks === MAX_RELEASE_CHECKS) {
+        throw new Error(`sde.evetech.net has not published ${release} yet`);
+      }
+      ctx.logger.info(`SDE release ${release} is not out yet; waiting.`);
+      await ctx.sleep("wait for the release", `${RELEASE_CHECK_MINUTES}m`);
+      live = await fetchLiveSdeSchema(fetchSdeText, release);
+    }
     if (!live) {
-      // sde.evetech.net keeps two releases; a newer build is being published,
-      // and its own ingest will run this check again.
+      // sde.evetech.net keeps two releases, so newer builds have replaced this
+      // one, and their own ingests run this check.
       ctx.logger.warn(
         `SDE release ${release} is no longer served; schema check skipped.`,
       );
@@ -92,7 +115,9 @@ export const checkSdeSchema = defineJob<CheckSdeSchemaEventPayload["data"]>({
       `SDE schema drift in build ${live.buildNumber}; refresh openapi.json with \`${SDE_SCHEMA_REFRESH_COMMAND}\` once handled.`,
       result,
     );
-    await notifyDiscord(
+    await notifyDiscordOnce(
+      `sde-schema-drift:${live.buildNumber}:${snapshot.buildNumber}`,
+      DRIFT_QUIET_SECONDS,
       "sde-schema-drift",
       sdeSchemaDriftMessage({
         ...result,

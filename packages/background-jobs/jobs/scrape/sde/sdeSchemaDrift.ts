@@ -283,31 +283,58 @@ export interface LiveSdeSchema extends SdeSchemaSnapshot {
   changelog: SdeSchemaChangelogEntry[];
 }
 
+interface SdeIndex {
+  buildNumber: number;
+  release: string;
+  tables: Record<string, unknown>;
+}
+
+/** A release's index; null when sde.evetech.net does not serve the release. */
+async function fetchSdeIndex(
+  fetchText: FetchSdeText,
+  release: string,
+): Promise<SdeIndex | null> {
+  if (!isSdeRelease(release)) {
+    throw new Error(`Not an SDE release: ${JSON.stringify(release)}`);
+  }
+  const text = await fetchText(`${release}/`);
+  if (text === null) return null;
+  const index = JSON.parse(text) as SdeIndex;
+  if (index.release === "latest" || !isSdeRelease(index.release)) {
+    throw new Error(
+      `SDE index names no release: ${JSON.stringify(index.release)}`,
+    );
+  }
+  return index;
+}
+
+/**
+ * Whether a release that is not served is still to come, rather than already
+ * rotated out: whether it is newer than the current one. The archive the
+ * ingest reads is on another host and can be out first.
+ */
+export async function isSdeReleasePending(
+  fetchText: FetchSdeText,
+  release: string,
+): Promise<boolean> {
+  const current = await fetchSdeIndex(fetchText, "latest");
+  if (!current) throw new Error("sde.evetech.net serves no current release");
+  // Release ids are timestamps, so they sort by age.
+  return current.release < release;
+}
+
 /**
  * Fetch and flatten every table schema of a release (`latest` for the
- * current one). Null when the release is no longer served: sde.evetech.net
- * keeps only the current and the previous one.
+ * current one). Null when the release is not served: sde.evetech.net keeps only
+ * the current and the previous one.
  */
 export async function fetchLiveSdeSchema(
   fetchText: FetchSdeText,
   release = "latest",
   concurrency = 8,
 ): Promise<LiveSdeSchema | null> {
-  if (!isSdeRelease(release)) {
-    throw new Error(`Not an SDE release: ${JSON.stringify(release)}`);
-  }
-  const indexText = await fetchText(`${release}/`);
-  if (indexText === null) return null;
-  const index = JSON.parse(indexText) as {
-    buildNumber: number;
-    release: string;
-    tables: Record<string, unknown>;
-  };
-  if (index.release === "latest" || !isSdeRelease(index.release)) {
-    throw new Error(
-      `SDE index names no release: ${JSON.stringify(index.release)}`,
-    );
-  }
+  const index = await fetchSdeIndex(fetchText, release);
+  if (!index) return null;
 
   // `_changes` and `_schemaChangelog` are CCP's metadata about the release,
   // not SDE data, and the archive does not ship them.
