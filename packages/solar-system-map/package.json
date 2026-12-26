@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/solar-system-map",
   "description": "Interactive 3D solar system map for EVE Online, built with React Three Fiber",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",
@@ -60,7 +60,7 @@
     "@react-three/fiber": "^9.6.1",
     "@swc/core": "^1.15.40",
     "@swc/jest": "^0.2.39",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.12.4",
@@ -74,8 +74,8 @@
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "three": "^0.184.0",
-    "tsup": "^8.5.1",
-    "typescript": "^5.9.3"
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

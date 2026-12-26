@@ -1,6 +1,7 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 
-import type { SdeLastModifiedResponse, VercelStatusResponse } from "./types";
+import type { SdeLastModifiedResponse } from "./types";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { pageMetadata } from "~/lib/metadata";
 import { getSdeIngestState } from "./actions";
@@ -14,17 +15,7 @@ export const metadata = pageMetadata({
   badge: "JitaSpace",
 });
 
-async function getVercelStatus() {
-  "use server";
-
-  return await fetch("https://www.vercel-status.com/api/v2/status.json", {
-    next: { revalidate: 60 },
-  }).then((res) => res.json() as Promise<VercelStatusResponse>);
-}
-
 async function getSdeLastModified() {
-  "use server";
-
   return await fetch(
     "https://developers.eveonline.com/static-data/tranquility/latest.jsonl",
     {
@@ -34,13 +25,13 @@ async function getSdeLastModified() {
 }
 
 async function StatusPageContent() {
-  const vercelStatusData = await getVercelStatus().catch(() => null);
+  await connection();
+
   const sdeLastModifiedData = await getSdeLastModified().catch(() => null);
   const sdeIngestState = await getSdeIngestState().catch(() => null);
 
   return (
     <StatusPageClient
-      vercelStatusData={vercelStatusData}
       sdeLastModifiedData={sdeLastModifiedData}
       sdeIngestState={sdeIngestState}
     />

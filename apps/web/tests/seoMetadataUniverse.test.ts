@@ -5,6 +5,11 @@
 
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
+// `resolveTypeImage` keeps a render whose image lookup failed out of an ISR
+// page's cache with `connection()`; jsdom has no fetch, so these pages take that
+// path, and the real `next/server` cannot load here.
+jest.mock("next/server", () => ({ connection: () => Promise.resolve() }));
+
 // Mock client components (pull in @tanstack/db ESM dependency chain)
 jest.mock("~/app/region/[regionId]/page.client", () => ({
   default: () => null,
@@ -27,9 +32,6 @@ jest.mock("~/app/station/[stationId]/page.client", () => ({
 const mockReadStation = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.mock("~/app/station/[stationId]/data", () => ({
   readStation: (...a: unknown[]) => mockReadStation(...a),
-}));
-jest.mock("~/lib/history-entity-page", () => ({
-  loadEntityHistory: () => Promise.resolve(null),
 }));
 jest.mock("@mantine/core", () => ({ Loader: () => null }));
 
@@ -209,6 +211,9 @@ describe("system/[systemId] generateMetadata", () => {
       name: "Jita",
       securityStatus: 0.945,
       constellation: { name: "Kimotoro", region: { name: "The Forge" } },
+      Planet: [],
+      stargates: [],
+      stations: [],
     });
     const { generateMetadata } = await import("~/app/system/[systemId]/page");
     const result = await generateMetadata({
@@ -232,12 +237,14 @@ describe("system/[systemId] generateMetadata", () => {
     ).toEqual({});
   });
 
-  it("returns empty when Prisma throws", async () => {
+  // The page is cached whole (ISR), so a failure must not be stored as the
+  // system's metadata.
+  it("throws when Prisma throws", async () => {
     mockSolarSystemFindUnique.mockRejectedValue(new Error("db"));
     const { generateMetadata } = await import("~/app/system/[systemId]/page");
-    expect(
-      await generateMetadata({ params: rp({ systemId: "30000142" }) }),
-    ).toEqual({});
+    await expect(
+      generateMetadata({ params: rp({ systemId: "30000142" }) }),
+    ).rejects.toThrow("db");
   });
 });
 
@@ -255,9 +262,15 @@ describe("star/[starId] generateMetadata", () => {
     mockStarFindUnique.mockResolvedValue({
       name: "Jita - Star",
       typeId: 45041,
+      type: { name: "Sun G5 (Yellow)" },
       spectralClass: "G5 V",
       temperature: 5300,
-      solarSystem: { name: "Jita" },
+      solarSystem: {
+        solarSystemId: 30000142,
+        name: "Jita",
+        constellation: { constellationId: 20000020, name: "Kimotoro" },
+        Planet: [],
+      },
     });
     const { generateMetadata } = await import("~/app/star/[starId]/page");
     const result = await generateMetadata({
@@ -279,12 +292,12 @@ describe("star/[starId] generateMetadata", () => {
     ).toEqual({});
   });
 
-  it("returns empty when Prisma throws", async () => {
+  it("throws when Prisma throws, as the route is cached whole", async () => {
     mockStarFindUnique.mockRejectedValue(new Error("db"));
     const { generateMetadata } = await import("~/app/star/[starId]/page");
-    expect(
-      await generateMetadata({ params: rp({ starId: "40009077" }) }),
-    ).toEqual({});
+    await expect(
+      generateMetadata({ params: rp({ starId: "40009077" }) }),
+    ).rejects.toThrow("db");
   });
 });
 
@@ -303,8 +316,12 @@ describe("planet/[planetId] generateMetadata", () => {
       name: "Jita IV",
       typeId: 11,
       type: { name: "Planet (Temperate)" },
-      solarSystem: { name: "Jita" },
-      _count: { moons: 4 },
+      solarSystem: {
+        solarSystemId: 30000142,
+        name: "Jita",
+        constellation: { constellationId: 20000020, name: "Kimotoro" },
+      },
+      _count: { moons: 4, asteroidBelts: 0 },
     });
     const { generateMetadata } = await import("~/app/planet/[planetId]/page");
     const result = await generateMetadata({
@@ -328,12 +345,14 @@ describe("planet/[planetId] generateMetadata", () => {
     ).toEqual({});
   });
 
-  it("returns empty when Prisma throws", async () => {
+  // The route is cached whole, so generic metadata for a failed read would be
+  // stored with the page. The error must propagate.
+  it("throws when Prisma throws, as the route is cached whole", async () => {
     mockPlanetFindUnique.mockRejectedValue(new Error("db"));
     const { generateMetadata } = await import("~/app/planet/[planetId]/page");
-    expect(
-      await generateMetadata({ params: rp({ planetId: "40009081" }) }),
-    ).toEqual({});
+    await expect(
+      generateMetadata({ params: rp({ planetId: "40009081" }) }),
+    ).rejects.toThrow("db");
   });
 });
 

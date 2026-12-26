@@ -1,6 +1,7 @@
 {
   "extends": "@jitaspace/tsconfig/base.json",
   "compilerOptions": {
+    "types": ["node"],
     "lib": ["es2023", "dom", "dom.iterable"],
     "jsx": "preserve",
     "plugins": [

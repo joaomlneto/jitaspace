@@ -18,6 +18,10 @@ export interface PageSkeletonProps {
  * vertical space) so that when the streamed page content arrives it drops into
  * already-reserved layout instead of pushing the page down — keeping Cumulative
  * Layout Shift low both on first paint and on client-side navigation.
+ *
+ * At least a full viewport tall: the page footer follows the content in the
+ * flow, so a shorter placeholder leaves the footer on screen, and the content
+ * that replaces it pushes the footer off (a ~0.14 shift on a phone).
  */
 export function PageSkeleton({
   size = "xl",
@@ -26,7 +30,7 @@ export function PageSkeleton({
   const rowKeys = Array.from({ length: rows }, (_, i) => `page-skeleton-${i}`);
   return (
     <Container size={size} role="status" aria-label="Loading">
-      <Stack gap="xl" mih="70vh">
+      <Stack gap="xl" mih="100vh">
         <Group>
           <Skeleton height={48} width={48} radius="md" />
           <Skeleton height={32} width={240} radius="sm" />

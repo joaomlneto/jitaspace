@@ -11,7 +11,13 @@ import { useQuickbarStore } from "~/lib/quickbar";
 
 interface MarketTypeRow {
   name: string;
-  marketGroupId: number | null;
+  description: string;
+  volume: number | null;
+  packagedVolume: number | null;
+  marketGroup: {
+    name: string;
+    parent: { name: string; parent: null } | null;
+  } | null;
   group: { name: string; category: { name: string } };
 }
 
@@ -80,6 +86,8 @@ jest.mock("@jitaspace/eve-components", () => ({
 }));
 jest.mock("@jitaspace/eve-icons", () => ({
   MarketIcon: () => <span>market icon</span>,
+  SystemStarHollowIcon: () => null,
+  SystemStarIcon: () => null,
 }));
 jest.mock("posthog-js", () => ({
   __esModule: true,
@@ -124,7 +132,11 @@ jest.mock("~/components/Market", () => ({
 
 const RIFTER: MarketTypeRow = {
   name: "Rifter",
-  marketGroupId: 64,
+  description:
+    "A <b>very powerful</b> combat frigate.<br>\r\n\r\nMade by <a href=showinfo:30//500002>the Republic</a>.",
+  volume: 27289,
+  packagedVolume: 2500,
+  marketGroup: { name: "Minmatar", parent: { name: "Ships", parent: null } },
   group: { name: "Frigates", category: { name: "Ship" } },
 };
 
@@ -199,6 +211,48 @@ describe("market item route", () => {
     expect(mockCapture).toHaveBeenCalledWith("market_item_viewed", {
       type_id: 587,
     });
+  });
+
+  // ESI's robots.txt bars crawlers, so this is all a search engine sees of it.
+  it("server-renders what the item is, as plain text", async () => {
+    mockUseTypeMarketOrders.mockReturnValue({ data: {}, isLoading: true });
+
+    await renderTypePage();
+
+    expect(
+      screen.getByText("Ships / Minmatar · Frigates · Ship · 2,500 m³"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "About Rifter" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/A very powerful combat frigate/).textContent).toBe(
+      "A very powerful combat frigate.\n\nMade by the Republic.",
+    );
+    expect(screen.queryByText("No orders")).not.toBeInTheDocument();
+  });
+
+  it("shows a volume too small for three decimals", async () => {
+    mockFindUnique.mockResolvedValue({ ...RIFTER, packagedVolume: 0.00025 });
+
+    await renderTypePage();
+
+    expect(screen.getByText(/0\.00025 m³/)).toBeInTheDocument();
+  });
+
+  it("leaves out the description and volume an item does not have", async () => {
+    mockFindUnique.mockResolvedValue({
+      ...RIFTER,
+      description: "",
+      volume: null,
+      packagedVolume: null,
+    });
+
+    await renderTypePage();
+
+    expect(
+      screen.getByText("Ships / Minmatar · Frigates · Ship"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/About Rifter/)).not.toBeInTheDocument();
   });
 
   it("splits regional orders into sell and buy tables", async () => {
@@ -312,7 +366,7 @@ describe("market item route", () => {
     mockFindUnique.mockResolvedValue(null);
     await expect(resolveServerTree("999999")).rejects.toThrow("NEXT_NOT_FOUND");
 
-    mockFindUnique.mockResolvedValue({ ...RIFTER, marketGroupId: null });
+    mockFindUnique.mockResolvedValue({ ...RIFTER, marketGroup: null });
     await expect(resolveServerTree("587")).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
@@ -356,6 +410,32 @@ describe("market item route", () => {
     expect(
       await generateMetadata({ params: Promise.resolve({ typeId: "999999" }) }),
     ).toEqual({});
+  });
+
+  // The page is cached whole (ISR): a caught failure would store the bare
+  // site title and no canonical as this item's market page.
+  it("lets a database failure throw out of the metadata too", async () => {
+    const { generateMetadata } = require("~/app/market/[typeId]/page") as {
+      generateMetadata: GenerateMarketMetadata;
+    };
+    mockFindUnique.mockRejectedValue(new Error("database unavailable"));
+
+    await expect(
+      generateMetadata({ params: Promise.resolve({ typeId: "587" }) }),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("lists a placeholder id that 404s without a query, for ISR", async () => {
+    const { generateStaticParams } = require("~/app/market/[typeId]/page") as {
+      generateStaticParams: () => { typeId: string }[];
+    };
+    const params = generateStaticParams();
+    expect(params).toEqual([{ typeId: "0" }]);
+
+    await expect(resolveServerTree(params[0]!.typeId)).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
+    expect(mockFindUnique).not.toHaveBeenCalled();
   });
 });
 

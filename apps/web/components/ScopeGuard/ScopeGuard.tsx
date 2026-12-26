@@ -9,18 +9,22 @@ import {
   useSelectedCharacter,
 } from "@jitaspace/hooks";
 
+import type { ScopeGuardFeature } from "./RequestPermissionsBanner";
 import { RequestPermissionsBanner } from "./RequestPermissionsBanner";
 
 export interface ScopeGuardProps {
   requiredScopes?: ESIScope[];
   loadingScopesComponent?: ReactElement;
   insufficientScopesComponent?: ReactElement;
+  /** Introduces the page to a logged-out visitor; see `RequestPermissionsBanner`. */
+  feature?: ScopeGuardFeature;
 }
 
 export function ScopeGuard({
   requiredScopes = [],
   loadingScopesComponent,
   insufficientScopesComponent,
+  feature,
   children,
 }: PropsWithChildren<ScopeGuardProps>) {
   const selectedCharacter = useSelectedCharacter();
@@ -47,7 +51,10 @@ export function ScopeGuard({
   ) {
     return (
       insufficientScopesComponent ?? (
-        <RequestPermissionsBanner requiredScopes={requiredScopes} />
+        <RequestPermissionsBanner
+          requiredScopes={requiredScopes}
+          feature={feature}
+        />
       )
     );
   }

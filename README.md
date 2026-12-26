@@ -6,7 +6,7 @@
 [![Bugs](https://sonarcloud.io/api/project_badges/measure?project=joaomlneto_jitaspace&metric=bugs)](https://sonarcloud.io/summary/new_code?id=joaomlneto_jitaspace)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Discord](https://img.shields.io/discord/1127970667522949201?logo=discord&label=discord&color=5865F2)](https://discord.gg/fvcFu7j4dx)
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjoaomlneto%2Fjitaspace&root-directory=apps%2Fweb&env=NEXTAUTH_SECRET%2CEVE_CLIENT_ID%2CEVE_CLIENT_SECRET%2CDATABASE_URL%2CREDIS_URL%2CCRON_SECRET%2CESI_USER_AGENT%2CZKILLBOARD_USER_AGENT%2CNEXT_PUBLIC_DISCORD_INVITE_LINK%2CDISCORD_BOT_TOKEN%2CDISCORD_APPLICATION_ID%2CDISCORD_PUBLIC_KEY%2CDISCORD_UPDATES_CHANNEL_ID%2CNEXT_PUBLIC_GOOGLE_TAG_ID&envDescription=Required%20environment%20variables%20%E2%80%94%20see%20.env.example%20for%20details&envLink=https%3A%2F%2Fgithub.com%2Fjoaomlneto%2Fjitaspace%2Fblob%2Fmain%2F.env.example)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjoaomlneto%2Fjitaspace&root-directory=apps%2Fweb&env=NEXTAUTH_SECRET%2CEVE_CLIENT_ID%2CEVE_CLIENT_SECRET%2CDATABASE_URL%2CREDIS_URL%2CCRON_SECRET%2CESI_USER_AGENT%2CZKILLBOARD_USER_AGENT%2CNEXT_PUBLIC_DISCORD_INVITE_LINK%2CDISCORD_BOT_TOKEN%2CDISCORD_APPLICATION_ID%2CDISCORD_PUBLIC_KEY%2CNEXT_PUBLIC_GOOGLE_TAG_ID&envDescription=Required%20environment%20variables%20%E2%80%94%20see%20.env.example%20for%20details&envLink=https%3A%2F%2Fgithub.com%2Fjoaomlneto%2Fjitaspace%2Fblob%2Fmain%2F.env.example)
 
 > An EVE Online companion app — mail, assets, market orders, wallet, killmails, and more, all in one place. **[Live at jita.space](https://www.jita.space)**
 
@@ -29,7 +29,7 @@
 | Layer           | Technology                            |
 | --------------- | ------------------------------------- |
 | Runtime         | Node.js ≥ 24                          |
-| Language        | TypeScript 5                          |
+| Language        | TypeScript 6                          |
 | Monorepo        | Turborepo + pnpm                      |
 | Frontend        | Next.js 16 (App Router) + React 19    |
 | UI              | Mantine 8                             |
@@ -64,7 +64,9 @@ packages/
   ├─ evekill-client/          ├─ hooks/
   ├─ fuzzworks-market-client/ ├─ chat/
   ├─ evetycoon-client/        ├─ background-jobs/
-  └─ sde-utils/               └─ utils/
+  ├─ zkillboard-client/       └─ utils/
+  ├─ sde-client/
+  └─ sde-utils/
 
 tooling/
   ├─ eslint/    ├─ prettier/    └─ tsconfig/
@@ -93,6 +95,8 @@ tooling/
 | `@jitaspace/evekill-client`          | [EVE-KILL](https://eve-kill.com/) killmail data                               |
 | `@jitaspace/fuzzworks-market-client` | [Fuzzwork](https://market.fuzzwork.co.uk/) market aggregates                  |
 | `@jitaspace/evetycoon-client`        | [EveTycoon](https://evetycoon.com/) market data _(currently blocked by CORS)_ |
+| `@jitaspace/zkillboard-client`       | [zKillboard](https://zkillboard.com/) live killmail feed                      |
+| `@jitaspace/sde-client`              | [SDE over HTTP](https://sde.evetech.net/) — one record of any SDE table       |
 
 ### Data & UI
 
@@ -110,7 +114,7 @@ tooling/
 | Package                      | Description                                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------------------------- |
 | `@jitaspace/hooks`           | React Query hooks for high-level ESI and third-party API interactions                       |
-| `@jitaspace/chat`            | Discord-backed in-app chat client                                                           |
+| `@jitaspace/discord`         | Discord bot: slash commands and channel notifications                                       |
 | `@jitaspace/background-jobs` | Platform-agnostic jobs for scheduled EVE data scraping and SDE imports (run by Trigger.dev) |
 | `@jitaspace/utils`           | Shared utility functions                                                                    |
 

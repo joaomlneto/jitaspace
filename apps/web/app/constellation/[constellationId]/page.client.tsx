@@ -13,20 +13,20 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconExternalLink, IconHistory } from "@tabler/icons-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
 import {
   CategorySolarSystemIcon,
   ControlConstellationLayoutIcon,
   IncursionsIcon,
+  SystemArrowRotateLeftIcon,
+  SystemOpenWindowIcon,
   WindowInfoIcon,
 } from "@jitaspace/eve-icons";
 
 import type { ConstellationPageTab } from "./tabs";
 import type { ConstellationIncursions, ConstellationPageData } from "./types";
 import type { SystemsById } from "~/components/UniversePage/types";
-import type { EntityHistoryData } from "~/lib/history-entity-page";
 import { RegionAnchor } from "~/components/Anchor";
 import { FactionLine, HeroCard } from "~/components/EntityPage";
 import {
@@ -40,7 +40,7 @@ import {
   UniverseHeroStats,
 } from "~/components/UniversePage";
 import { formatInteger } from "~/lib/format";
-import { EmbeddedEntityHistory } from "../../history/EntityHistory";
+import { FetchedEntityHistory } from "../../history/EntityHistory";
 import { hasIncursionData, IncursionsPanel } from "./IncursionsPanel";
 import {
   CONSTELLATION_PAGE_TABS,
@@ -51,8 +51,6 @@ import {
 export interface ConstellationPageProps {
   constellation: ConstellationPageData;
   incursions: ConstellationIncursions;
-  /** Null when the change history could not be read. */
-  history: EntityHistoryData | null;
 }
 
 const dotlanName = (name: string) =>
@@ -61,7 +59,6 @@ const dotlanName = (name: string) =>
 export default function ConstellationPage({
   constellation,
   incursions,
-  history,
 }: Readonly<ConstellationPageProps>) {
   const { constellationId, name, region, faction, systems } = constellation;
   const [activeTab, setActiveTab] = useQueryState(
@@ -110,7 +107,9 @@ export default function ConstellationPage({
             Constellation
           </Text>
           <Group gap="sm" align="center">
-            <Title order={2}>{name}</Title>
+            <Title order={1} size="h2">
+              {name}
+            </Title>
             <ActiveIncursionBadge
               active={activeIncursions(incursions)}
               onClick={() => void setActiveTab("incursions")}
@@ -137,7 +136,9 @@ export default function ConstellationPage({
                 target="_blank"
                 rel="noopener noreferrer"
                 size="xs"
-                leftSection={<IconExternalLink size={14} />}
+                leftSection={
+                  <SystemOpenWindowIcon size={14} color="currentColor" alt="" />
+                }
               >
                 DOTLAN EveMaps
               </Button>
@@ -176,7 +177,16 @@ export default function ConstellationPage({
                 Incursions ({formatInteger(incursions.incursions.length)})
               </Tabs.Tab>
             )}
-            <Tabs.Tab value="history" leftSection={<IconHistory size={16} />}>
+            <Tabs.Tab
+              value="history"
+              leftSection={
+                <SystemArrowRotateLeftIcon
+                  size={16}
+                  color="currentColor"
+                  alt=""
+                />
+              }
+            >
               History
             </Tabs.Tab>
           </Tabs.List>
@@ -223,7 +233,10 @@ export default function ConstellationPage({
           )}
 
           <Tabs.Panel value="history" pt="lg">
-            <EmbeddedEntityHistory history={history} />
+            <FetchedEntityHistory
+              entityType="constellation"
+              entityId={constellationId}
+            />
           </Tabs.Panel>
         </Tabs>
       </Stack>

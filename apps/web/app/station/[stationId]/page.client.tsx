@@ -18,21 +18,19 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import {
-  IconExternalLink,
-  IconHistory,
-  IconMapPin,
-  IconSchool,
-} from "@tabler/icons-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
 import { TypeAvatar } from "@jitaspace/eve-components";
 import {
   CategoryCorporationIcon,
+  SystemArrowRotateLeftIcon,
+  SystemOpenWindowIcon,
   WindowAgentIcon,
   WindowDirectoryServicesIcon,
   WindowInfoIcon,
+  WindowLocationsIcon,
   WindowReprocessingIcon,
+  WindowTutorialIcon,
 } from "@jitaspace/eve-icons";
 import { useSelectedCharacter, useStation } from "@jitaspace/hooks";
 import { ISKAmount, SolarSystemSecurityStatusBadge } from "@jitaspace/ui";
@@ -44,7 +42,6 @@ import type {
   StationPageData,
   StationService,
 } from "./types";
-import type { EntityHistoryData } from "~/lib/history-entity-page";
 import {
   OpenInformationWindowActionIcon,
   SetAutopilotDestinationActionIcon,
@@ -71,7 +68,7 @@ import { RaceName } from "~/components/Text";
 import { formatCountOf, formatInteger, formatPercent } from "~/lib/format";
 import { lpStorePath } from "~/lib/lpStorePath";
 import { named } from "~/lib/namedRef";
-import { EmbeddedEntityHistory } from "../../history/EntityHistory";
+import { FetchedEntityHistory } from "../../history/EntityHistory";
 import { SERVICE, ServiceIcon } from "./serviceIcons";
 import {
   DEFAULT_STATION_PAGE_TAB,
@@ -81,8 +78,6 @@ import {
 
 export interface StationPageProps {
   station: StationPageData;
-  /** Null when the change history could not be read. */
-  history: EntityHistoryData | null;
 }
 
 const formatVolume = (m3: number) => `${formatInteger(m3)} m³`;
@@ -263,7 +258,7 @@ function OverviewPanel({
   return (
     <Stack gap="lg">
       <Stack gap="sm">
-        <SectionHeading icon={<IconMapPin size={18} />}>
+        <SectionHeading icon={<WindowLocationsIcon size={18} alt="" />}>
           Location
         </SectionHeading>
         <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm">
@@ -464,7 +459,7 @@ function OverviewPanel({
 
       {station.schools.length > 0 && (
         <Stack gap="sm">
-          <SectionHeading icon={<IconSchool size={18} />}>
+          <SectionHeading icon={<WindowTutorialIcon size={18} alt="" />}>
             Starting station
           </SectionHeading>
           <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm">
@@ -540,10 +535,7 @@ function ServicesPanel({
   );
 }
 
-export default function StationPage({
-  station,
-  history,
-}: Readonly<StationPageProps>) {
+export default function StationPage({ station }: Readonly<StationPageProps>) {
   const { stationId, location } = station;
   const selectedCharacter = useSelectedCharacter();
   const live = useLiveStation(station);
@@ -605,7 +597,9 @@ export default function StationPage({
             </Text>
           )}
           <Group gap="sm" align="center">
-            <Title order={2}>{live.name}</Title>
+            <Title order={1} size="h2">
+              {live.name}
+            </Title>
             {location && (
               <SolarSystemSecurityStatusBadge
                 securityStatus={location.securityStatus}
@@ -660,7 +654,9 @@ export default function StationPage({
               target="_blank"
               rel="noopener noreferrer"
               size="xs"
-              leftSection={<IconExternalLink size={14} />}
+              leftSection={
+                <SystemOpenWindowIcon size={14} color="currentColor" alt="" />
+              }
             >
               DOTLAN EveMaps
             </Button>
@@ -698,7 +694,16 @@ export default function StationPage({
                 Agents ({formatInteger(station.agents.length)})
               </Tabs.Tab>
             )}
-            <Tabs.Tab value="history" leftSection={<IconHistory size={16} />}>
+            <Tabs.Tab
+              value="history"
+              leftSection={
+                <SystemArrowRotateLeftIcon
+                  size={16}
+                  color="currentColor"
+                  alt=""
+                />
+              }
+            >
               History
             </Tabs.Tab>
           </Tabs.List>
@@ -725,7 +730,10 @@ export default function StationPage({
           )}
 
           <Tabs.Panel value="history" pt="lg">
-            <EmbeddedEntityHistory history={history} />
+            <FetchedEntityHistory
+              entityType="npcStation"
+              entityId={stationId}
+            />
           </Tabs.Panel>
         </Tabs>
       </Stack>

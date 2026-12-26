@@ -7,9 +7,9 @@ import { collectLpStoreOfferTypeIds } from "./collectTypeIds";
 import LPStoreAllPage from "./page.client";
 
 export const metadata = pageMetadata({
-  title: "All LP Store Offers",
+  title: "All EVE Online LP Store Offers by ISK per LP",
   description:
-    "Browse all Loyalty Point store offers from every NPC corporation in EVE Online.",
+    "Compare every Loyalty Point store offer from every NPC corporation in EVE Online: LP and ISK cost, required items, Jita prices, profit and ISK per LP.",
   path: "/lp-store/all",
   badge: "Loyalty Points",
 });
@@ -25,6 +25,7 @@ export default async function Page() {
   const corporationIds = (
     await prisma.loyaltyStoreOffer.groupBy({
       by: ["corporationId"],
+      where: { isDeleted: false },
     })
   ).map(({ corporationId }) => corporationId);
 
@@ -49,6 +50,8 @@ export default async function Page() {
       lpCost: true,
       iskCost: true,
     },
+    // Rows stay when CCP withdraws an offer, marked deleted by the scrape.
+    where: { isDeleted: false },
   });
 
   const requiredItems = await prisma.loyaltyStoreOfferRequiredItem.findMany({
@@ -58,6 +61,7 @@ export default async function Page() {
       offerId: true,
       corporationId: true,
     },
+    where: { isDeleted: false },
   });
 
   const offers: LPStoreAllPageProps["offers"] = offersWithoutRequiredItems.map(
