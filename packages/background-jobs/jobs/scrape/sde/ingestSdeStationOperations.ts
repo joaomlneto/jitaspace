@@ -29,6 +29,7 @@ export const ingestSdeStationOperations = defineJob<
   IngestSdeStationOperationsEventPayload["data"]
 >({
   id: "ingest-sde-station-operations",
+  fills: "StationOperation",
   name: "Ingest SDE Station Operations",
   description:
     "Download the SDE and ingest stationOperations.yaml into the StationOperation, StationOperationService and StationOperationStationType tables.",

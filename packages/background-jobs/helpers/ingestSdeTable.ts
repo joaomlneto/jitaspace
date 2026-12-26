@@ -6,6 +6,7 @@ import type { CrudStatistics } from "../types";
 import { updateTable } from "../utils";
 import { exactFloats } from "./exactFloats";
 import { loadSdeFile } from "./loadSdeFile";
+import { writeWithReferences } from "./references";
 
 /**
  * The slice of a Prisma model delegate that {@link ingestSdeTable} needs. The
@@ -15,6 +16,8 @@ import { loadSdeFile } from "./loadSdeFile";
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- structural Prisma delegate */
 export interface SoftDeleteDelegate {
+  /** The model's name, which Prisma sets on every delegate. */
+  $name?: string;
   findMany(args: any): Promise<Record<string, unknown>[]>;
   createMany(args: any): Promise<unknown>;
   update(args: any): Promise<unknown>;
@@ -34,8 +37,8 @@ export interface SoftDeleteDelegate {
  * updatedAt, or a column owned by a different scraper such as `Type.packagedVolume`
  * or `Race.factionId`) is ignored, so ingestion never clobbers it.
  *
- * Referenced foreign keys (e.g. `Group` for a `Type`) are assumed to already
- * exist, exactly like the existing per-entity scrapers.
+ * Rows this one points at (e.g. the `Group` of a `Type`) are created first when
+ * they are missing: see {@link writeWithReferences}.
  *
  * The diff runs in row chunks (`chunkSize`): each chunk only holds its own rows,
  * local fetch and `compareSets` indexes in memory, so big files (types ~52k,
@@ -85,47 +88,50 @@ export async function ingestSdeTable<
       Object.entries(row).filter(([key]) => managedKeys.has(key)),
     ) as Row;
 
-  const stats: CrudStatistics = {
-    created: 0,
-    modified: 0,
-    deleted: 0,
-    equal: 0,
-  };
-  for (let offset = 0; offset < remote.length; offset += chunkSize) {
-    const chunk = remote.slice(offset, offset + chunkSize);
-    const chunkIds = chunk.map((row) => row[idField] as number);
-    const chunkStats = await updateTable<Row, number>({
-      idAccessor: (row) => row[idField] as number,
-      fetchLocalEntries: async () => {
-        const rows = await delegate.findMany({
-          where: { [idField]: { in: chunkIds } },
-        });
-        return rows.map(toManagedRow);
-      },
-      fetchRemoteEntries: () => Promise.resolve(chunk),
-      batchCreate: (rows) =>
-        limit(() => delegate.createMany({ data: rows.map(exactFloats) })),
-      batchUpdate: (rows) =>
-        Promise.all(
-          rows.map((row) =>
-            limit(() =>
-              delegate.update({
-                data: exactFloats(row),
-                where: { [idField]: row[idField] },
-              }),
+  const write = async (rows: Row[]) => {
+    const stats: CrudStatistics = {
+      created: 0,
+      modified: 0,
+      deleted: 0,
+      equal: 0,
+    };
+    for (let offset = 0; offset < rows.length; offset += chunkSize) {
+      const chunk = rows.slice(offset, offset + chunkSize);
+      const chunkIds = chunk.map((row) => row[idField] as number);
+      const chunkStats = await updateTable<Row, number>({
+        idAccessor: (row) => row[idField] as number,
+        fetchLocalEntries: async () => {
+          const rows = await delegate.findMany({
+            where: { [idField]: { in: chunkIds } },
+          });
+          return rows.map(toManagedRow);
+        },
+        fetchRemoteEntries: () => Promise.resolve(chunk),
+        batchCreate: (rows) =>
+          limit(() => delegate.createMany({ data: rows.map(exactFloats) })),
+        batchUpdate: (rows) =>
+          Promise.all(
+            rows.map((row) =>
+              limit(() =>
+                delegate.update({
+                  data: exactFloats(row),
+                  where: { [idField]: row[idField] },
+                }),
+              ),
             ),
           ),
-        ),
-      batchDelete: (rows) =>
-        delegate.updateMany({
-          data: { isDeleted: true },
-          where: { [idField]: { in: rows.map((row) => row[idField]) } },
-        }),
-    });
-    stats.created += chunkStats.created;
-    stats.modified += chunkStats.modified;
-    stats.deleted += chunkStats.deleted;
-    stats.equal += chunkStats.equal;
-  }
-  return stats;
+        batchDelete: (rows) =>
+          delegate.updateMany({
+            data: { isDeleted: true },
+            where: { [idField]: { in: rows.map((row) => row[idField]) } },
+          }),
+      });
+      stats.created += chunkStats.created;
+      stats.modified += chunkStats.modified;
+      stats.deleted += chunkStats.deleted;
+      stats.equal += chunkStats.equal;
+    }
+    return stats;
+  };
+  return writeWithReferences(delegate.$name, remote, write);
 }

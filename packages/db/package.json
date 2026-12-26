@@ -24,12 +24,22 @@
           "default": "./dist/index.cjs"
         }
       },
+      "./prisma/references": {
+        "import": {
+          "types": "./dist/prisma/references.d.ts",
+          "default": "./dist/prisma/references.js"
+        },
+        "require": {
+          "types": "./dist/prisma/references.d.cts",
+          "default": "./dist/prisma/references.cjs"
+        }
+      },
       "./package.json": "./package.json"
     }
   },
   "license": "MIT",
   "scripts": {
-    "build": "prisma generate && tsup index.ts --format cjs,esm --dts --shims",
+    "build": "prisma generate && tsup index.ts prisma/references.ts --format cjs,esm --dts --shims",
     "clean": "rm -rf .turbo node_modules dist",
     "db:studio": "prisma studio --browser none",
     "db:generate": "pnpm with-env prisma generate",
@@ -45,6 +55,7 @@
     "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "lint:fix": "pnpm lint --fix",
     "prepack": "pnpm build",
+    "test": "jest",
     "type-check": "tsc --noEmit",
     "with-env": "dotenv -e ../../.env --"
   },
@@ -54,14 +65,20 @@
     "pg": "^8.21.0"
   },
   "devDependencies": {
+    "@jest/globals": "^30.4.1",
     "@jitaspace/eslint-config": "workspace:*",
     "@jitaspace/prettier-config": "workspace:*",
     "@jitaspace/tsconfig": "workspace:*",
+    "@prisma/generator-helper": "^7.8.0",
+    "@swc/core": "^1.15.40",
+    "@swc/jest": "^0.2.39",
+    "@types/jest": "^30.0.0",
     "@types/node": "^24.12.4",
     "@types/pg": "^8.20.0",
     "concurrently": "^10.0.7",
     "dotenv": "^17.4.2",
     "eslint": "^9.39.4",
+    "jest": "^30.4.2",
     "prettier": "^3.8.3",
     "prisma": "^7.8.0",
     "tsup": "^9.0.0",

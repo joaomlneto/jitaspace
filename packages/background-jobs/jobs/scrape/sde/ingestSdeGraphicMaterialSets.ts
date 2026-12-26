@@ -20,6 +20,7 @@ export const ingestSdeGraphicMaterialSets = defineJob<
   IngestSdeGraphicMaterialSetsEventPayload["data"]
 >({
   id: "ingest-sde-graphic-material-sets",
+  fills: "GraphicMaterialSet",
   name: "Ingest SDE Graphic Material Sets",
   description:
     "Download the SDE and ingest graphicMaterialSets.yaml into the GraphicMaterialSet table.",

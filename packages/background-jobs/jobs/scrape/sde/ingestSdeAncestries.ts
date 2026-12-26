@@ -17,6 +17,7 @@ export const ingestSdeAncestries = defineJob<
   IngestSdeAncestriesEventPayload["data"]
 >({
   id: "ingest-sde-ancestries",
+  fills: "Ancestry",
   name: "Ingest SDE Ancestries",
   description:
     "Download the SDE and ingest ancestries.yaml into the Ancestry table.",

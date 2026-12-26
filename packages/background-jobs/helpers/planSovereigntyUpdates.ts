@@ -101,6 +101,7 @@ export const planSovereigntyUpdates = ({
   dbSystems,
   knownSolarSystemIds,
   knownAllianceIds,
+  knownCorporationIds,
   knownFactionIds,
 }: {
   /** Every system ESI lists, as rows. */
@@ -111,6 +112,8 @@ export const planSovereigntyUpdates = ({
   knownSolarSystemIds: Set<number>;
   /** Alliances present in the Alliance table. */
   knownAllianceIds: Set<number>;
+  /** Corporations present in the Corporation table. */
+  knownCorporationIds: Set<number>;
   /** Factions present in the Faction table. */
   knownFactionIds: Set<number>;
 }): SovereigntyUpdatePlan => {
@@ -124,6 +127,8 @@ export const planSovereigntyUpdates = ({
     const writable =
       knownSolarSystemIds.has(row.solarSystemId) &&
       (row.allianceId === null || knownAllianceIds.has(row.allianceId)) &&
+      (row.corporationId === null ||
+        knownCorporationIds.has(row.corporationId)) &&
       (row.factionId === null || knownFactionIds.has(row.factionId));
     const existing = dbBySystem.get(row.solarSystemId);
     if (!writable) {

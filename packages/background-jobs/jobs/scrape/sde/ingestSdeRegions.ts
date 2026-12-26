@@ -1,14 +1,11 @@
-import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
-  enString,
   ingestSdeTable,
   loadSdeFileIds,
   loadSdeFiles,
-  optionalNumber,
   present,
-  subRecord,
+  toRegionRow,
 } from "../../../helpers";
 
 export interface IngestSdeRegionsEventPayload {
@@ -18,6 +15,7 @@ export interface IngestSdeRegionsEventPayload {
 export const ingestSdeRegions = defineJob<IngestSdeRegionsEventPayload["data"]>(
   {
     id: "ingest-sde-regions",
+    fills: "Region",
     name: "Ingest SDE Regions",
     description:
       "Download the SDE and ingest mapRegions.yaml into the Region table.",
@@ -37,27 +35,11 @@ export const ingestSdeRegions = defineJob<IngestSdeRegionsEventPayload["data"]>(
         records: files["mapRegions.yaml"],
         idField: "regionId",
         delegate: prisma.region,
-        toRow: (record, id): Prisma.RegionCreateManyInput => {
-          const nebulaGraphicId = present(
-            graphicIds,
-            optionalNumber(record.nebulaID),
-          );
-          // Galactic coordinates of the region centre, flattened into three
-          // columns the way ingestSdeSolarSystems flattens `position`.
-          const position = subRecord(record.position);
+        toRow: (record, id) => {
+          const row = toRegionRow(record, id);
           return {
-            regionId: id,
-            name: enString(record.name) ?? "",
-            description: enString(record.description),
-            nebulaGraphicId,
-            wormholeClassId: optionalNumber(record.wormholeClassID),
-            positionX: optionalNumber(position.x),
-            positionY: optionalNumber(position.y),
-            positionZ: optionalNumber(position.z),
-            // A plain id, not a relation — no FK to dangle against, and every
-            // one of the 33 values resolves in factions.yaml today anyway.
-            factionId: optionalNumber(record.factionID),
-            isDeleted: false,
+            ...row,
+            nebulaGraphicId: present(graphicIds, row.nebulaGraphicId),
           };
         },
       });

@@ -16,6 +16,7 @@ export const ingestSdeMetaGroups = defineJob<
   IngestSdeMetaGroupsEventPayload["data"]
 >({
   id: "ingest-sde-meta-groups",
+  fills: "MetaGroup",
   name: "Ingest SDE Meta Groups",
   description:
     "Download the SDE and ingest metaGroups.yaml into the MetaGroup table.",

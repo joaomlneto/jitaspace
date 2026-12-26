@@ -10,6 +10,7 @@
 # files that already exclude these do not reach it.
 **/src/generated/
 **/prisma/generated/
+packages/db/prisma/references.ts
 packages/esi-client/src/build-data.json
 
 # Build output and caches not already covered by .gitignore.

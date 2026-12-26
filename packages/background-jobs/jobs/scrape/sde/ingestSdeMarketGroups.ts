@@ -19,6 +19,7 @@ export const ingestSdeMarketGroups = defineJob<
   IngestSdeMarketGroupsEventPayload["data"]
 >({
   id: "ingest-sde-market-groups",
+  fills: "MarketGroup",
   name: "Ingest SDE Market Groups",
   description:
     "Download the SDE and ingest marketGroups.yaml into the MarketGroup table.",

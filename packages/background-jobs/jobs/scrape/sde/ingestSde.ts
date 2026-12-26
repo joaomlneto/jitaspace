@@ -126,10 +126,7 @@ export const SDE_INGEST_JOB_IDS: string[] = [
   "ingest-sde-archetypes",
   "ingest-sde-landmarks",
   "ingest-sde-translation-languages",
-  // The 23 files CCP added in SDE build 3475087 (2026-08-20). Every cross-file
-  // id in this batch is a plain column rather than a real foreign key (see the
-  // section comment in schema.prisma), so none of these jobs depends on another
-  // one's table — the grouping below is for readability only. Parent/child
+  // The 23 files CCP added in SDE build 3475087 (2026-08-20). Parent/child
   // tables fed by the SAME file (expert systems, schools, the assembly-line
   // details) are ordered inside their own handler.
   "ingest-sde-accounting-entry-types",
