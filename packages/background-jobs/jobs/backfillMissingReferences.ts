@@ -1,7 +1,7 @@
 import { TABLES } from "@jitaspace/db/prisma/references";
 
 import type { ReferenceId } from "../helpers/missingReferences.ts";
-import { defineJob } from "../core";
+import { defineJob, SDE_INGEST_MACHINE } from "../core";
 import { prisma, Prisma } from "../db";
 import { idFieldOf, referenceColumns } from "../helpers/missingReferences.ts";
 import { fillReferences, jobFilling } from "../helpers/references.ts";
@@ -16,7 +16,10 @@ const ESI_BATCH_SIZE = 200;
 /** Quoted: every name comes from the schema, never from input. */
 const identifier = (name: string) => Prisma.raw(`"${name}"`);
 
-/** `Table.column` of every foreign key the database already enforces. */
+/**
+ * `Table.column` of every foreign key all rows are known to meet. One added as
+ * NOT VALID only checks new rows until it is validated, so it does not count.
+ */
 const enforcedColumns = async () =>
   new Set(
     (
@@ -26,7 +29,8 @@ const enforcedColumns = async () =>
         JOIN pg_class child ON child.oid = con.conrelid
         JOIN pg_attribute att
           ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
-        WHERE con.contype = 'f' AND con.connamespace = 'public'::regnamespace
+        WHERE con.contype = 'f' AND con.convalidated
+          AND con.connamespace = 'public'::regnamespace
       `
     ).map((row) => row.column),
   );
@@ -67,8 +71,9 @@ async function fillOrphans(target: string, ids: ReferenceId[]) {
  * for what they write; this covers what was stored before they did. Columns the
  * database already enforces are skipped, so once the keys are in it does nothing.
  *
- * It only adds rows. Ids that exist nowhere are returned as `unresolved`: their
- * foreign key cannot be added until the rows holding them are corrected.
+ * Ids that exist nowhere are returned as `unresolved`: their foreign key cannot
+ * be validated until the rows holding them are corrected. Filling an SDE table
+ * runs its whole ingest, which updates the rows already there too.
  */
 export const backfillMissingReferences = defineJob<
   BackfillMissingReferencesEventPayload["data"]
@@ -80,7 +85,7 @@ export const backfillMissingReferences = defineJob<
   trigger: { type: "event" },
   singleton: true,
   // It can run any of the SDE ingests, so it needs the machine they get.
-  machine: "medium-2x",
+  machine: SDE_INGEST_MACHINE,
   maxDurationSeconds: 6 * 60 * 60,
   handler: async (ctx) => {
     const enforced = await enforcedColumns();

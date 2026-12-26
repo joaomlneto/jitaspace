@@ -40,7 +40,7 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
   description:
     "Poll ESI's active incursions, record what changed since the last poll, and keep ended incursions as history",
   handler: async (ctx) => {
-    const esiIncursions = (
+    const listed = (
       await getIncursions(undefined, {
         signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
       })
@@ -48,15 +48,45 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
     const now = new Date();
 
     // Before the transaction: creating what a row points at can call ESI.
-    await ensureReferences("Incursion", esiIncursions);
-    await ensureReferences(
+    const missing = await ensureReferences("Incursion", listed);
+    const missingInfested = await ensureReferences(
       "IncursionSolarSystem",
-      esiIncursions.flatMap((incursion) =>
+      listed.flatMap((incursion) =>
         incursion.infestedSolarSystemIds.map((solarSystemId) => ({
           solarSystemId,
         })),
       ),
     );
+
+    // One that points at something neither ESI nor the SDE has is left alone, so
+    // it does not stop the others from being recorded.
+    const isMissing = (table: string, id: number) =>
+      missing.get(table)?.has(id) ?? false;
+    const unstorable = new Set(
+      listed
+        .filter(
+          (incursion) =>
+            isMissing("Constellation", incursion.constellationId) ||
+            isMissing("SolarSystem", incursion.stagingSolarSystemId) ||
+            isMissing("Faction", incursion.factionId),
+        )
+        .map((incursion) => incursion.constellationId),
+    );
+    const unknownSystems = missingInfested.get("SolarSystem") ?? new Set();
+    if (unstorable.size > 0 || unknownSystems.size > 0) {
+      ctx.logger.warn("ESI listed incursions the SDE does not account for", {
+        skippedConstellationIds: [...unstorable],
+        unknownSolarSystemIds: [...unknownSystems],
+      });
+    }
+    const esiIncursions = listed
+      .filter((incursion) => !unstorable.has(incursion.constellationId))
+      .map((incursion) => ({
+        ...incursion,
+        infestedSolarSystemIds: incursion.infestedSolarSystemIds.filter(
+          (id) => !unknownSystems.has(id),
+        ),
+      }));
 
     const { plan: result, notifications } = await prisma.$transaction(
       async (tx) => {
@@ -103,6 +133,10 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
             row.influence !== null &&
             row.hasBoss !== null,
         );
+        // One skipped above is still listed, so it must not look ended.
+        const compared = complete.filter(
+          (row) => !unstorable.has(row.constellationId),
+        );
         if (complete.length < trackedRows.length) {
           ctx.logger.warn("Skipped incursions missing ESI's fields", {
             incursionIds: trackedRows
@@ -113,7 +147,7 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
 
         const plan = planIncursionUpdates({
           esiIncursions,
-          tracked: complete.map(({ infestedSolarSystems, ...row }) => ({
+          tracked: compared.map(({ infestedSolarSystems, ...row }) => ({
             ...row,
             infestedSolarSystemIds: infestedSolarSystems
               .map((system) => system.solarSystemId)

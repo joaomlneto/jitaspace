@@ -5,6 +5,7 @@ import type { SdeRecord } from "@jitaspace/sde-utils";
 import type {
   coversSdeBuild as CoversSdeBuild,
   loadedSdeBuild as LoadedSdeBuild,
+  recordSdeIncomplete as RecordSdeIncomplete,
   recordSdeIngestCompleted as RecordSdeIngestCompleted,
   recordSdeIngestStarted as RecordSdeIngestStarted,
   sdeBuildFromMetadata as SdeBuildFromMetadata,
@@ -23,6 +24,7 @@ jest.mock("../kv", () => ({
 let coversSdeBuild: typeof CoversSdeBuild;
 let loadedSdeBuild: typeof LoadedSdeBuild;
 let recordSdeIngestCompleted: typeof RecordSdeIngestCompleted;
+let recordSdeIncomplete: typeof RecordSdeIncomplete;
 let recordSdeIngestStarted: typeof RecordSdeIngestStarted;
 let sdeBuildFromMetadata: typeof SdeBuildFromMetadata;
 let SDE_INGEST_STALE_AFTER_MS: number;
@@ -32,6 +34,7 @@ beforeAll(async () => {
     coversSdeBuild,
     loadedSdeBuild,
     recordSdeIngestCompleted,
+    recordSdeIncomplete,
     recordSdeIngestStarted,
     sdeBuildFromMetadata,
     SDE_INGEST_STALE_AFTER_MS,
@@ -209,6 +212,55 @@ describe("recordSdeIngestCompleted", () => {
 
     expect(redisSet).not.toHaveBeenCalled();
   });
+});
+
+describe("recordSdeIncomplete", () => {
+  const completed = {
+    buildNumber: BUILD_NUMBER,
+    releaseDate: null,
+    startedAt: 1000,
+    completedAt: 2000,
+  };
+
+  it("reopens the completed build, and restores it when undone", async () => {
+    redisSet.mockResolvedValue("OK");
+    redisGet.mockResolvedValueOnce(JSON.stringify(completed));
+    const undo = await recordSdeIncomplete();
+    const claim = lastWritten();
+    expect(claim).toMatchObject({
+      buildNumber: BUILD_NUMBER,
+      completedAt: null,
+    });
+    // Fresh, so the watcher waits for this run before it steps in.
+    expect(coversSdeBuild(claim, BUILD_NUMBER)).toBe(true);
+
+    redisGet.mockResolvedValueOnce(JSON.stringify(claim));
+    await undo();
+    expect(lastWritten()).toEqual(completed);
+  });
+
+  it("leaves alone a full ingest that started in the meantime", async () => {
+    redisSet.mockResolvedValue("OK");
+    redisGet.mockResolvedValueOnce(JSON.stringify(completed));
+    const undo = await recordSdeIncomplete();
+    redisSet.mockClear();
+    redisGet.mockResolvedValueOnce(
+      JSON.stringify({ ...completed, startedAt: 1, completedAt: null }),
+    );
+    await undo();
+    expect(redisSet).not.toHaveBeenCalled();
+  });
+
+  it.each([null, JSON.stringify({ ...completed, completedAt: null })])(
+    "does nothing while a full ingest is running or due: %s",
+    async (state) => {
+      redisGet.mockResolvedValueOnce(state);
+      await (
+        await recordSdeIncomplete()
+      )();
+      expect(redisSet).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("coversSdeBuild", () => {

@@ -2,7 +2,10 @@ import type { SovereigntySystemsSolarsystem } from "@jitaspace/esi-client";
 
 import type { JobLogger } from "../../../core";
 import { prisma } from "../../../db";
-import { ensureReferences } from "../../../helpers/ensureReferences.ts";
+import {
+  ensureReferences,
+  POLL_REFERENCES_MS,
+} from "../../../helpers/ensureReferences.ts";
 import {
   planSovereigntyUpdates,
   toSovereigntyRow,
@@ -28,28 +31,50 @@ export async function syncSovereignty({
   logger: JobLogger;
 }) {
   const esiSystems = solarSystems.map(toSovereigntyRow);
-  await ensureReferences("SolarSystemSovereignty", esiSystems);
+  try {
+    await ensureReferences("SolarSystemSovereignty", esiSystems, {
+      withinMs: POLL_REFERENCES_MS,
+    });
+  } catch (error) {
+    // The other claims can still be written; the next poll tries these again.
+    logger.warn("Could not create everything the claims point at", {
+      error: String(error),
+    });
+  }
   const claimingAllianceIds = [
     ...new Set(esiSystems.flatMap((row) => row.allianceId ?? [])),
   ];
 
-  const [dbSystems, knownSolarSystems, knownFactions, knownAlliances] =
-    await Promise.all([
-      prisma.solarSystemSovereignty.findMany({
-        omit: { createdAt: true, updatedAt: true },
-      }),
-      prisma.solarSystem.findMany({
-        select: { solarSystemId: true },
-        where: {
-          solarSystemId: { in: esiSystems.map((row) => row.solarSystemId) },
-        },
-      }),
-      prisma.faction.findMany({ select: { factionId: true } }),
-      prisma.alliance.findMany({
-        select: { allianceId: true },
-        where: { allianceId: { in: claimingAllianceIds } },
-      }),
-    ]);
+  const claimingCorporationIds = [
+    ...new Set(esiSystems.flatMap((row) => row.corporationId ?? [])),
+  ];
+
+  const [
+    dbSystems,
+    knownSolarSystems,
+    knownFactions,
+    knownAlliances,
+    knownCorporations,
+  ] = await Promise.all([
+    prisma.solarSystemSovereignty.findMany({
+      omit: { createdAt: true, updatedAt: true },
+    }),
+    prisma.solarSystem.findMany({
+      select: { solarSystemId: true },
+      where: {
+        solarSystemId: { in: esiSystems.map((row) => row.solarSystemId) },
+      },
+    }),
+    prisma.faction.findMany({ select: { factionId: true } }),
+    prisma.alliance.findMany({
+      select: { allianceId: true },
+      where: { allianceId: { in: claimingAllianceIds } },
+    }),
+    prisma.corporation.findMany({
+      select: { corporationId: true },
+      where: { corporationId: { in: claimingCorporationIds } },
+    }),
+  ]);
 
   // A partial response would delete every system it missed, and evict their
   // holders' pages, until the next poll put them back.
@@ -78,6 +103,7 @@ export async function syncSovereignty({
       knownSolarSystems.map((system) => system.solarSystemId),
     ),
     knownAllianceIds: new Set(knownAlliances.map((a) => a.allianceId)),
+    knownCorporationIds: new Set(knownCorporations.map((c) => c.corporationId)),
     knownFactionIds: new Set(knownFactions.map((f) => f.factionId)),
   });
 

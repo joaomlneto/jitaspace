@@ -8,12 +8,15 @@
  * (Faction ↔ SolarSystem) and self-references (Type → its variation parent)
  * possible in any order. The second writes wait until the outermost write is
  * done, so filling one table never waits on a table that is itself waiting.
+ *
+ * A run that dies in between leaves nulls behind, in tables a retry of the same
+ * job may not touch. So the SDE counts as not fully ingested until the second
+ * writes are done, and `watch-sde` runs the full ingest again if they never are.
  */
 import type { JobContext, JobDefinition, JobLogger } from "../core";
 import type { ReferenceColumn, ReferenceId } from "./missingReferences";
 import { createById } from "./ensureReferences";
 import {
-  delegateOf,
   findMissingIds,
   referenceColumns,
   referencedIds,
@@ -28,6 +31,8 @@ interface FanOut {
   /** Jobs running because a row was missing. */
   running: Set<string>;
   secondWrites: (() => Promise<void>)[];
+  /** Records that every second write is done; set once one is needed. */
+  recordComplete?: () => Promise<void>;
 }
 
 // Ingests run one write at a time in a process, so the current one is enough.
@@ -49,9 +54,11 @@ async function inFanOut<Result>(
     // A second write can fill more tables, which queue their own.
     for (;;) {
       const secondWrite = fanOut.secondWrites.shift();
-      if (!secondWrite) return result;
+      if (!secondWrite) break;
       await secondWrite();
     }
+    await fanOut.recordComplete?.();
+    return result;
   } finally {
     current = null;
   }
@@ -92,19 +99,6 @@ export async function jobFilling(table: string) {
   return registry.jobs.find((job) => job.fills === table);
 }
 
-/**
- * Dungeons that missions and agents in space point at but dungeons.yaml does
- * not describe: stored by id alone, as `isDeleted`, until it does.
- */
-const createDungeonStubs = (ids: Set<ReferenceId>) =>
-  delegateOf("Dungeon").createMany({
-    data: [...ids].map((dungeonId) => ({
-      dungeonId,
-      name: "",
-      isDeleted: true,
-    })),
-  });
-
 /** Creates what it can of `ids` in `target`; returns those that stay missing. */
 async function fill(
   fanOut: FanOut,
@@ -123,10 +117,6 @@ async function fill(
     await runJob(fanOut, job);
     fanOut.filled.add(target);
     missing = await findMissingIds(target, missing);
-  }
-  if (target === "Dungeon" && missing.size > 0) {
-    await createDungeonStubs(missing);
-    return new Set();
   }
   return missing;
 }
@@ -214,15 +204,21 @@ export const writeWithReferences = <Row extends AnyRow, Result>(
     for (const [target, ids] of referencedIds(writable, optional)) {
       absent.set(target, await findMissingIds(target, ids));
     }
+    const incomplete = writable.filter((row) =>
+      optional.some((c) => holds(row, c, absent)),
+    );
+    if (incomplete.length > 0 && !fanOut.recordComplete) {
+      // Imported here so that only a run that needs Redis loads it.
+      const { recordSdeIncomplete } =
+        await import("../jobs/scrape/sde/sdeIngestState");
+      fanOut.recordComplete = await recordSdeIncomplete();
+    }
     const result = await write(
       writable.map((row) => withoutMissing(row, absent)),
       false,
     );
     if (table) fanOut.filled.add(table);
 
-    const incomplete = writable.filter((row) =>
-      optional.some((c) => holds(row, c, absent)),
-    );
     if (incomplete.length > 0) {
       fanOut.secondWrites.push(async () => {
         const missing = await fillAll(fanOut, incomplete, optional);

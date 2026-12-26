@@ -11,6 +11,7 @@ import type { IncursionsGet } from "@jitaspace/esi-client";
 
 import type { JobLogger } from "../core";
 import type { trackIncursions as TrackIncursions } from "../jobs/scrape/esi/trackIncursions";
+import { storedRows } from "./utils/storedRows";
 
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // factories close over them; the module is imported lazily in beforeAll. ESI
@@ -39,18 +40,19 @@ const tx = {
   },
   solarSystemSovereignty: { findMany: (a?: unknown) => sovFindMany(a) },
 };
-const ensureReferences = jest.fn((_table: string, _rows: readonly object[]) =>
-  Promise.resolve(new Map<string, Set<number>>()),
-);
-jest.mock("../helpers/ensureReferences.ts", () => ({
-  ensureReferences: (table: string, rows: readonly object[]) =>
-    ensureReferences(table, rows),
+/** Ids with no row, which the SDE does not have either. */
+const absent = new Set<number>();
+jest.mock("../helpers/sdeHttp", () => ({
+  fetchSdeRecord: () => Promise.resolve(null),
 }));
 // Records the order of commits and posts, so a test can tell a post came after.
 const timeline: string[] = [];
 let commitFails = false;
 jest.mock("../db", () => ({
   prisma: {
+    constellation: storedRows(absent),
+    faction: storedRows(absent),
+    solarSystem: storedRows(absent),
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => {
       const result = await fn(tx);
       if (commitFails) throw new Error("serialization failure");
@@ -127,6 +129,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   timeline.length = 0;
   commitFails = false;
+  absent.clear();
   esiIncursions = [esi()];
   findMany.mockResolvedValue([]);
   sovFindMany.mockResolvedValue([]);
@@ -139,19 +142,46 @@ describe("trackIncursions", () => {
     expect(config.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("creates the map rows and holders it needs before it writes", async () => {
-    await run();
-    expect(ensureReferences).toHaveBeenCalledWith("Incursion", [
-      expect.objectContaining({
-        constellationId: 20000396,
-        stagingSolarSystemId: 30002708,
-        factionId: 500019,
+  it.each([
+    ["constellation", 20000001],
+    ["staging system", 30000001],
+    ["faction", 500099],
+  ])("skips one with an unknown %s, and records the rest", async (_, id) => {
+    absent.add(id);
+    esiIncursions = [
+      esi({
+        constellation_id: 20000001,
+        staging_solar_system_id: 30000001,
+        faction_id: 500099,
       }),
-    ]);
-    expect(ensureReferences).toHaveBeenCalledWith("IncursionSolarSystem", [
-      { solarSystemId: 30002706 },
-      { solarSystemId: 30002708 },
-    ]);
+      esi(),
+    ];
+    await run();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      data: { constellationId: 20000396 },
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("does not account for"),
+      { skippedConstellationIds: [20000001], unknownSolarSystemIds: [] },
+    );
+  });
+
+  it("does not take a skipped incursion for an ended one", async () => {
+    absent.add(30000001);
+    esiIncursions = [esi({ staging_solar_system_id: 30000001 })];
+    findMany.mockResolvedValue([row()]);
+    await run();
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("leaves out only the infested systems it does not know", async () => {
+    absent.add(30002706);
+    await run();
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      data: { infestedSolarSystems: { create: [{ solarSystemId: 30002708 }] } },
+    });
   });
 
   it("creates a new incursion with its systems, sovereignty and appearance", async () => {

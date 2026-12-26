@@ -610,20 +610,29 @@ export const createCorpAndItsRefRecords = async ({
   //console.log({ factions });
   await prisma.faction.createMany({
     data: await nullMissingReferences("Faction", factions),
+    skipDuplicates: true,
   });
   // Race must be before Bloodline and Character
   //console.log({ races });
   await prisma.race.createMany({
     data: await nullMissingReferences("Race", races),
+    skipDuplicates: true,
   });
   //console.log({ bloodlines });
   await prisma.bloodline.createMany({
     data: await nullMissingReferences("Bloodline", bloodlines),
+    skipDuplicates: true,
   });
   //console.log({ alliances });
-  await prisma.alliance.createMany({ data: alliances });
+  await prisma.alliance.createMany({
+    data: alliances,
+    skipDuplicates: true,
+  });
   //console.log({ characters });
-  await prisma.character.createMany({ data: characters });
+  await prisma.character.createMany({
+    data: characters,
+    skipDuplicates: true,
+  });
   //console.log({ stations });
   await ensureStaticRows(
     "Type",
@@ -631,6 +640,7 @@ export const createCorpAndItsRefRecords = async ({
   );
   await prisma.station.createMany({
     data: await nullMissingReferences("Station", stations),
+    skipDuplicates: true,
   });
   if (wars.length > 0) {
     const warIds = [

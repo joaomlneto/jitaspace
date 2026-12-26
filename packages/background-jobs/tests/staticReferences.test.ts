@@ -140,8 +140,37 @@ describe("ensureReferences", () => {
   });
 
   it("returns the ids that exist nowhere", async () => {
-    const missing = await ensureReferences("InsurancePrice", [{ typeId: 1 }]);
+    const missing = await ensureReferences("TypeAttribute", [{ typeId: 1 }]);
     expect(missing.get("Type")).toEqual(new Set([1]));
+  });
+
+  it("ignores a target no row points at, even one it cannot create", async () => {
+    const rows = [{ solarSystemId: 30, incursionId: undefined }];
+    stored = { solarSystem: [30] };
+    await expect(
+      ensureReferences("IncursionSolarSystem", rows),
+    ).resolves.toEqual(new Map([["SolarSystem", new Set()]]));
+  });
+
+  it("creates the factions the SDE has, and returns the others", async () => {
+    records["factions/5"] = {};
+    createCorpAndItsRefRecords.mockImplementationOnce(() => {
+      stored = { faction: [5] };
+      return Promise.resolve();
+    });
+    const missing = await ensureReferences("SolarSystemSovereignty", [
+      { factionId: 5 },
+      { factionId: 404 },
+    ]);
+    expect(createCorpAndItsRefRecords.mock.calls).toEqual([
+      [{ missingFactionIds: new Set([5]) }],
+    ]);
+    expect(missing.get("Faction")).toEqual(new Set([404]));
+  });
+
+  it("does not look for a faction the SDE does not have", async () => {
+    await ensureReferences("SolarSystemSovereignty", [{ factionId: 404 }]);
+    expect(createCorpAndItsRefRecords).not.toHaveBeenCalled();
   });
 
   it("rejects a table that points at one it cannot create rows of", async () => {

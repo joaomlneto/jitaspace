@@ -58,18 +58,19 @@ export async function findMissingIds(
   return missing;
 }
 
-/** The ids `rows` hold in `columns`, per table they point at. */
+/** The ids `rows` hold in `columns`, per table they point at (if any do). */
 export function referencedIds(
   rows: readonly object[],
   columns: ReferenceColumn[],
 ) {
   const ids = new Map<string, Set<ReferenceId>>();
   for (const { column, target } of columns) {
-    const targetIds = ids.get(target) ?? new Set<ReferenceId>();
-    ids.set(target, targetIds);
     for (const row of rows) {
       const id = (row as AnyRow)[column] as ReferenceId | null | undefined;
-      if (id != null) targetIds.add(id);
+      if (id == null) continue;
+      const targetIds = ids.get(target);
+      if (targetIds) targetIds.add(id);
+      else ids.set(target, new Set([id]));
     }
   }
   return ids;

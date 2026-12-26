@@ -137,13 +137,6 @@ const transaction = jest.fn(
     return result;
   },
 );
-const ensureReferences = jest.fn((_table: string, _rows: readonly object[]) =>
-  Promise.resolve(new Map<string, Set<number>>()),
-);
-jest.mock("../helpers/ensureReferences.ts", () => ({
-  ensureReferences: (table: string, rows: readonly object[]) =>
-    ensureReferences(table, rows),
-}));
 jest.mock("../db", () => ({
   prisma: {
     $transaction: (

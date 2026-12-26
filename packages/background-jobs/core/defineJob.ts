@@ -18,6 +18,9 @@ export type JobMachine =
   | "large-1x"
   | "large-2x";
 
+/** 4 GB: the largest chain of SDE ingests measured peaked at 2.7 GB. */
+export const SDE_INGEST_MACHINE: JobMachine = "medium-2x";
+
 export interface JobDefinition<Payload = unknown, Result = unknown> {
   /**
    * Stable identifier. Doubles as the Trigger.dev task id and the trigger event
@@ -44,7 +47,11 @@ export interface JobDefinition<Payload = unknown, Result = unknown> {
   retries?: number;
   /** Per-job execution cap in seconds. Maps to Trigger maxDuration. */
   maxDurationSeconds?: number;
-  /** Resource preset (Trigger.dev only). For memory/CPU-heavy jobs. */
+  /**
+   * Resource preset (Trigger.dev only). For memory/CPU-heavy jobs. An SDE ingest
+   * can run any of the others to fill what it points at, so they all default to
+   * {@link SDE_INGEST_MACHINE}.
+   */
   machine?: JobMachine;
   // Method syntax (not an arrow property) so `handler`'s parameter is checked
   // bivariantly — this lets a `JobDefinition<SpecificPayload>` live in a
@@ -56,5 +63,7 @@ export interface JobDefinition<Payload = unknown, Result = unknown> {
 export function defineJob<Payload = unknown, Result = unknown>(
   definition: JobDefinition<Payload, Result>,
 ): JobDefinition<Payload, Result> {
-  return definition;
+  return definition.id.startsWith("ingest-sde-")
+    ? { machine: SDE_INGEST_MACHINE, ...definition }
+    : definition;
 }

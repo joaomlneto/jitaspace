@@ -66,9 +66,9 @@ beforeEach(() => {
 
 describe("backfill-missing-references", () => {
   it("creates what is missing and returns the ids that exist nowhere", async () => {
-    orphans = { "Type.groupId": [25, 999], "Mission.killDungeonId": [77] };
+    orphans = { "Type.groupId": [25, 999], "Mission.agentTypeId": [77] };
     await expect(run()).resolves.toEqual({
-      stats: { created: { "Type.groupId": 1, "Mission.killDungeonId": 1 } },
+      stats: { created: { "Type.groupId": 1, "Mission.agentTypeId": 1 } },
       unresolved: { "Type.groupId": [999] },
     });
     expect(logger.warn).toHaveBeenCalledTimes(1);

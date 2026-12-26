@@ -172,7 +172,6 @@ export async function getDungeon(
     }),
   ]);
   const dungeon = dungeonRow?.isDeleted === false ? dungeonRow : null;
-  const archetypeId = dungeon?.archetypeId ?? null;
   if (
     dungeon === null &&
     missionRows.length === 0 &&
@@ -188,18 +187,18 @@ export async function getDungeon(
 
   const [archetype, related, typeLists, types, agents, corporations] =
     await Promise.all([
-      archetypeId === null
+      dungeon === null
         ? Promise.resolve(null)
         : prisma.archetype.findUnique({
             select: { archetypeId: true, title: true, description: true },
-            where: { archetypeId },
+            where: { archetypeId: dungeon.archetypeId },
           }),
-      archetypeId === null
+      dungeon === null
         ? Promise.resolve([])
         : prisma.dungeon.findMany({
             select: { dungeonId: true, name: true, factionId: true },
             where: {
-              archetypeId,
+              archetypeId: dungeon.archetypeId,
               dungeonId: { not: dungeonId },
               isDeleted: false,
             },
@@ -232,10 +231,10 @@ export async function getDungeon(
     description: dungeon?.description ?? null,
     gameplayDescription: dungeon?.gameplayDescription ?? null,
     archetype:
-      archetypeId === null
+      dungeon === null
         ? null
         : {
-            archetypeId,
+            archetypeId: dungeon.archetypeId,
             title: archetype?.title ?? null,
             description: archetype?.description ?? null,
           },

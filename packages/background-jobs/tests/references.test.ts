@@ -23,7 +23,6 @@ const enforced: Record<string, Record<string, [string, string]>> = {
   },
   Faction: { solarSystemId: ["SolarSystem", "solarSystemId"] },
   SolarSystem: { factionId: ["Faction", "factionId"] },
-  Mission: { killDungeonId: ["Dungeon", "dungeonId"] },
 };
 const check = (table: string, row: Row) => {
   for (const [column, [target, id]] of Object.entries(enforced[table] ?? {})) {
@@ -74,7 +73,6 @@ const FILLS = {
   "ingest-sde-groups": "Group",
   "ingest-sde-factions": "Faction",
   "ingest-sde-solar-systems": "SolarSystem",
-  "ingest-sde-dungeons": "Dungeon",
 };
 jest.mock("../index", () => ({
   registry: {
@@ -103,6 +101,12 @@ jest.mock("../helpers/createCorpAndItsRefs", () => ({
     createCorpAndItsRefRecords(missing),
 }));
 
+const recordComplete = jest.fn(() => Promise.resolve());
+const recordSdeIncomplete = jest.fn(() => Promise.resolve(recordComplete));
+jest.mock("../jobs/scrape/sde/sdeIngestState", () => ({
+  recordSdeIncomplete: () => recordSdeIncomplete(),
+}));
+
 let references: typeof References;
 beforeAll(async () => {
   references = await import("../helpers/references");
@@ -120,6 +124,8 @@ beforeEach(() => {
   jest.spyOn(console, "log").mockImplementation(() => undefined);
   warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
   createCorpAndItsRefRecords.mockClear();
+  recordSdeIncomplete.mockClear();
+  recordComplete.mockClear();
   jobs["ingest-sde-categories"] = () =>
     write("Category", "categoryId", [{ categoryId: 6 }]);
   jobs["ingest-sde-groups"] = () =>
@@ -208,12 +214,27 @@ describe("writeWithReferences", () => {
     );
   });
 
-  it("stores a dungeon the SDE only names by id as a deleted one", async () => {
-    await write("Mission", "missionId", [{ missionId: 1, killDungeonId: 77 }]);
-    expect(tables.Dungeon).toEqual([
-      { dungeonId: 77, name: "", isDeleted: true },
-    ]);
-    expect(tables.Mission).toEqual([{ missionId: 1, killDungeonId: 77 }]);
+  it("counts the SDE as incomplete until the second writes are done", async () => {
+    const rows = [{ factionId: 5, solarSystemId: 30 }];
+    jobs["ingest-sde-solar-systems"] = () => {
+      expect(recordComplete).not.toHaveBeenCalled();
+      return save("SolarSystem", "solarSystemId", [{ solarSystemId: 30 }]);
+    };
+    await write("Faction", "factionId", rows);
+    expect(recordSdeIncomplete).toHaveBeenCalledTimes(1);
+    expect(recordComplete).toHaveBeenCalledTimes(1);
+
+    await write("Faction", "factionId", rows);
+    expect(recordSdeIncomplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the SDE incomplete when a second write never happens", async () => {
+    jobs["ingest-sde-solar-systems"] = () => Promise.reject(new Error("died"));
+    await expect(
+      write("Faction", "factionId", [{ factionId: 5, solarSystemId: 30 }]),
+    ).rejects.toThrow("died");
+    expect(recordSdeIncomplete).toHaveBeenCalledTimes(1);
+    expect(recordComplete).not.toHaveBeenCalled();
   });
 
   it("fails rather than running a job inside itself", async () => {

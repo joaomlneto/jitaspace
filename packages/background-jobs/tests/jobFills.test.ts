@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 
 import { TABLES } from "@jitaspace/db/prisma/references";
 
+import type { JobDefinition } from "../core";
 import type { registry as Registry } from "../jobs";
 import { isCreatedById } from "../helpers/ensureReferences";
 
@@ -19,10 +20,12 @@ jest.mock("p-limit", () => ({
 }));
 
 let filled: string[];
+let sdeIngests: JobDefinition[];
 beforeAll(async () => {
   const { registry } = (await import("../jobs")) as {
     registry: typeof Registry;
   };
+  sdeIngests = registry.jobs.filter((j) => j.id.startsWith("ingest-sde-"));
   filled = registry.jobs.flatMap((job) => job.fills ?? []);
 });
 
@@ -54,6 +57,12 @@ describe("what fills each table", () => {
         .filter((target) => !filled.includes(target) && !isCreatedById(target)),
     );
     expect(unfilled).toEqual([]);
+  });
+
+  it("runs on a machine that can hold every SDE ingest it may start", () => {
+    const small = sdeIngests.filter((job) => job.machine !== "medium-2x");
+    expect(sdeIngests.length).toBeGreaterThan(80);
+    expect(small.map((job) => job.id)).toEqual([]);
   });
 
   it("can run in some order: no required references form a cycle", () => {

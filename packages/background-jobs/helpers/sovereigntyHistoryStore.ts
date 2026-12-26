@@ -109,16 +109,53 @@ export async function writeSovereigntyHistory(
 }
 
 /**
+ * `periods` without those of a solar system the SDE does not have, and without
+ * holders that exist nowhere, so one of them does not stop the rest.
+ */
+function storablePeriods(
+  periods: SovereigntyPeriod[],
+  missing: Awaited<ReturnType<typeof ensureReferences>>,
+) {
+  if (![...missing.values()].some((ids) => ids.size > 0)) return periods;
+  console.warn("Sovereignty periods point at ids that exist nowhere", missing);
+  const known = (table: string, id: number | null) =>
+    id === null || missing.get(table)?.has(id) ? null : id;
+  return periods
+    .filter((p) => known("SolarSystem", p.solarSystemId) !== null)
+    .map((p) => ({
+      ...p,
+      allianceId: known("Alliance", p.allianceId),
+      corporationId: known("Corporation", p.corporationId),
+      factionId: known("Faction", p.factionId),
+    }));
+}
+
+/**
  * Writes what `history` has applied since it was loaded or last committed, in
  * one transaction. Refuses if the database's newest snapshot is no longer the
  * one `history` started from: another run (the import and the poll) wrote in
  * between, and the in-memory periods are stale.
+ *
+ * What the periods point at is created first. A failure there (ESI is down, or
+ * `options.withinMs` ran out) throws rather than recording a period without its
+ * holder: the history then stays where it was, and a later run catches up.
  */
-export async function commitSovereigntyHistory(history: SovereigntyHistory) {
+export async function commitSovereigntyHistory(
+  history: SovereigntyHistory,
+  options?: Parameters<typeof ensureReferences>[2],
+) {
   const expected = history.committedSnapshotAt;
-  const changes = history.flush();
+  const flushed = history.flush();
   // Before the transaction: creating what a period points at can call ESI.
-  await ensureReferences("SolarSystemSovereigntyPeriod", changes.upserts);
+  const missing = await ensureReferences(
+    "SolarSystemSovereigntyPeriod",
+    flushed.upserts,
+    options,
+  );
+  const changes = {
+    ...flushed,
+    upserts: storablePeriods(flushed.upserts, missing),
+  };
   return prisma.$transaction(
     async (tx) => {
       const latest = await tx.sovereigntySnapshot.findFirst({

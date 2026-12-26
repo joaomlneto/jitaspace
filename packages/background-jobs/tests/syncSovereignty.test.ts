@@ -13,6 +13,7 @@ import type { JobLogger } from "../core";
 import type { SovereigntyRow } from "../helpers/planSovereigntyUpdates";
 import type { syncSovereignty as SyncSovereignty } from "../jobs/scrape/esi/syncSovereignty";
 import { toSovereigntyRow } from "../helpers/planSovereigntyUpdates";
+import { storedRows } from "./utils/storedRows";
 
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // factories close over them; the module is imported lazily in beforeAll.
@@ -29,12 +30,16 @@ const factionFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 const allianceFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 let knownAllianceIds: number[];
 
-const ensureReferences = jest.fn((_table: string, _rows: readonly object[]) =>
-  Promise.resolve(new Map<string, Set<number>>()),
+jest.mock("../helpers/sdeHttp", () => ({
+  fetchSdeRecord: () => Promise.resolve(null),
+}));
+const absentCorporations = new Set<number>();
+const createCorpAndItsRefRecords = jest.fn((_missing: unknown) =>
+  Promise.resolve(),
 );
-jest.mock("../helpers/ensureReferences.ts", () => ({
-  ensureReferences: (table: string, rows: readonly object[]) =>
-    ensureReferences(table, rows),
+jest.mock("../helpers/createCorpAndItsRefs", () => ({
+  createCorpAndItsRefRecords: (missing: unknown) =>
+    createCorpAndItsRefRecords(missing),
 }));
 jest.mock("../db", () => ({
   prisma: {
@@ -47,6 +52,7 @@ jest.mock("../db", () => ({
     solarSystem: { findMany: (a?: unknown) => solarSystemFindMany(a) },
     faction: { findMany: (a?: unknown) => factionFindMany(a) },
     alliance: { findMany: (a?: unknown) => allianceFindMany(a) },
+    corporation: storedRows(absentCorporations),
   },
 }));
 
@@ -88,6 +94,7 @@ const held = (
 beforeEach(() => {
   jest.clearAllMocks();
   esiSystems = [];
+  absentCorporations.clear();
   sovFindMany.mockResolvedValue([]);
   factionFindMany.mockResolvedValue([{ factionId: 500007 }]);
   knownAllianceIds = [];
@@ -132,11 +139,6 @@ describe("syncSovereignty", () => {
       logger,
     });
 
-    // What the claims point at is created before they are planned.
-    expect(ensureReferences).toHaveBeenCalledWith(
-      "SolarSystemSovereignty",
-      esiSystems.map(toSovereigntyRow),
-    );
     expect(sovCreateMany).toHaveBeenCalledWith({
       data: [toSovereigntyRow(held(1, 10))],
     });
@@ -225,5 +227,35 @@ describe("syncSovereignty", () => {
       "Skipped sovereignty claims we cannot store yet",
       { solarSystemIds: [1, 2, 3] },
     );
+  });
+
+  it("creates the alliances it does not have before it plans", async () => {
+    createCorpAndItsRefRecords.mockImplementationOnce(() => {
+      knownAllianceIds = [10];
+      return Promise.resolve();
+    });
+    esiSystems = [held(1, 10)];
+    const result = await syncSovereignty({ solarSystems: esiSystems, logger });
+
+    expect(createCorpAndItsRefRecords).toHaveBeenCalledWith({
+      missingAllianceIds: new Set([10]),
+    });
+    expect(result.stats).toMatchObject({ added: 1, skipped: 0 });
+  });
+
+  it("still writes the other claims when ESI fails for one holder", async () => {
+    createCorpAndItsRefRecords.mockRejectedValue(new Error("502"));
+    knownAllianceIds = [10];
+    const other = held(3, 10);
+    if (!other.claim.alliance) throw new Error("not an alliance claim");
+    other.claim.alliance.corporation_id = 98000002;
+    absentCorporations.add(98000002);
+    esiSystems = [held(1, 10), held(2, 99), other];
+    const result = await syncSovereignty({ solarSystems: esiSystems, logger });
+
+    expect(sovCreateMany).toHaveBeenCalledWith({
+      data: [toSovereigntyRow(held(1, 10))],
+    });
+    expect(result.stats).toMatchObject({ added: 1, skipped: 2 });
   });
 });

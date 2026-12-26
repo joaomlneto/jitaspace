@@ -281,7 +281,6 @@ model Type {
   dogmaEffectModifiers                         DogmaEffectModifier[]              @relation("DogmaEffectModifierSkillType")
   moons                                        Moon[]                             @relation("MoonType")
   asteroidBelts                                AsteroidBelt[]                     @relation("AsteroidBeltType")
-  insurancePrices                              InsurancePrice[]                   @relation("InsurancePriceType")
   compressibleTypeAsType                       CompressibleType?                  @relation("CompressibleTypeType")
   compressibleTypesAsCompressedType            CompressibleType[]                 @relation("CompressibleTypeCompressedType")
   mapSecondarySunsAsType                       MapSecondarySun[]                  @relation("MapSecondarySunType")
@@ -1787,8 +1786,9 @@ model Agent {
 model AgentInSpace {
   agent         Agent       @relation("AgentInSpace", fields: [characterId], references: [characterId])
   characterId   Int         @id
+  /// Not a foreign key: the SDE places agents in dungeons that dungeons.yaml
+  /// does not describe.
   dungeonId     Int
-  dungeon       Dungeon     @relation("AgentInSpaceDungeon", fields: [dungeonId], references: [dungeonId])
   solarSystem   SolarSystem @relation("AgentInSpaceSolarSystem", fields: [solarSystemId], references: [solarSystemId])
   solarSystemId Int
   spawnPointId  Int
@@ -2059,8 +2059,9 @@ model InsurancePriceSnapshot {
 /// what a loss pays out). ESI lists all six levels for every type seen so
 /// far; a level it leaves out is null.
 model InsurancePrice {
+  /// Not a foreign key: ESI can list a type before the SDE describes it, and its
+  /// price is recorded as listed.
   typeId         Int
-  type           Type      @relation("InsurancePriceType", fields: [typeId], references: [typeId])
   /// The first observation listing these prices.
   validFrom      DateTime
   /// The first observation that no longer did (the prices changed, or the
@@ -3053,20 +3054,15 @@ model Dungeon {
   name                        String
   description                 String?
   gameplayDescription         String?
-  /// Null, with an empty name and `isDeleted` = true, on a dungeon the SDE only
-  /// names by id: missions and agents in space point at about 1,600 dungeons that
-  /// dungeons.yaml does not describe.
-  archetypeId                 Int?
-  archetype                   Archetype?                   @relation("DungeonArchetype", fields: [archetypeId], references: [archetypeId])
+  archetypeId                 Int
+  archetype                   Archetype                    @relation("DungeonArchetype", fields: [archetypeId], references: [archetypeId])
   factionId                   Int?
   faction                     Faction?                     @relation("DungeonFaction", fields: [factionId], references: [factionId])
   allowedShips                DungeonAllowedShip[]
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt()
   isDeleted                   Boolean                      @default(false)
-  agentsInSpace               AgentInSpace[]               @relation("AgentInSpaceDungeon")
   mercenaryTacticalOperations MercenaryTacticalOperation[] @relation("MercenaryTacticalOperationDungeon")
-  missions                    Mission[]                    @relation("MissionKillDungeon")
 
   @@index([archetypeId])
 }
@@ -3195,8 +3191,9 @@ model Mission {
   initialAgentGiftType                 Type?                  @relation("MissionInitialAgentGiftType", fields: [initialAgentGiftTypeId], references: [typeId])
   initialAgentGiftQuantity             Int?
   // killMission.*
+  /// Not a foreign key: missions name about 1,600 dungeons that dungeons.yaml
+  /// does not describe.
   killDungeonId                        Int?
-  killDungeon                          Dungeon?               @relation("MissionKillDungeon", fields: [killDungeonId], references: [dungeonId])
   killObjectiveTypeId                  Int?
   killObjectiveType                    Type?                  @relation("MissionKillObjectiveType", fields: [killObjectiveTypeId], references: [typeId])
   killObjectiveQuantity                Int?

@@ -71,7 +71,9 @@ DATABASE_URL='postgresql://<role>:<password>@<host>:<port>/<database>' pnpm db:d
 
 **Renaming a column: rename it by hand, then push.** `db push` cannot express a rename: it proposes dropping the column, adding an empty `NOT NULL` one and rebuilding the primary key if the column is in it, and it stops at the data-loss prompt. Run `ALTER TABLE "X" RENAME COLUMN "old" TO "new";` in the reviewed window instead. It keeps every row, the primary key follows the column, and `db:diff` then reports no difference. Code still selecting the old name fails from that moment until its deploy lands, so check which deployed web and Trigger.dev code reads the table first.
 
-**Adding a foreign key: fill it first, then push.** PostgreSQL refuses a key while any row points at one that does not exist, and `db push` then stops halfway, keeping the keys it already added. Let the code that declares it deploy, run the `backfill-missing-references` job, and push once it returns nothing `unresolved`. See "Foreign keys" in `packages/background-jobs/README.md`.
+**Adding a foreign key: fill it first, and do not use `db push`.** PostgreSQL refuses a key while any row points at one that does not exist, and `db push` then stops halfway, keeping the keys it already added; it also blocks writes to the table while it checks. Follow "Adding keys to a database that has rows" in `packages/background-jobs/README.md`, which also has the rollback.
+
+**`Removed foreign key` in `db:diff` means your branch is behind.** `db push` drops keys the schema on your branch lacks **without asking**, because no data is lost. Merge `main` first.
 
 **Push before you merge — the consequence of forgetting used to be quiet, and is now loud.** `cacheComponents` resolves every argument-free `"use cache"` read during the build prerender, so a schema change that lands on `main` unapplied hits those reads with a database error. What happens next depends on where the `catch` sits relative to the cache boundary:
 
