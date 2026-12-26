@@ -33,6 +33,14 @@ export interface PiTypeInfo {
   tier: number | null;
 }
 
+/** A planet type and the raw resources that can be extracted on it. */
+export interface PiPlanet {
+  typeId: number;
+  /** "Barren", "Gas", … */
+  name: string;
+  resourceTypeIds: number[];
+}
+
 /**
  * The SDE data the PI pages render with. The pages are static, so this is read
  * once on the server and shipped with the HTML; everything about a player's
@@ -42,9 +50,14 @@ export interface PiCatalog {
   schematics: PiSchematic[];
   /** Keyed by type id. Commodities and pin types only. */
   types: Record<number, PiTypeInfo>;
+  planets: PiPlanet[];
 }
 
-export const EMPTY_PI_CATALOG: PiCatalog = { schematics: [], types: {} };
+export const EMPTY_PI_CATALOG: PiCatalog = {
+  schematics: [],
+  types: {},
+  planets: [],
+};
 
 /** The kinds of structure a colony is built from. */
 export const PIN_KINDS = [
@@ -80,6 +93,15 @@ export const PI_PIN_GROUP_KINDS: Record<number, PinKind> = {
 
 /** The inventory category holding every pin type. */
 export const PI_PIN_CATEGORY_ID = 41;
+
+/**
+ * The dogma attributes that tie resources to planets. The SDE has no list of
+ * a planet type's resources, but it keeps the single-resource extractors from
+ * before Extractor Control Units, one for each resource a planet type has:
+ * `planetRestriction` is the planet type, `harvesterType` the resource.
+ */
+export const HARVESTER_TYPE_ATTRIBUTE_ID = 709;
+export const PLANET_RESTRICTION_ATTRIBUTE_ID = 1632;
 
 /**
  * What a pin is. ESI's own details win, since they need no catalog: an

@@ -11,7 +11,7 @@ import { readPiCatalog } from "../catalog";
 export const metadata = pageMetadata({
   title: "Planetary Schematics",
   description:
-    "Every EVE Online planetary industry schematic, from basic to advanced commodities: inputs, outputs, cycle times and what each product is used for.",
+    "Every EVE Online planetary industry schematic in one diagram: which planets have each raw resource, and how it is refined into basic, refined, specialized and advanced commodities.",
   path: "/planetary-interaction/schematics",
   badge: "Planetary Interaction",
 });
@@ -24,9 +24,9 @@ export default async function Page() {
         <PiPageHeader
           active="schematics"
           title="Planetary Schematics"
-          description="What every processor can make, what it needs, and how fast — from raw resources to advanced commodities."
+          description="How raw resources from each type of planet are refined, tier by tier, into advanced commodities."
         />
-        {/* The React adapter, so the search does not drop the page out of its static HTML. */}
+        {/* The React adapter, so the search and selection do not drop the page out of its static HTML. */}
         <NuqsAdapter>
           <SchematicsBrowser catalog={catalog} />
         </NuqsAdapter>
