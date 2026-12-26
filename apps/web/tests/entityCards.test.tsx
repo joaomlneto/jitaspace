@@ -323,22 +323,20 @@ describe("TypeCard", () => {
   it("fills the type card from the type, its group, category and price", () => {
     mockUseType.mockReturnValue({
       data: {
-        data: {
-          name: "Rifter",
-          group_id: 25,
-          volume: 27289,
-          packaged_volume: 2500,
-          mass: 1_067_000,
-          capacity: 140,
-          published: true,
-          description: "A <b>frigate</b>.",
-        },
+        name: "Rifter",
+        groupID: 25,
+        volume: 27289,
+        packagedVolume: 2500,
+        mass: 1_067_000,
+        capacity: 140,
+        published: true,
+        description: "A <b>frigate</b>.",
       },
     });
     mockUseGroup.mockReturnValue({
-      data: { data: { name: "Frigate", category_id: 6 } },
+      data: { name: "Frigate", categoryID: 6 },
     });
-    mockUseCategory.mockReturnValue({ data: { data: { name: "Ship" } } });
+    mockUseCategory.mockReturnValue({ data: { name: "Ship" } });
     mockUseMarketPrices.mockReturnValue({
       data: { 587: { average_price: 284_513.53 } },
     });
@@ -356,9 +354,7 @@ describe("TypeCard", () => {
 
   it("reads N/A for the capacity of items that hold nothing", () => {
     mockUseType.mockReturnValue({
-      data: {
-        data: { name: "Tritanium", group_id: 18, capacity: 0, published: true },
-      },
+      data: { name: "Tritanium", groupID: 18, capacity: 0, published: true },
     });
     renderWithMantine(<TypeCard typeId={34} />);
     expect(statRow("Capacity").getByText("N/A")).toBeInTheDocument();
@@ -387,7 +383,7 @@ describe("KillmailCard", () => {
       },
     });
     mockUseSolarSystem.mockReturnValue({
-      data: { data: { security_status: -0.776 } },
+      data: { securityStatus: -0.776 },
     });
 
     renderWithMantine(

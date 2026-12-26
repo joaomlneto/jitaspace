@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/hooks",
   "description": "ESI React Hooks",
-  "version": "0.2.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -22,6 +22,7 @@
     "@jitaspace/esi-client": "workspace:*",
     "@jitaspace/esi-metadata": "workspace:*",
     "@jitaspace/fuzzworks-market-client": "workspace:*",
+    "@jitaspace/sde-client": "workspace:*",
     "@react-hook/cache": "^1.1.1",
     "@tanstack/db": "^0.6.7",
     "@tanstack/query-db-collection": "^1.0.38",

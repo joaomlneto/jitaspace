@@ -4503,7 +4503,8 @@ model SolarSystemKills {
 }
 
 /// Routes a notification event (a deploy, a failed background job, …) to a
-/// Discord channel. Managed with the bot's `/notify` slash commands.
+/// Discord channel. Managed with the bot's `/subscribe` and `/unsubscribe`
+/// slash commands.
 model DiscordNotificationRoute {
   /// Discord snowflake ids are kept as strings: they do not fit safely in a
   /// JavaScript number, and Discord's API sends them as strings.

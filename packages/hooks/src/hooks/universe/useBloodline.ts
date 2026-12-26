@@ -1,17 +1,17 @@
 "use client";
 
-import { useMemo } from "react";
+import type { BloodlinesRecord, LocalizedRecord } from "@jitaspace/sde-client";
 
-import { useGetUniverseBloodlines } from "@jitaspace/esi-client";
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
 
-export const useBloodline = (bloodlineId: number) => {
-  const { data, ...others } = useGetUniverseBloodlines();
+/**
+ * A bloodline from the SDE. Its starter ship is its race's (`useRace`), which
+ * is where ESI's `ship_type_id` came from too.
+ */
+export type Bloodline = LocalizedRecord<BloodlinesRecord>;
 
-  const bloodline = useMemo(
-    () =>
-      data?.data.find((bloodline) => bloodline.bloodline_id === bloodlineId),
-    [data, bloodlineId],
-  );
-
-  return { data: bloodline, ...others };
-};
+export const useBloodline = (
+  bloodlineId: number | undefined,
+  options?: SdeHookOptions,
+) => useSdeRecord("bloodlines", bloodlineId, options);

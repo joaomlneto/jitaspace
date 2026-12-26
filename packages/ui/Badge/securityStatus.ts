@@ -7,6 +7,8 @@
  * and any richer displays (hero panels, maps, ...) stay consistent.
  */
 
+import { formatSecurityStatus } from "@jitaspace/utils";
+
 /** Null-sec purple — also the fallback for any out-of-range value. */
 const NULL_SEC_COLOR = "#813861";
 
@@ -40,22 +42,6 @@ const LIGHT_SECURITY_TIERS = new Set([
   "0.9",
 ]);
 
-/**
- * Round a raw security status to its displayed tier (one decimal, clamped at
- * 0.0 — EVE never shows a negative security number with a distinct colour).
- *
- * Any positive status is low-sec, so one below 0.05 is shown as 0.1 rather
- * than rounding down to null-sec's 0.0, matching `securityStatusBand`.
- */
-export const roundSecurityStatus = (securityStatus: number): number => {
-  if (securityStatus > 0 && securityStatus < 0.05) return 0.1;
-  return Math.round(Math.max(securityStatus, 0) * 10) / 10;
-};
-
-/** Displayed security value, e.g. `0.9`, `0.0`. */
-export const formatSecurityStatus = (securityStatus: number): string =>
-  roundSecurityStatus(securityStatus).toFixed(1);
-
 /** Hex background colour for a security status. */
 export const securityStatusColor = (securityStatus: number): string =>
   SECURITY_STATUS_COLORS[formatSecurityStatus(securityStatus)] ??
@@ -65,15 +51,7 @@ export const securityStatusColor = (securityStatus: number): string =>
 export const isLightSecurityStatus = (securityStatus: number): boolean =>
   LIGHT_SECURITY_TIERS.has(formatSecurityStatus(securityStatus));
 
-export type SecurityBand = "High-Sec" | "Low-Sec" | "Null-Sec";
-
-/**
- * Coarse security band a system belongs to. High-sec is any status that rounds
- * to >= 0.5, low-sec is any positive status below that, everything else (0.0
- * and below, including wormhole space) is null-sec.
- */
-export const securityStatusBand = (securityStatus: number): SecurityBand => {
-  if (Math.round(securityStatus * 10) / 10 >= 0.5) return "High-Sec";
-  if (securityStatus > 0) return "Low-Sec";
-  return "Null-Sec";
-};
+// The rounding and band rules live in @jitaspace/utils, so code without React
+// (the Discord bot) can share them; re-exported here for existing importers.
+export { formatSecurityStatus, securityStatusBand } from "@jitaspace/utils";
+export type { SecurityBand } from "@jitaspace/utils";

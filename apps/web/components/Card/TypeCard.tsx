@@ -22,7 +22,7 @@ export interface TypeCardProps {
   headerRightSection?: ReactNode;
 }
 
-/** `TypeCardDisplay`, filled from ESI. */
+/** `TypeCardDisplay`, filled from the SDE and ESI market prices. */
 export const TypeCard = memo(
   ({
     typeId,
@@ -30,12 +30,9 @@ export const TypeCard = memo(
     imageVariation,
     headerRightSection,
   }: TypeCardProps) => {
-    const { data: typeData } = useType(typeId);
-    const type = typeData?.data;
-    const { data: groupData } = useGroup(type?.group_id);
-    const group = groupData?.data;
-    const { data: categoryData } = useCategory(group?.category_id);
-    const category = categoryData?.data;
+    const { data: type } = useType(typeId);
+    const { data: group } = useGroup(type?.groupID);
+    const { data: category } = useCategory(group?.categoryID);
     const { data: prices } = useMarketPrices();
     const price = prices[typeId];
 
@@ -48,13 +45,11 @@ export const TypeCard = memo(
         type={
           type && {
             name: type.name,
-            group: type.group_id
-              ? { id: type.group_id, name: group?.name }
-              : undefined,
+            group: { id: type.groupID, name: group?.name },
             category: group
-              ? { id: group.category_id, name: category?.name }
+              ? { id: group.categoryID, name: category?.name }
               : undefined,
-            volume: type.packaged_volume ?? type.volume,
+            volume: type.packagedVolume ?? type.volume,
             mass: type.mass,
             // Most items hold nothing; 0 m³ there is noise, not information.
             capacity: type.capacity === 0 ? undefined : type.capacity,

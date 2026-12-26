@@ -69,7 +69,7 @@ export const KillmailCard = memo(
             attackerCount: killmail.attackers.length,
             solarSystem: system && {
               ...system,
-              securityStatus: systemData?.data.security_status,
+              securityStatus: systemData?.securityStatus,
             },
           }
         }

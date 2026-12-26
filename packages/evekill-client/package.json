@@ -9,10 +9,12 @@
   "license": "MIT",
   "scripts": {
     "clean": "rm -rf .turbo node_modules src/generated",
+    "download-schema": "curl -sSfL --compressed -A 'JitaSpace (https://www.jita.space)' https://eve-kill.com/api/openapi.json | jq -c -f scripts/declare-path-parameters.jq > openapi.json",
     "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "lint:fix": "pnpm lint --fix",
     "kubb:generate": "kubb generate",
     "postinstall": "kubb generate",
+    "test": "jest",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
@@ -32,9 +34,13 @@
     "@kubb/plugin-react-query": "^4.38.0",
     "@kubb/plugin-ts": "^4.38.0",
     "@kubb/plugin-zod": "^4.38.0",
+    "@swc/core": "^1.15.40",
+    "@swc/jest": "^0.2.39",
+    "@types/jest": "^30.0.0",
     "@types/node": "^24.12.4",
     "@types/react": "^19.1.6",
     "eslint": "^9.39.4",
+    "jest": "^30.4.2",
     "prettier": "^3.8.3",
     "typescript": "^6.0.3"
   },

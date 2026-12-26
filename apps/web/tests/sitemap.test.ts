@@ -36,8 +36,10 @@ const APP_TREE: Tree = {
   "(marketing)": { promo: { "page.tsx": FILE } },
   "@modal": { preview: { "page.tsx": FILE } },
   // Disallowed: directly, and via a prefix match on a nested route.
+  login: { "page.tsx": FILE },
+  settings: { characters: { "page.tsx": FILE } },
+  // Needs a logged-in character, but introduces itself to anyone: crawlable.
   mail: { "page.tsx": FILE },
-  assets: { character: { "page.tsx": FILE } },
   // Dynamic segments never become static routes.
   type: { "[typeId]": { "page.tsx": FILE } },
   // An optional catch-all matches zero segments, so `/travel` is a real route
@@ -368,8 +370,9 @@ describe("sitemap", () => {
   it("omits routes robots.txt disallows, including nested ones", async () => {
     const locs = await allLocs(load());
 
-    expect(locs).not.toContain("https://www.jita.space/mail");
-    expect(locs).not.toContain("https://www.jita.space/assets/character");
+    expect(locs).not.toContain("https://www.jita.space/login");
+    expect(locs).not.toContain("https://www.jita.space/settings/characters");
+    expect(locs).toContain("https://www.jita.space/mail");
   });
 
   it("advertises nothing that the robots.txt it ships alongside disallows", async () => {
@@ -663,9 +666,9 @@ describe("sitemap", () => {
     const pages = await mod.generateSitemaps();
     expect(pages).toEqual([{ id: 0 }, { id: 1 }]);
 
-    // 6 crawlable static routes (incl. the optional catch-all's parent)
+    // 7 crawlable static routes (incl. the optional catch-all's parent)
     // + 60,000 types + 14 single-row families.
-    const TOTAL = 6 + 60_000 + 14;
+    const TOTAL = 7 + 60_000 + 14;
     const first = await mod.default({ id: Promise.resolve("0") });
     const second = await mod.default({ id: Promise.resolve("1") });
 
@@ -680,8 +683,8 @@ describe("sitemap", () => {
     // The page boundary is pinned, so a reordering of the assembled list — the
     // failure the per-query `orderBy` exists to prevent — cannot slip through
     // on length checks alone.
-    expect(first.at(-1)?.url).toBe("https://www.jita.space/type/49994");
-    expect(second[0]?.url).toBe("https://www.jita.space/type/49995");
+    expect(first.at(-1)?.url).toBe("https://www.jita.space/type/49993");
+    expect(second[0]?.url).toBe("https://www.jita.space/type/49994");
     expect(locs).toContain("https://www.jita.space/type/60000");
   });
 

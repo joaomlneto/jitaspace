@@ -21,8 +21,14 @@
 apps/web/cypress/videos
 apps/web/cypress/screenshots
 
-# Secrets never enter the image. Build-time values arrive as a BuildKit secret
-# or as build arguments; runtime values as container environment variables.
-.env
-.env.*
-!.env.example
+# Secrets never enter the image. Build-time values arrive as a mounted env file,
+# a BuildKit secret or build arguments; runtime values as container environment
+# variables.
+# `**/` is what covers every folder: a bare `.env` only matches the root one.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+# The exception: Dokploy writes the app's variables here. apps/web/Dockerfile
+# mounts the file for `next build` alone and keeps it out of the image.
+!apps/web/.env

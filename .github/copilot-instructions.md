@@ -36,12 +36,12 @@ pnpm db:generate      # Generates Prisma client from packages/db/prisma/schema.p
 pnpm kubb:generate    # Generates API clients from OpenAPI specs in packages/*-client/
 ```
 
-Turbo's `build` task declares these as dependencies, but always run them explicitly after a fresh clone or after changing the DB schema or any `swagger.json` / `kubb.config.ts`.
+Turbo's `build` task declares these as dependencies, but always run them explicitly after a fresh clone or after changing the DB schema or any `openapi.json` / `kubb.config.ts`.
 
 **Never edit generated files directly:**
 
 - `packages/db/` (Prisma client) — edit `packages/db/prisma/schema.prisma`, then run `pnpm db:generate`
-- `packages/esi-client/src/generated/**` and other `packages/*-client/src/generated/**` — edit the `swagger.json` or `kubb.config.ts`, then run `pnpm kubb:generate`
+- `packages/esi-client/src/generated/**` and other `packages/*-client/src/generated/**` — edit the `openapi.json` or `kubb.config.ts`, then run `pnpm kubb:generate`
 
 **Applying the schema to the database is a separate, manual step.** `pnpm db:generate` only writes the Prisma client; it does not touch the database. The web app's build commands (`apps/web/vercel.json`, `apps/web/Dockerfile`) run `db:generate` and **not** `db:push` — `db push` reconciles the database down to the schema on the deployed commit, so running it from a build makes any PR branched before a schema-adding PR propose dropping the newer tables. That broke 18 production deploys in 2026-08. To apply a schema change:
 
@@ -126,7 +126,7 @@ Four GitHub Actions workflows run on pushes to `main` and on pull requests:
 | Web app entry & routes     | `apps/web/app/`                                                          |
 | Web app config             | `apps/web/next.config.mjs`, `apps/web/env.ts`                            |
 | DB schema                  | `packages/db/prisma/schema.prisma`                                       |
-| ESI API client generation  | `packages/esi-client/kubb.config.ts`, `packages/esi-client/swagger.json` |
+| ESI API client generation  | `packages/esi-client/kubb.config.ts`, `packages/esi-client/openapi.json` |
 | Auth config                | `packages/auth/index.ts` (SSO flow in `packages/auth/src/oauth/`)        |
 | Discord bot                | `packages/discord/`, `apps/web/app/api/discord/interactions/route.ts`    |
 | Shared ESLint rules        | `tooling/eslint/base.ts`                                                 |
@@ -162,7 +162,7 @@ When a new `@jitaspace/*` package exports TypeScript source and needs to be impo
 - **Missing generated files:** If you see import errors for `@jitaspace/db` or `@jitaspace/esi-client`, run `pnpm db:generate` and/or `pnpm kubb:generate` first.
 - **Env validation crash:** Build or dev server crashes with env errors → set `SKIP_ENV_VALIDATION=1`.
 - **Wrong package manager:** Any `npm install` or `yarn` command will fail with a preinstall error — use pnpm only.
-- **Prisma client generation:** `packages/db` has **no** `postinstall` hook — the Prisma client is produced by the turbo `db:generate` edges that `build`, `lint` and `type-check` declare. The generated-client packages (`esi-client`, `evekill-client`, `evetycoon-client`, `fuzzworks-market-client`, `hooks`) do run codegen on `postinstall`. CI sets a dummy `DATABASE_URL` so those succeed without a real database. After `pnpm install --ignore-scripts`, run `pnpm db:generate` and `pnpm kubb:generate` explicitly.
+- **Prisma client generation:** `packages/db` has **no** `postinstall` hook — the Prisma client is produced by the turbo `db:generate` edges that `build`, `lint` and `type-check` declare. The generated-client packages (`esi-client`, `evekill-client`, `evetycoon-client`, `fuzzworks-market-client`, `zkillboard-client`, `sde-client`, `hooks`) do run codegen on `postinstall`. CI sets a dummy `DATABASE_URL` so those succeed without a real database. After `pnpm install --ignore-scripts`, run `pnpm db:generate` and `pnpm kubb:generate` explicitly.
 - **`apps/web` lint command:** Uses `--flag unstable_native_nodejs_ts_config` for native ESM TypeScript config support.
 
 ---

@@ -53,8 +53,9 @@ const setup = () => {
   return { deps, type, routes, createMessage, notify };
 };
 
-const notifyCommand = (
-  subcommand: string,
+/** One of the subscription commands, as an admin runs it in channel c-here. */
+const adminCommand = (
+  name: string,
   options: Record<string, string> = {},
   userId = ADMIN,
 ): Interaction => ({
@@ -66,18 +67,12 @@ const notifyCommand = (
   member: { user: { id: userId, username: "u" } },
   data: {
     id: "cmd",
-    name: "notify",
-    options: [
-      {
-        name: subcommand,
-        type: ApplicationCommandOptionType.SubCommand,
-        options: Object.entries(options).map(([name, value]) => ({
-          name,
-          type: ApplicationCommandOptionType.String,
-          value,
-        })),
-      },
-    ],
+    name,
+    options: Object.entries(options).map(([option, value]) => ({
+      name: option,
+      type: ApplicationCommandOptionType.String,
+      value,
+    })),
   },
 });
 
@@ -218,11 +213,11 @@ describe("handleInteraction", () => {
     });
   });
 
-  describe("/notify", () => {
+  describe("/subscribe, /unsubscribe and /subscriptions", () => {
     it("refuses anyone outside the allow-list", async () => {
       const { deps, routes } = setup();
       const response = await handleInteraction(
-        notifyCommand("list", {}, "999"),
+        adminCommand("subscriptions", {}, "999"),
         deps,
       );
       expect(content(response)).toContain("not allowed");
@@ -231,7 +226,7 @@ describe("handleInteraction", () => {
 
     it("refuses everyone when the allow-list is empty", async () => {
       const { deps } = setup();
-      const response = await handleInteraction(notifyCommand("list"), {
+      const response = await handleInteraction(adminCommand("subscriptions"), {
         ...deps,
         adminUserIds: new Set(),
       });
@@ -241,7 +236,7 @@ describe("handleInteraction", () => {
     it("saves the route, then confirms in the channel", async () => {
       const { deps, routes, createMessage } = setup();
       const response = await handleInteraction(
-        notifyCommand("subscribe", { event: "deploy" }),
+        adminCommand("subscribe", { event: "deploy" }),
         deps,
       );
       expect(createMessage).toHaveBeenCalledWith("c-here", expect.anything());
@@ -268,7 +263,7 @@ describe("handleInteraction", () => {
         new DiscordApiError(403, 50001, "Missing Access"),
       );
       const response = await handleInteraction(
-        notifyCommand("subscribe", { event: "deploy", channel: "c-other" }),
+        adminCommand("subscribe", { event: "deploy", channel: "c-other" }),
         deps,
       );
       expect(routes.deleteMany).toHaveBeenCalledWith({
@@ -284,7 +279,7 @@ describe("handleInteraction", () => {
         new DiscordApiError(403, 50001, "Missing Access"),
       );
       await handleInteraction(
-        notifyCommand("subscribe", { event: "deploy", channel: "c-other" }),
+        adminCommand("subscribe", { event: "deploy", channel: "c-other" }),
         deps,
       );
       expect(routes.deleteMany).not.toHaveBeenCalled();
@@ -293,7 +288,7 @@ describe("handleInteraction", () => {
     it("rejects an unknown event", async () => {
       const { deps, routes } = setup();
       const response = await handleInteraction(
-        notifyCommand("subscribe", { event: "nope" }),
+        adminCommand("subscribe", { event: "nope" }),
         deps,
       );
       expect(routes.upsert).not.toHaveBeenCalled();
@@ -303,7 +298,7 @@ describe("handleInteraction", () => {
     it("unsubscribes", async () => {
       const { deps, routes } = setup();
       const response = await handleInteraction(
-        notifyCommand("unsubscribe", { event: "job-failed", channel: "c2" }),
+        adminCommand("unsubscribe", { event: "job-failed", channel: "c2" }),
         deps,
       );
       expect(routes.deleteMany).toHaveBeenCalledWith({
@@ -318,7 +313,10 @@ describe("handleInteraction", () => {
         { event: "deploy", channelId: "c1" },
         { event: "job-failed", channelId: "c2" },
       ]);
-      const response = await handleInteraction(notifyCommand("list"), deps);
+      const response = await handleInteraction(
+        adminCommand("subscriptions"),
+        deps,
+      );
       expect(routes.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { guildId: "g1" } }),
       );
@@ -330,11 +328,28 @@ describe("handleInteraction", () => {
     it("sends a test message through the notifier", async () => {
       const { deps, notify } = setup();
       const response = await handleInteraction(
-        notifyCommand("test", { event: "deploy" }),
+        adminCommand("subscriptions", { test: "deploy" }),
         deps,
       );
       expect(notify).toHaveBeenCalledWith("deploy", expect.anything());
       expect(content(response)).toBe("Sent to 2 channels.");
+    });
+
+    it("rejects a test of an unknown event", async () => {
+      const { deps, notify } = setup();
+      const response = await handleInteraction(
+        adminCommand("subscriptions", { test: "nope" }),
+        deps,
+      );
+      expect(notify).not.toHaveBeenCalled();
+      expect(content(response)).toContain("Pick an event");
+    });
+
+    it("no longer answers /notify, which re-registering removes", async () => {
+      const { deps, routes } = setup();
+      const response = await handleInteraction(adminCommand("notify"), deps);
+      expect(content(response)).toBe("Unknown command.");
+      expect(routes.findMany).not.toHaveBeenCalled();
     });
   });
 });
