@@ -4,6 +4,7 @@ import { cacheLife } from "next/cache";
 import { notFound } from "next/navigation";
 
 import type { LPStoreCorporationPageProps } from "./page.client";
+import { LP_STORE_ITEM_TYPE_SELECT } from "~/components/LPStore/itemType";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { prisma } from "~/lib/db";
 import {
@@ -100,10 +101,7 @@ async function getLPStoreCorporationData(
   ]);
 
   const types = await prisma.type.findMany({
-    select: {
-      typeId: true,
-      name: true,
-    },
+    select: LP_STORE_ITEM_TYPE_SELECT,
     where: {
       typeId: {
         in: typeIds,
