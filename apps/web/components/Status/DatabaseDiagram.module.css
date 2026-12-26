@@ -1,0 +1,97 @@
+.canvas {
+  /* Tall enough to read, short enough to leave page to scroll by. */
+  height: max(28rem, 75vh);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+/* React Flow pins it to a corner of the canvas and takes its colours from there;
+   ours sits above the canvas. */
+.minimap {
+  --xy-minimap-background-color: var(--mantine-color-body);
+  --xy-minimap-node-background-color: var(--mantine-color-dimmed);
+  --xy-minimap-mask-background-color: light-dark(
+    rgba(240, 240, 240, 0.7),
+    rgba(60, 60, 60, 0.7)
+  );
+
+  position: static;
+  flex-shrink: 0;
+  margin: 0;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+/* A phone has no room for it. */
+@media (max-width: $mantine-breakpoint-sm) {
+  .minimap {
+    display: none;
+  }
+}
+
+.table {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default);
+  color: var(--mantine-color-text);
+  cursor: pointer;
+}
+
+/* The canvas sets both heights, which the layout counts on. */
+.header {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--header-height);
+  padding-inline: var(--mantine-spacing-sm);
+}
+
+.column {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--column-height);
+  padding-inline: var(--mantine-spacing-xs);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.keys {
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  width: 24px;
+  color: var(--mantine-primary-color-filled);
+}
+
+.name {
+  flex-shrink: 0;
+}
+
+.type {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--mantine-color-dimmed);
+  text-overflow: ellipsis;
+}
+
+.table[data-selected="true"] {
+  border-color: var(--mantine-primary-color-filled);
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+/* React Flow needs a handle at each end of an edge. Ours only anchor the edges,
+   whose lines are drawn from the layout, so nothing should show. */
+.handle {
+  visibility: hidden;
+}
+
+.canvas path.line {
+  stroke: var(--mantine-color-dimmed);
+  stroke-width: 1.5;
+}

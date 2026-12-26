@@ -216,6 +216,12 @@ const config = {
     // dependencies (@tanstack/store, @tanstack/react-store) still ship CJS.
     "@tanstack/react-table",
     "@tanstack/table-core",
+    // Same reason again: d3 v3 modules are ESM only (d3-force lays out the
+    // status page's database diagram; the rest are its dependencies).
+    "d3-force",
+    "d3-dispatch",
+    "d3-quadtree",
+    "d3-timer",
   ],
 
   /** Avoid bundling server-only worker dependencies */
