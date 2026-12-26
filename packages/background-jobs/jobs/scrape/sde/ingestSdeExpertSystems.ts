@@ -26,6 +26,7 @@ export const ingestSdeExpertSystems = defineJob<
   IngestSdeExpertSystemsEventPayload["data"]
 >({
   id: "ingest-sde-expert-systems",
+  fills: "ExpertSystem",
   name: "Ingest SDE Expert Systems",
   description:
     "Download the SDE and ingest expertSystems.yaml into the ExpertSystem, ExpertSystemSkill and ExpertSystemShip tables.",

@@ -2,8 +2,8 @@
  * Reads EVE Ref's archive of GET /markets/{region_id}/history
  * (https://data.everef.net/market-history/): one bzip2'd CSV per day since
  * 2003-10-01, in a directory per year. Each row points at its Type and
- * Region. A type the database does not hold gets a placeholder row, so its
- * history is kept; a line naming a region it does not hold is skipped.
+ * Region. A type the database does not hold is created first, so its history
+ * is kept; a line naming a region it does not hold is skipped.
  */
 import type { Db } from "@jitaspace/db";
 
@@ -42,7 +42,7 @@ export interface MarketHistoryRows {
 
 /** The ids a row may point at; see loadMarketHistoryParents. */
 export interface MarketHistoryParents {
-  /** Grows as placeholders are created. */
+  /** Grows as missing types are created. */
   typeIds: Set<number>;
   regionIds: ReadonlySet<number>;
 }
@@ -154,8 +154,8 @@ export interface UnknownMarketHistoryIds {
 /**
  * A file's rows less those whose region the database does not hold. The
  * region ids skipped, and the type ids the database does not hold, are added
- * to `unknown`; `missingTypeIds` are this file's types that need a
- * placeholder before its rows can be stored.
+ * to `unknown`; `missingTypeIds` are this file's types to create before its
+ * rows can be stored.
  */
 export function keepKnownMarketHistory(
   rows: MarketHistoryRows,
@@ -192,36 +192,6 @@ export function keepKnownMarketHistory(
     skipped: rows.typeIds.length - keep.length,
     missingTypeIds: [...missingTypeIds],
   };
-}
-
-/**
- * A placeholder Type for each of `typeIds`, which the history names but the
- * SDE no longer lists: CCP removed them before JitaSpace began ingesting it.
- * Their group, name and description are unknown, so they sit in group 0
- * ("#System") with empty text, unpublished and deleted, until someone finds
- * them. A type the database holds is left alone, and one a later SDE lists
- * again is overwritten by the SDE ingest. Adds the ids to `parents`.
- * Returns how many were created.
- */
-export async function createPlaceholderTypes(
-  prisma: Db,
-  typeIds: number[],
-  parents: MarketHistoryParents,
-) {
-  if (typeIds.length === 0) return 0;
-  const { count } = await prisma.type.createMany({
-    data: typeIds.map((typeId) => ({
-      typeId,
-      groupId: 0,
-      name: "",
-      description: "",
-      published: false,
-      isDeleted: true,
-    })),
-    skipDuplicates: true,
-  });
-  for (const typeId of typeIds) parents.typeIds.add(typeId);
-  return count;
 }
 
 /**

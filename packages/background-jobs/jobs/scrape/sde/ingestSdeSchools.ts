@@ -24,6 +24,7 @@ export interface IngestSdeSchoolsEventPayload {
 export const ingestSdeSchools = defineJob<IngestSdeSchoolsEventPayload["data"]>(
   {
     id: "ingest-sde-schools",
+    fills: "School",
     name: "Ingest SDE Schools",
     description:
       "Download the SDE and ingest schools.yaml into the School, SchoolCareerAgent and SchoolStartingStation tables.",

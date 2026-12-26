@@ -65,10 +65,20 @@ function TabLabel({ short, rest }: Readonly<{ short: string; rest: string }>) {
   );
 }
 
-export interface MarketTypePageProps {
+/**
+ * What the item is, read on the server so crawlers and the first render have
+ * it: the orders come from ESI, which bars crawlers.
+ */
+export interface MarketItem {
   typeId: number;
-  /** Resolved server-side so crawlers and the first render see the item name. */
-  typeName: string;
+  name: string;
+  /** Plain text with line breaks; empty for an item without a description. */
+  description: string;
+  volume: number | null;
+  group: string;
+  category: string;
+  /** Market group names, from the top of the market down to the item's own. */
+  marketPath: string[];
 }
 
 /** Adds the item to the market quickbar, or takes it off. */
@@ -133,6 +143,8 @@ function BestPrice({
   order?: RegionalMarketOrder;
   isLoading: boolean;
 }>) {
+  // Loading is not "No orders": the server's HTML is always loading.
+  const placeholder = isLoading ? "\u00A0" : "No orders";
   return (
     <Paper withBorder p="sm" radius="md" miw={0}>
       <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
@@ -141,7 +153,7 @@ function BestPrice({
       {/* Skeletons sized like the loaded text, so nothing shifts on arrival. */}
       <Skeleton visible={isLoading}>
         <Text fw={700} size="lg" truncate>
-          {order ? formatIsk(order.price) : "No orders"}
+          {order ? formatIsk(order.price) : placeholder}
         </Text>
       </Skeleton>
       <Skeleton visible={isLoading} mt={4}>
@@ -154,9 +166,9 @@ function BestPrice({
 }
 
 export default function MarketTypePage({
-  typeId,
-  typeName,
-}: Readonly<MarketTypePageProps>) {
+  item,
+}: Readonly<{ item: MarketItem }>) {
+  const { typeId, name } = item;
   const { data, isLoading } = useTypeMarketOrders(typeId);
   const [tab, setTab] = useQueryState(
     "tab",
@@ -200,16 +212,27 @@ export default function MarketTypePage({
         <Group gap="sm" wrap="nowrap" miw={0}>
           <TypeAvatar typeId={typeId} size="md" />
           <Title order={1} lineClamp={2}>
-            {typeName}
+            {name}
           </Title>
         </Group>
         <Group gap="xs" wrap="nowrap">
-          <QuickbarStar typeId={typeId} typeName={typeName} />
+          <QuickbarStar typeId={typeId} typeName={name} />
           <Anchor component={Link} href={`/type/${typeId}`} size="sm">
             Item info
           </Anchor>
         </Group>
       </Group>
+
+      <Text size="sm" c="dimmed">
+        {item.marketPath.join(" / ")}
+        {" · "}
+        {item.group}
+        {" · "}
+        {item.category}
+        {/* Six decimals: PLEX is far smaller than the default three can show. */}
+        {item.volume !== null &&
+          ` · ${item.volume.toLocaleString("en", { maximumFractionDigits: 6 })} m³`}
+      </Text>
 
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
         <BestPrice label="Lowest sell" order={bestSell} isLoading={isLoading} />
@@ -270,6 +293,17 @@ export default function MarketTypePage({
           {tab === "history" && <MarketPriceHistory typeId={typeId} />}
         </Tabs.Panel>
       </Tabs>
+
+      {item.description && (
+        <Stack gap="xs" component="section">
+          <Title order={2} size="h4">
+            About {name}
+          </Title>
+          <Text size="sm" style={{ whiteSpace: "pre-line" }}>
+            {item.description}
+          </Text>
+        </Stack>
+      )}
     </Stack>
   );
 }

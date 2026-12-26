@@ -9,6 +9,7 @@ export interface IngestSdeIconsEventPayload {
 
 export const ingestSdeIcons = defineJob<IngestSdeIconsEventPayload["data"]>({
   id: "ingest-sde-icons",
+  fills: "Icon",
   name: "Ingest SDE Icons",
   description: "Download the SDE and ingest icons.yaml into the Icon table.",
   trigger: { type: "event" },

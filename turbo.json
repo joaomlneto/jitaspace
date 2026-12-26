@@ -139,7 +139,7 @@
       "cache": false
     },
     // Not a kubb task at all: the script is `tsx scripts/generate-scopes.ts`,
-    // and this package has neither a kubb.config.ts nor a swagger.json. Under
+    // and this package has neither a kubb.config.ts nor a openapi.json. Under
     // the shared task's `inputs` no file matched, so the hash was constant and
     // the task was a permanent cache hit — bumping the pinned ESI spec left the
     // scope tables stale while reporting success. Declare what it actually
@@ -149,7 +149,7 @@
       "inputs": [
         "scripts/generate-scopes.ts",
         "src/scopes/descriptions.ts",
-        "$TURBO_ROOT$/packages/esi-client/swagger.json"
+        "$TURBO_ROOT$/packages/esi-client/openapi.json"
       ],
       "outputs": [
         "src/scopes/scopes.generated.ts",
@@ -179,7 +179,7 @@
       "dependsOn": ["^build", "^db:generate"],
       // `src/buildscript.js` produces the declared `src/build-data.json`
       // output, so a change to it must invalidate the task.
-      "inputs": ["kubb.config.ts", "swagger.json", "src/buildscript.js"],
+      "inputs": ["kubb.config.ts", "openapi.json", "src/buildscript.js"],
       "outputs": ["src/generated/**", "src/build-data.json"]
     },
     "db:studio": {
@@ -187,7 +187,9 @@
       "persistent": true
     },
     "test": {
-      "dependsOn": ["kubb:generate", "^kubb:generate"],
+      // `^db:generate`: background-jobs' tests read the keys generated from
+      // schema.prisma (`@jitaspace/db/prisma/references`).
+      "dependsOn": ["^db:generate", "kubb:generate", "^kubb:generate"],
       "outputs": ["coverage/**"]
     },
     "test:watch": {

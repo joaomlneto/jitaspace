@@ -1,6 +1,6 @@
 {
   "name": "@jitaspace/web",
-  "version": "2026-12-14-03",
+  "version": "2026-12-26-02",
   "private": true,
   "type": "module",
   "scripts": {
@@ -34,6 +34,7 @@
     "@jitaspace/eve-icons": "workspace:*",
     "@jitaspace/hooks": "workspace:*",
     "@jitaspace/kv": "workspace:*",
+    "@jitaspace/sde-client": "workspace:*",
     "@jitaspace/ship-tree": "workspace:*",
     "@jitaspace/solar-system-map": "workspace:*",
     "@jitaspace/tiptap-eve": "workspace:*",

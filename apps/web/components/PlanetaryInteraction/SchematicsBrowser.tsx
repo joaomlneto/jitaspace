@@ -1,128 +1,31 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
-import {
-  Anchor,
-  Badge,
-  Chip,
-  Group,
-  Paper,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import { memo, useCallback, useMemo, useState } from "react";
+import { Box, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useDebouncedCallback } from "@mantine/hooks";
-import {
-  parseAsArrayOf,
-  parseAsInteger,
-  parseAsString,
-  useQueryState,
-} from "nuqs";
+import { parseAsInteger, parseAsString, useQueryState } from "nuqs";
 
 import { SystemSearchIcon } from "@jitaspace/eve-icons";
 
 import type { PiCatalog } from "./catalog";
-import type { SchematicEntry } from "./schematics";
-import { TIER_NAMES, tierLabel } from "./catalog";
-import { formatNumber, TypeCell } from "./cells";
-import {
-  formatCycleTime,
-  schematicAnchorId,
-  schematicEntries,
-  schematicMatches,
-} from "./schematics";
+import { layoutPiGraph } from "./diagramLayout";
+import { SchematicDetails } from "./SchematicDetails";
+import { buildPiGraph, tracePiGraph } from "./schematics";
+import { SchematicsDiagram } from "./SchematicsDiagram";
+import classes from "./SchematicsDiagram.module.css";
 
-const TIERS = [1, 2, 3, 4];
-
-const SchematicCard = memo(
-  ({
-    schematic,
-    catalog,
-  }: Readonly<{ schematic: SchematicEntry; catalog: PiCatalog }>) => (
-    <Paper
-      withBorder
-      p="md"
-      radius="md"
-      component="article"
-      id={schematicAnchorId(schematic.schematicId)}
-      aria-labelledby={`${schematicAnchorId(schematic.schematicId)}-title`}
-      style={{ scrollMarginTop: "var(--app-shell-header-height, 60px)" }}
-    >
-      <Stack gap="xs">
-        <Group justify="space-between" wrap="nowrap" align="flex-start">
-          <Title
-            order={3}
-            size="h5"
-            id={`${schematicAnchorId(schematic.schematicId)}-title`}
-          >
-            {schematic.name}
-          </Title>
-          <Badge variant="light" color="gray">
-            {tierLabel(schematic.tier)}
-          </Badge>
-        </Group>
-        <Text size="xs" c="dimmed">
-          {formatCycleTime(schematic.cycleTime)} per run
-          {schematic.outputPerHour > 0 &&
-            ` · ${formatNumber(schematic.outputPerHour)} units per hour`}
-        </Text>
-
-        <Text size="xs" fw={600} tt="uppercase" c="dimmed">
-          Inputs
-        </Text>
-        <Stack gap={4} component="ul" m={0} p={0} style={{ listStyle: "none" }}>
-          {schematic.inputs.map((input) => (
-            <Group
-              key={input.typeId}
-              justify="space-between"
-              wrap="nowrap"
-              component="li"
-            >
-              <TypeCell typeId={input.typeId} catalog={catalog} withTier />
-              <Text size="sm">× {formatNumber(input.quantity)}</Text>
-            </Group>
-          ))}
-        </Stack>
-
-        {schematic.output && (
-          <>
-            <Text size="xs" fw={600} tt="uppercase" c="dimmed">
-              Output
-            </Text>
-            <Group justify="space-between" wrap="nowrap">
-              <TypeCell typeId={schematic.output.typeId} catalog={catalog} />
-              <Text size="sm">× {formatNumber(schematic.output.quantity)}</Text>
-            </Group>
-          </>
-        )}
-
-        {schematic.usedBy.length > 0 && (
-          <Text size="xs" c="dimmed">
-            Used in{" "}
-            {schematic.usedBy.map((consumer, index) => (
-              <span key={consumer.schematicId}>
-                {index > 0 && ", "}
-                <Anchor
-                  href={`#${schematicAnchorId(consumer.schematicId)}`}
-                  size="xs"
-                >
-                  {consumer.name}
-                </Anchor>
-              </span>
-            ))}
-          </Text>
-        )}
-      </Stack>
-    </Paper>
-  ),
-);
-SchematicCard.displayName = "SchematicCard";
+/** The line under the search box: what it found, or how to begin. */
+function searchSummary(matches: ReadonlySet<number> | null): string {
+  if (matches === null)
+    return "Choose a planet or commodity to follow its production chain.";
+  if (matches.size === 0) return "Nothing matches your search.";
+  return matches.size === 1 ? "1 match" : `${matches.size} matches`;
+}
 
 /**
- * Every schematic, grouped by the tier of what it makes, with a search box and
- * tier filter kept in the URL.
+ * Every schematic as one diagram, with a search box. Pointing at an item shows
+ * its production chain; choosing it keeps the chain shown and lists its recipe.
+ * The search and the chosen item are kept in the URL.
  */
 export const SchematicsBrowser = memo(
   ({ catalog }: Readonly<{ catalog: PiCatalog }>) => {
@@ -142,31 +45,42 @@ export const SchematicsBrowser = memo(
       setSyncedQuery(value);
       void setQuery(value || null);
     }, 300);
-    const [tiers, setTiers] = useQueryState(
-      "tier",
-      parseAsArrayOf(parseAsInteger),
+    const [item, setItem] = useQueryState("item", parseAsInteger);
+    const [previewId, setPreviewId] = useState<number | null>(null);
+
+    const graph = useMemo(() => buildPiGraph(catalog), [catalog]);
+    const layout = useMemo(() => layoutPiGraph(graph), [graph]);
+
+    // An id in a hand-edited URL that names nothing here selects nothing.
+    const selected = item === null ? null : (graph.get(item) ?? null);
+    const selectedId = selected?.typeId ?? null;
+
+    const matches = useMemo(() => {
+      const needle = text.trim().toLowerCase();
+      if (needle === "") return null;
+      return new Set(
+        [...graph.values()]
+          .filter((node) => node.name.toLowerCase().includes(needle))
+          .map((node) => node.typeId),
+      );
+    }, [graph, text]);
+    const onlyMatch = matches?.size === 1 ? [...matches][0] : undefined;
+
+    // A chosen item holds the diagram still; otherwise it follows the pointer,
+    // then a search that found exactly one item.
+    const activeId = selectedId ?? previewId ?? onlyMatch ?? null;
+    const trace = useMemo(
+      () => (activeId === null ? null : tracePiGraph(graph, activeId)),
+      [graph, activeId],
     );
 
-    const entries = useMemo(() => schematicEntries(catalog), [catalog]);
-    // Tiers a hand-edited URL names that do not exist are dropped (nuqs drops
-    // ones it cannot parse), and a list left with none means no filter. The
-    // chips never write an empty list: the last one checked stays checked.
-    const activeTiers = useMemo(() => {
-      const known = (tiers ?? TIERS).filter((tier) => TIERS.includes(tier));
-      return new Set(known.length === 0 ? TIERS : known);
-    }, [tiers]);
-    const shown = useMemo(
-      () =>
-        entries.filter(
-          (entry) =>
-            entry.tier !== null &&
-            activeTiers.has(entry.tier) &&
-            schematicMatches(entry, catalog, text),
-        ),
-      [entries, activeTiers, catalog, text],
+    const toggle = useCallback(
+      (typeId: number) =>
+        void setItem((current) => (current === typeId ? null : typeId)),
+      [setItem],
     );
 
-    if (entries.length === 0) {
+    if (catalog.schematics.length === 0) {
       return (
         <Text c="dimmed">
           Schematics are not available right now. Please try again later.
@@ -176,10 +90,10 @@ export const SchematicsBrowser = memo(
 
     return (
       <Stack>
-        <Group align="flex-end">
+        <Group align="flex-end" justify="space-between">
           <TextInput
             label="Search"
-            placeholder="Schematic or commodity"
+            placeholder="Planet or commodity"
             leftSection={
               <SystemSearchIcon size={16} color="currentColor" alt="" />
             }
@@ -187,60 +101,45 @@ export const SchematicsBrowser = memo(
             onChange={(event) => {
               setText(event.currentTarget.value);
               writeQuery(event.currentTarget.value);
+              // A search looks at the whole diagram again.
+              if (item !== null) void setItem(null);
             }}
             w={{ base: "100%", sm: 280 }}
           />
-          <Chip.Group
-            multiple
-            value={[...activeTiers].map(String)}
-            onChange={(value) => {
-              const next = value.map(Number).sort((a, b) => a - b);
-              // Showing no tier at all would show nothing, so unchecking the
-              // last one is ignored.
-              if (next.length === 0) return;
-              // Every tier is the default, so it is left out of the URL.
-              void setTiers(next.length === TIERS.length ? null : next);
-            }}
-          >
-            <Group gap="xs" role="group" aria-label="Tiers">
-              {TIERS.map((tier) => (
-                <Chip key={tier} value={String(tier)} size="sm" variant="light">
-                  {tierLabel(tier)}
-                </Chip>
-              ))}
+          <Group gap="md">
+            <Group gap={6} wrap="nowrap">
+              <Box className={classes.key} data-direction="upstream" />
+              <Text size="sm">Made from</Text>
             </Group>
-          </Chip.Group>
+            <Group gap={6} wrap="nowrap">
+              <Box className={classes.key} data-direction="downstream" />
+              <Text size="sm">Used in</Text>
+            </Group>
+          </Group>
         </Group>
 
         <Text size="sm" c="dimmed" aria-live="polite">
-          {shown.length === entries.length
-            ? `${entries.length} schematics`
-            : `${shown.length} of ${entries.length} schematics`}
+          {searchSummary(matches)}
         </Text>
 
-        {TIERS.filter((tier) => activeTiers.has(tier)).map((tier) => {
-          const ofTier = shown.filter((entry) => entry.tier === tier);
-          if (ofTier.length === 0) return null;
-          return (
-            <Stack key={tier} gap="sm" component="section">
-              <Title order={2} size="h3">
-                {tierLabel(tier)} · {TIER_NAMES[tier]}
-              </Title>
-              <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-                {ofTier.map((entry) => (
-                  <SchematicCard
-                    key={entry.schematicId}
-                    schematic={entry}
-                    catalog={catalog}
-                  />
-                ))}
-              </SimpleGrid>
-            </Stack>
-          );
-        })}
+        <SchematicsDiagram
+          graph={graph}
+          layout={layout}
+          activeId={activeId}
+          trace={trace}
+          selectedId={selectedId}
+          matches={matches}
+          onSelect={toggle}
+          onPreview={setPreviewId}
+        />
 
-        {shown.length === 0 && (
-          <Text c="dimmed">No schematic matches your search.</Text>
+        {selected && (
+          <SchematicDetails
+            node={selected}
+            graph={graph}
+            onSelect={toggle}
+            onClose={() => void setItem(null)}
+          />
         )}
       </Stack>
     );

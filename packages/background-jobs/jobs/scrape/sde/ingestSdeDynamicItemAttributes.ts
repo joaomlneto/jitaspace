@@ -31,6 +31,7 @@ export const ingestSdeDynamicItemAttributes = defineJob<
   IngestSdeDynamicItemAttributesEventPayload["data"]
 >({
   id: "ingest-sde-dynamic-item-attributes",
+  fills: "DynamicItemAttribute",
   name: "Ingest SDE Dynamic Item Attributes",
   description:
     "Download the SDE and ingest dynamicItemAttributes.yaml into the DynamicItemAttribute, DynamicItemAttributeRange and DynamicItemAttributeMapping tables.",

@@ -35,6 +35,7 @@ export * from "./useCorporation";
 export * from "./useEsiAcceptLanguage";
 export * from "./universeNamesLimits";
 export * from "./useEsiName";
+export * from "./useSde";
 export * from "./useEsiSearch";
 export * from "./useMarketPrices";
 export * from "./useServerStatus";

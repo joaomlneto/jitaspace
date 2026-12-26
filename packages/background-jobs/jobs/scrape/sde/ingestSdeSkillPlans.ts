@@ -26,6 +26,7 @@ export const ingestSdeSkillPlans = defineJob<
   IngestSdeSkillPlansEventPayload["data"]
 >({
   id: "ingest-sde-skill-plans",
+  fills: "SkillPlan",
   name: "Ingest SDE Skill Plans",
   description:
     "Download the SDE and ingest skillPlans.yaml into the SkillPlan, SkillPlanSkill and SkillPlanMilestone tables.",

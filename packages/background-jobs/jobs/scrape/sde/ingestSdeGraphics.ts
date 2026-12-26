@@ -23,6 +23,7 @@ export const ingestSdeGraphics = defineJob<
   IngestSdeGraphicsEventPayload["data"]
 >({
   id: "ingest-sde-graphics",
+  fills: "Graphic",
   name: "Ingest SDE Graphics",
   description:
     "Download the SDE and ingest graphics.yaml into the Graphic and GraphicSofLayout tables.",

@@ -19,6 +19,7 @@ export interface IngestSdeStarsEventPayload {
 
 export const ingestSdeStars = defineJob<IngestSdeStarsEventPayload["data"]>({
   id: "ingest-sde-stars",
+  fills: "Star",
   name: "Ingest SDE Stars",
   description:
     "Download the SDE and ingest mapStars.yaml into the Star table (name = the solar system name).",

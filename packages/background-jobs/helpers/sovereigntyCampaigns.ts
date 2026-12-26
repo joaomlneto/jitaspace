@@ -10,7 +10,7 @@ import type { SovereigntyCampaign } from "../db";
 import type { LatestRows } from "./changeLog.ts";
 import { prisma } from "../db";
 import { applyReading } from "./changeLog.ts";
-import { ensureReferences } from "./publicContractsDb.ts";
+import { ensureReferences } from "./ensureReferences.ts";
 
 export type SovereigntyCampaignValues = Omit<
   SovereigntyCampaign,
@@ -104,30 +104,71 @@ export async function loadLatestSovereigntyCampaigns(before?: Date) {
   return { latest, newest };
 }
 
+type EnsureOptions = Parameters<typeof ensureReferences>[2];
+
+/**
+ * `reading`, once the solar systems, constellations and defenders it names that
+ * the database lacks are created. Ids that exist nowhere are null in it, so
+ * that comparing it with the stored row, where they are null too, does not find
+ * a change every time.
+ */
+async function withStoredReferences(
+  latest: LatestSovereigntyCampaigns,
+  reading: ReadonlyMap<number, SovereigntyCampaignValues>,
+  options?: EnsureOptions,
+): Promise<ReadonlyMap<number, SovereigntyCampaignValues>> {
+  // What a campaign's latest row points at is there already.
+  const unchecked = [...reading].flatMap(([campaignId, values]) => {
+    const stored = latest.get(campaignId);
+    return stored?.solarSystemId === values.solarSystemId &&
+      stored.constellationId === values.constellationId &&
+      stored.defenderId === values.defenderId
+      ? []
+      : [values];
+  });
+  const missing = await ensureReferences(
+    "SovereigntyCampaign",
+    unchecked,
+    options,
+  );
+  if (![...missing.values()].some((ids) => ids.size > 0)) return reading;
+  console.warn(
+    "Sovereignty campaigns point at ids that exist nowhere",
+    missing,
+  );
+  const known = (table: string, id: number | null) =>
+    id === null || missing.get(table)?.has(id) ? null : id;
+  return new Map(
+    [...reading].map(([campaignId, values]) => [
+      campaignId,
+      {
+        ...values,
+        solarSystemId: known("SolarSystem", values.solarSystemId),
+        constellationId: known("Constellation", values.constellationId),
+        defenderId: known("Alliance", values.defenderId),
+      },
+    ]),
+  );
+}
+
 /**
  * Stores what changed in a reading since `latest`, which is updated to match.
  * A row already stored is left alone.
  *
- * A defender the database lacks is created from ESI first. Solar systems and
- * constellations come only from the SDE ingest: a reading that names one it
- * has not added yet fails on the foreign key and stores nothing, and is stored
- * whole by a later poll.
+ * What the reading points at is created first, which can call ESI. A failure
+ * there (ESI is down, or `options.withinMs` ran out) throws before anything is
+ * stored, and a later reading catches up.
  */
 export async function storeSovereigntyCampaigns(
   latest: LatestSovereigntyCampaigns,
   reading: ReadonlyMap<number, SovereigntyCampaignValues>,
   validFrom: Date,
+  options?: EnsureOptions,
 ) {
-  // One stored with the campaign's latest row is there already.
-  const allianceIds = [...reading].flatMap(([campaignId, { defenderId }]) =>
-    defenderId === null || latest.get(campaignId)?.defenderId === defenderId
-      ? []
-      : [defenderId],
-  );
-  const changes = applyReading(latest, reading, sameCampaign);
+  const storable = await withStoredReferences(latest, reading, options);
+  const changes = applyReading(latest, storable, sameCampaign);
   if (changes.length === 0) return { rows: 0, ended: 0 };
 
-  if (allianceIds.length > 0) await ensureReferences({ allianceIds });
   const { count } = await prisma.sovereigntyCampaign.createMany({
     data: changes.map(({ key, values }) => ({
       campaignId: key,

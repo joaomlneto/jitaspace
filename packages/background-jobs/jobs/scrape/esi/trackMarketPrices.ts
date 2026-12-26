@@ -48,7 +48,7 @@ export const trackMarketPrices = defineJob<Record<string, never>>({
       return { stats };
     }
 
-    const placeholderTypes = await createMissingTypes(prisma, latest, reading);
+    const placeholderTypes = await createMissingTypes(latest, reading);
     const rows = marketPriceRows(
       applyReading(latest, reading, samePrices),
       observedAt,

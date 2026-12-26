@@ -1,6 +1,7 @@
 import { getSovereigntyCampaigns } from "@jitaspace/esi-client";
 
 import { defineJob } from "../../../core";
+import { POLL_REFERENCES_MS } from "../../../helpers/ensureReferences.ts";
 import { observedAtFromLastModified } from "../../../helpers/planInsurancePriceUpdates.ts";
 import {
   loadLatestSovereigntyCampaigns,
@@ -41,7 +42,9 @@ export const trackSovereigntyCampaigns = defineJob<Record<string, never>>({
       observedAt: observedAt.toISOString(),
       campaigns: reading.size,
       ...(isNewer
-        ? await storeSovereigntyCampaigns(latest, reading, observedAt)
+        ? await storeSovereigntyCampaigns(latest, reading, observedAt, {
+            withinMs: POLL_REFERENCES_MS,
+          })
         : { newest: newest.toISOString(), rows: 0 }),
     };
     ctx.logger.info("Sovereignty campaigns run done", stats);

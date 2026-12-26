@@ -1,15 +1,16 @@
 # Checked-in OpenAPI specs. These are code-generation INPUTS: turbo.json
-# declares `swagger.json` in the `kubb:generate` task's `inputs`, so
+# declares `openapi.json` in the `kubb:generate` task's `inputs`, so
 # reformatting them rewrites ~5,000 lines of whitespace and invalidates the
-# Kubb cache for every generated client. Fetched verbatim by each package's
-# `download-schema` script — keep them byte-identical to upstream.
-**/swagger.json
+# Kubb cache for every generated client. Most are written by the package's
+# `download-schema` script — keep them exactly as it leaves them.
+**/openapi.json
 
 # Generated code: kubb clients, Prisma clients, and the ESI build metadata kubb
 # writes. Prettier only reads the ROOT .gitignore, so the per-package .gitignore
 # files that already exclude these do not reach it.
 **/src/generated/
 **/prisma/generated/
+packages/db/prisma/references.ts
 packages/esi-client/src/build-data.json
 
 # Build output and caches not already covered by .gitignore.

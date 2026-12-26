@@ -14,6 +14,7 @@ import type * as EveRef from "../helpers/everef";
 import type { EveRefHistoryPart } from "../helpers/everef";
 import type * as Track from "../jobs/scrape/esi/trackSovereigntyCampaigns";
 import type * as Backfill from "../jobs/scrape/everef/backfillSovereigntyCampaigns";
+import { storedRows } from "./utils/storedRows";
 
 // @swc/jest doesn't hoist jest.mock, so the state the factories close over is
 // declared first and the jobs are imported lazily in beforeAll. ESI and EVE
@@ -54,7 +55,15 @@ const matches = (row: Row, where: Where): boolean =>
   matchesTime(row.validFrom, where.validFrom) &&
   (where.OR?.some((or) => matches(row, or)) ?? true);
 
+/** Solar systems, constellations and alliances with no row. */
+const absent = new Set<number>();
+/** The alliances ESI has, of those. */
+const onEsi = new Set<number>();
+
 const db = {
+  alliance: storedRows(absent),
+  constellation: storedRows(absent),
+  solarSystem: storedRows(absent),
   sovereigntyCampaign: {
     groupBy: ({ where }: { where: Where }) => {
       const groups = new Map<string, Row>();
@@ -121,11 +130,26 @@ const db = {
 };
 jest.mock("../db", () => ({ prisma: db }));
 
-jest.mock("../helpers/publicContractsDb.ts", () => ({
-  ensureReferences: ({ allianceIds }: { allianceIds: number[] }) => {
-    created.push(`alliances ${allianceIds.join()}`);
-    return Promise.resolve(0);
+jest.mock("../helpers/createCorpAndItsRefs", () => ({
+  createCorpAndItsRefRecords: ({
+    missingAllianceIds,
+  }: {
+    missingAllianceIds: Set<number>;
+  }) => {
+    created.push(`alliances ${[...missingAllianceIds].join()}`);
+    for (const id of missingAllianceIds) if (onEsi.has(id)) absent.delete(id);
+    return Promise.resolve();
   },
+}));
+// The SDE has none of the ids asked for.
+jest.mock("@jitaspace/sde-client", () => ({
+  fetchSdeRecord: () =>
+    Promise.reject(
+      Object.assign(new Error("Not found"), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+    ),
 }));
 
 let esi: { data: unknown; headers: Record<string, unknown> };
@@ -228,6 +252,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   rows = [];
   created = [];
+  absent.clear();
+  onEsi.clear();
   archives.length = 0;
   esi = { data: [], headers: {} };
   beforeFile = () => Promise.resolve();
@@ -292,10 +318,58 @@ describe("esi-track-sovereignty-campaigns", () => {
   });
 
   it("creates the defenders of new campaigns before storing them", async () => {
+    absent.add(8);
+    onEsi.add(8);
     rows = [row(1, "2026-12-01T10:00:00", 0.4, 7)];
     esi.data = [campaign(1, 0.5, 7), campaign(2, 0.4, 8)];
     await poll("2026-12-01T11:00:00");
     expect(created).toEqual(["alliances 8", "campaigns 1,2"]);
+    expect(rows).toContainEqual(row(2, "2026-12-01T11:00:00", 0.4, 8));
+  });
+
+  it("stores null for an id that exists nowhere, once", async () => {
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    for (const id of [5, 6, 8]) absent.add(id);
+    esi.data = [
+      { ...campaign(1), solar_system_id: 5, constellation_id: 6 },
+      campaign(2, 0.4, 8),
+      campaign(3),
+    ];
+    await poll("2026-12-01T11:00:00");
+    const stored = [
+      {
+        ...row(1, "2026-12-01T11:00:00"),
+        solarSystemId: null,
+        constellationId: null,
+      },
+      { ...row(2, "2026-12-01T11:00:00"), defenderId: null },
+      row(3, "2026-12-01T11:00:00"),
+    ];
+    expect(sorted()).toEqual(stored);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("exist nowhere"),
+      new Map([
+        ["SolarSystem", new Set([5])],
+        ["Constellation", new Set([6])],
+        ["Alliance", new Set([8])],
+      ]),
+    );
+
+    // Still listed: neither changed nor over.
+    await expect(poll("2026-12-01T12:00:00")).resolves.toMatchObject({
+      stats: { rows: 0, ended: 0 },
+    });
+    expect(sorted()).toEqual(stored);
+
+    // The SDE and ESI have them after all.
+    absent.clear();
+    await expect(poll("2026-12-01T13:00:00")).resolves.toMatchObject({
+      stats: { rows: 2, ended: 0 },
+    });
+    expect(rows).toContainEqual(row(2, "2026-12-01T13:00:00", 0.4, 8));
+    warn.mockRestore();
   });
 
   it("takes an empty list for every campaign being over", async () => {

@@ -137,6 +137,19 @@ const transaction = jest.fn(
     return result;
   },
 );
+const steps: [string, number[]][] = [];
+/** Types the SDE does not have. */
+let unknownTypes = new Set<number>();
+jest.mock("../helpers/staticReferences.ts", () => ({
+  ensureStaticRows: (_table: string, ids: Iterable<number>) => {
+    steps.push(["ensure", [...ids]]);
+    return Promise.resolve(unknownTypes);
+  },
+  createPlaceholderTypes: (ids: Iterable<number>) => {
+    steps.push(["placeholders", [...ids]]);
+    return Promise.resolve();
+  },
+}));
 jest.mock("../db", () => ({
   prisma: {
     $transaction: (
@@ -154,6 +167,8 @@ beforeAll(async () => {
 beforeEach(() => {
   snapshots = [];
   rows = [];
+  steps.length = 0;
+  unknownTypes = new Set();
   conflicts = 0;
   conflictError = () =>
     Object.assign(new Error("write conflict"), { code: "P2034" });
@@ -341,6 +356,26 @@ describe("recordInsurancePriceSnapshot", () => {
         prices: new Map(),
       }),
     ).rejects.toThrow(/is empty/);
+  });
+
+  it("records a type the SDE does not have, once it has a placeholder", async () => {
+    unknownTypes = new Set([2]);
+    transaction.mockImplementationOnce((fn) => {
+      expect(steps).toEqual([
+        ["ensure", [1, 2]],
+        ["placeholders", [2]],
+      ]);
+      return fn(tx);
+    });
+    await recordInsurancePriceSnapshot({
+      observedAt: at(0),
+      source: "esi",
+      prices: new Map([
+        [1, prices(100)],
+        [2, prices(200)],
+      ]),
+    });
+    expect(rows.map((row) => row.typeId)).toEqual([1, 2]);
   });
 
   it("records a shorter list as listed", async () => {

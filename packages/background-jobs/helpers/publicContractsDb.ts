@@ -12,7 +12,6 @@ import type {
 
 import { prisma } from "../db";
 import { createCorpAndItsRefRecords } from "./createCorpAndItsRefs";
-import { esiNameOf } from "./refResolution";
 
 const CHUNK = 5000;
 const chunks = <T>(xs: readonly T[], size = CHUNK) => {
@@ -22,40 +21,26 @@ const chunks = <T>(xs: readonly T[], size = CHUNK) => {
 };
 
 /**
- * Store whichever issuers, issuer corporations, creators, NPC stations and
- * alliances the database lacks, so the rows written next keep their foreign
- * keys. Checked here first: the helper logs its whole status on every call.
- *
- * Fails on an alliance ESI has no name for, which the helper would store blank.
- * ESI still names those that closed.
+ * Store whichever issuers, issuer corporations, creators and NPC stations the
+ * database lacks, so the rows written next keep their foreign keys. Checked
+ * here first: the helper logs its whole status on every call.
  * @returns how many were missing.
  */
 export const ensureReferences = async ({
-  allianceIds = [],
   characterIds = [],
   corporationIds = [],
   stationIds = [],
 }: {
-  allianceIds?: number[];
   characterIds?: number[];
   corporationIds?: number[];
   stationIds?: number[];
 }) => {
-  const [alliances, characters, corporations, stations] = [
-    [...new Set(allianceIds)],
+  const [characters, corporations, stations] = [
     [...new Set(characterIds)],
     [...new Set(corporationIds)],
     [...new Set(stationIds)],
   ];
   const have = {
-    alliances: new Set(
-      (
-        await prisma.alliance.findMany({
-          select: { allianceId: true },
-          where: { allianceId: { in: alliances } },
-        })
-      ).map((a) => a.allianceId),
-    ),
     characters: new Set(
       (
         await prisma.character.findMany({
@@ -82,9 +67,6 @@ export const ensureReferences = async ({
     ),
   };
   const missing = {
-    missingAllianceIds: new Set(
-      alliances.filter((id) => !have.alliances.has(id)),
-    ),
     missingCharacterIds: new Set(
       characters.filter((id) => !have.characters.has(id)),
     ),
@@ -93,12 +75,7 @@ export const ensureReferences = async ({
     ),
     missingStationIds: new Set(stations.filter((id) => !have.stations.has(id))),
   };
-  for (const allianceId of missing.missingAllianceIds) {
-    const name = await esiNameOf(allianceId); // NOSONAR: one request at a time
-    if (!name) throw new Error(`ESI does not know alliance ${allianceId}`);
-  }
   const count =
-    missing.missingAllianceIds.size +
     missing.missingCharacterIds.size +
     missing.missingCorporationIds.size +
     missing.missingStationIds.size;

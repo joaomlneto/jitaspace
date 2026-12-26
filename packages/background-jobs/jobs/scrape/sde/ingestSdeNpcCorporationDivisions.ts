@@ -11,6 +11,7 @@ export const ingestSdeNpcCorporationDivisions = defineJob<
   IngestSdeNpcCorporationDivisionsEventPayload["data"]
 >({
   id: "ingest-sde-npc-corporation-divisions",
+  fills: "NpcCorporationDivision",
   name: "Ingest SDE NPC Corporation Divisions",
   description:
     "Download the SDE and ingest npcCorporationDivisions.yaml into the NpcCorporationDivision table.",

@@ -92,7 +92,7 @@ describe("describeEndpoint — what is included", () => {
   });
 
   it("follows $ref schemas, which is how the real spec declares them", () => {
-    // The response and its items are both refs in swagger.json, so the
+    // The response and its items are both refs in openapi.json, so the
     // array-of-objects vs array-of-scalars decision depends on resolving them.
     const document = {
       components: {

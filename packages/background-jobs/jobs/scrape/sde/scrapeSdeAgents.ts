@@ -18,6 +18,7 @@ import { createCorpAndItsRefRecords } from "../../../helpers/createCorpAndItsRef
 // Imported from the module, not the helpers barrel: the barrel pulls in ESM-only
 // deps that jest cannot load, and this job has unit tests.
 import { ingestSdeCompositeTable } from "../../../helpers/ingestSdeCompositeTable";
+import { writeWithReferences } from "../../../helpers/references";
 import { excludeObjectKeys, updateTable } from "../../../utils";
 
 export interface ScrapeAgentsEventPayload {
@@ -31,20 +32,19 @@ export interface ScrapeAgentsEventPayload {
  * Character rows it hangs off come from ESI — so unlike the pure `ingest-sde-*`
  * jobs this one is a hybrid and keeps its `scrape-` id.
  *
- * `Agent` references Character and Station, so ordering is load-bearing.
- * Characters this job needs are created by its own `createCorpAndItsRefRecords`
- * call below, but `Agent.stationId` is a non-nullable FK into Station, and
- * `ingest-sde-stations` is the only job that fills the NPC station set; before
- * it, only the handful of corporation home stations `createCorpAndItsRefRecords`
- * seeded exist, and the write fails with P2003. `bootstrap-database` therefore
- * sequences this job INTO the FK-ordered SDE loop, after `ingest-sde-stations`
- * and before `ingest-sde-agents-in-space`.
+ * `Agent` references Character and Station. Characters this job needs are
+ * created by its own `createCorpAndItsRefRecords` call below; stations, by
+ * running `ingest-sde-stations` first when any is missing (`writeWithReferences`).
+ * `bootstrap-database` sequences this job into the FK-ordered SDE loop, after
+ * `ingest-sde-stations` and before `ingest-sde-agents-in-space`, so that on a
+ * fresh database nothing has to run twice.
  *
  * AgentInSpace is deliberately not written here — `ingest-sde-agents-in-space`
  * owns that table from `agentsInSpace.yaml`.
  */
 export const scrapeSdeAgents = defineJob<ScrapeAgentsEventPayload["data"]>({
   id: "scrape-sde-agents",
+  fills: "Agent",
   name: "Scrape Agents",
   trigger: { type: "event" },
   concurrencyLimit: 1,
@@ -104,38 +104,40 @@ export const scrapeSdeAgents = defineJob<ScrapeAgentsEventPayload["data"]>({
     // SDE-owned tables below, this fetch must STAY scoped: Character is
     // ESI-owned and holds every character we have ever seen, so an unscoped
     // diff here would read millions of rows this file says nothing about.
-    const characterSdeChanges = await updateTable({
-      fetchLocalEntries: () =>
-        prisma.character.findMany({
-          where: { characterId: { in: agentCharacterIds } },
-          select: { characterId: true, ancestryId: true, isUnique: true },
-        }),
-      fetchRemoteEntries: () =>
-        Promise.resolve(
-          npcCharacters.map(({ characterId, record }) => ({
-            characterId,
-            ancestryId: optionalNumber(record.ancestryID),
-            isUnique: optionalBoolean(record.uniqueName),
-          })),
-        ),
-      batchCreate: () => Promise.resolve(),
-      batchUpdate: (entries) =>
-        Promise.all(
-          entries.map((entry) =>
-            limit(() =>
-              prisma.character.update({
-                data: {
-                  ancestryId: entry.ancestryId,
-                  isUnique: entry.isUnique,
-                },
-                where: { characterId: entry.characterId },
-              }),
+    const characterSdeChanges = await writeWithReferences(
+      "Character",
+      npcCharacters.map(({ characterId, record }) => ({
+        characterId,
+        ancestryId: optionalNumber(record.ancestryID),
+        isUnique: optionalBoolean(record.uniqueName),
+      })),
+      (rows) =>
+        updateTable({
+          fetchLocalEntries: () =>
+            prisma.character.findMany({
+              where: { characterId: { in: rows.map((r) => r.characterId) } },
+              select: { characterId: true, ancestryId: true, isUnique: true },
+            }),
+          fetchRemoteEntries: () => Promise.resolve(rows),
+          batchCreate: () => Promise.resolve(),
+          batchUpdate: (entries) =>
+            Promise.all(
+              entries.map((entry) =>
+                limit(() =>
+                  prisma.character.update({
+                    data: {
+                      ancestryId: entry.ancestryId,
+                      isUnique: entry.isUnique,
+                    },
+                    where: { characterId: entry.characterId },
+                  }),
+                ),
+              ),
             ),
-          ),
-        ),
-      batchDelete: () => Promise.resolve(),
-      idAccessor: (entry) => entry.characterId,
-    });
+          batchDelete: () => Promise.resolve(),
+          idAccessor: (entry) => entry.characterId,
+        }),
+    );
 
     // Agent, ResearchAgent and ResearchAgentSkills are written by this job and
     // nothing else, so their local fetches are deliberately unscoped: the diff
@@ -145,78 +147,83 @@ export const scrapeSdeAgents = defineJob<ScrapeAgentsEventPayload["data"]>({
     // is how four Agent rows and one ResearchAgent row outlived the
     // npcCharacters.yaml entries CCP removed. Unscoped is cheap here: roughly
     // 11k / 244 / 780 live rows.
-    const agentChanges = await updateTable({
-      fetchLocalEntries: async () =>
-        prisma.agent
-          .findMany()
-          .then((entries) =>
-            entries.map((entry) =>
-              excludeObjectKeys(entry, ["updatedAt", "createdAt"]),
-            ),
-          ),
-      fetchRemoteEntries: () =>
-        Promise.resolve(
-          agentRecords.map(({ characterId, record }) => {
-            const agentTypeId = optionalNumber(record.agent?.agentTypeID);
-            const agentDivisionId = optionalNumber(record.agent?.divisionID);
-            const level = optionalNumber(record.agent?.level);
-            if (
-              agentTypeId === null ||
-              agentDivisionId === null ||
-              level === null
-            ) {
-              throw new Error(
-                `Agent ${characterId} is missing required SDE fields (agentTypeID/divisionID/level)`,
-              );
-            }
-            return {
-              characterId,
-              agentTypeId,
-              agentDivisionId,
-              isLocator: Boolean(record.agent?.isLocator ?? false),
-              level,
-              stationId: requiredNumber(record.locationID),
-              // SDE-only fields the archive omits on a minority of NPC
-              // characters, so each lands as null rather than undefined.
-              isCeo: optionalBoolean(record.ceo),
-              startDate: optionalSdeDate(record.startDate),
-              careerId: optionalNumber(record.careerID),
-              schoolId: optionalNumber(record.schoolID),
-              specialityId: optionalNumber(record.specialityID),
-              isDeleted: false,
-            };
-          }),
-        ),
-      batchCreate: (entries) =>
-        limit(() =>
-          prisma.agent.createMany({
-            data: entries,
-          }),
-        ),
-      batchDelete: (entries) =>
-        prisma.agent.updateMany({
-          data: {
-            isDeleted: true,
-          },
-          where: {
-            characterId: {
-              in: entries.map((entry) => entry.characterId),
-            },
-          },
-        }),
-      batchUpdate: (entries) =>
-        Promise.all(
-          entries.map((entry) =>
-            limit(async () =>
-              prisma.agent.update({
-                data: entry,
-                where: { characterId: entry.characterId },
+    const agentChanges = await writeWithReferences(
+      "Agent",
+      agentRecords.map(({ characterId, record }) => {
+        const agentTypeId = optionalNumber(record.agent?.agentTypeID);
+        const agentDivisionId = optionalNumber(record.agent?.divisionID);
+        const level = optionalNumber(record.agent?.level);
+        if (
+          agentTypeId === null ||
+          agentDivisionId === null ||
+          level === null
+        ) {
+          throw new Error(
+            `Agent ${characterId} is missing required SDE fields (agentTypeID/divisionID/level)`,
+          );
+        }
+        return {
+          characterId,
+          agentTypeId,
+          agentDivisionId,
+          isLocator: Boolean(record.agent?.isLocator ?? false),
+          level,
+          stationId: requiredNumber(record.locationID),
+          // SDE-only fields the archive omits on a minority of NPC
+          // characters, so each lands as null rather than undefined.
+          isCeo: optionalBoolean(record.ceo),
+          startDate: optionalSdeDate(record.startDate),
+          careerId: optionalNumber(record.careerID),
+          schoolId: optionalNumber(record.schoolID),
+          specialityId: optionalNumber(record.specialityID),
+          isDeleted: false,
+        };
+      }),
+      (rows, isSecondWrite) =>
+        updateTable({
+          fetchLocalEntries: async () =>
+            prisma.agent
+              .findMany()
+              .then((entries) =>
+                entries.map((entry) =>
+                  excludeObjectKeys(entry, ["updatedAt", "createdAt"]),
+                ),
+              ),
+          fetchRemoteEntries: () => Promise.resolve(rows),
+          batchCreate: (entries) =>
+            limit(() =>
+              prisma.agent.createMany({
+                data: entries,
               }),
             ),
-          ),
-        ),
-      idAccessor: (e) => e.characterId,
-    });
+          // The second write only holds the agents completed since the first.
+          batchDelete: async (entries) =>
+            isSecondWrite
+              ? undefined
+              : prisma.agent.updateMany({
+                  data: {
+                    isDeleted: true,
+                  },
+                  where: {
+                    characterId: {
+                      in: entries.map((entry) => entry.characterId),
+                    },
+                  },
+                }),
+          batchUpdate: (entries) =>
+            Promise.all(
+              entries.map((entry) =>
+                limit(async () =>
+                  prisma.agent.update({
+                    data: entry,
+                    where: { characterId: entry.characterId },
+                  }),
+                ),
+              ),
+            ),
+          idAccessor: (e) => e.characterId,
+        }),
+    );
 
     const researchAgentCharacters = npcCharacters.filter((entry) =>
       isResearchAgent(entry.record),

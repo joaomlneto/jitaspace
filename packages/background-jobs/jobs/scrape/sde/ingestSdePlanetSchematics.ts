@@ -28,6 +28,7 @@ export const ingestSdePlanetSchematics = defineJob<
   IngestSdePlanetSchematicsEventPayload["data"]
 >({
   id: "ingest-sde-planet-schematics",
+  fills: "PlanetSchematic",
   name: "Ingest SDE Planet Schematics",
   description:
     "Download the SDE and ingest planetSchematics.yaml into the PlanetSchematic, PlanetSchematicType and PlanetSchematicPin tables.",

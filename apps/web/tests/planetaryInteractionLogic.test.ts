@@ -33,13 +33,18 @@ import {
   taxRatePercent,
 } from "~/components/PlanetaryInteraction/customsOffices";
 import {
+  layoutPiGraph,
+  ROW_HEIGHT,
+} from "~/components/PlanetaryInteraction/diagramLayout";
+import {
+  buildPiGraph,
+  describeNode,
   formatCycleTime,
-  schematicAnchorId,
-  schematicEntries,
-  schematicMatches,
+  tracePiGraph,
 } from "~/components/PlanetaryInteraction/schematics";
 import {
   AQUEOUS_LIQUIDS,
+  BARREN,
   BASIC_PROCESSOR,
   CATALOG,
   colony,
@@ -49,6 +54,7 @@ import {
   ELECTROLYTES,
   extractor,
   factory,
+  GAS,
   HOUR,
   IONIC_SOLUTIONS,
   LAUNCHPAD,
@@ -528,32 +534,53 @@ describe("customs offices", () => {
 });
 
 describe("schematics", () => {
-  it("annotates each schematic with its tier, rate and consumers", () => {
-    const entries = schematicEntries(CATALOG);
-    const water = entries.find((entry) => entry.schematicId === 121);
-    expect(water).toMatchObject({
-      tier: 1,
-      outputPerHour: 40,
-      usedBy: [COOLANT_SCHEMATIC],
+  const graph = buildPiGraph(CATALOG);
+  const describeId = (typeId: number) => {
+    const node = graph.get(typeId);
+    return node ? describeNode(node, graph) : undefined;
+  };
+
+  it("joins planets, resources and commodities", () => {
+    expect(graph.get(AQUEOUS_LIQUIDS)).toMatchObject({
+      tier: 0,
+      schematic: null,
+      sources: [BARREN, GAS],
+      targets: [WATER],
     });
-    expect(entries.find((entry) => entry.schematicId === 66)?.usedBy).toEqual(
-      [],
-    );
+    expect(graph.get(COOLANT)).toMatchObject({
+      schematic: COOLANT_SCHEMATIC,
+      sources: [ELECTROLYTES, WATER],
+      targets: [],
+    });
+    // Pin types are not commodities.
+    expect(graph.has(COMMAND_CENTER)).toBe(false);
   });
 
-  it("handles a schematic without an output", () => {
-    const [entry] = schematicEntries({
+  it("leaves out what a broken catalog cannot name", () => {
+    const broken = buildPiGraph({
       ...CATALOG,
       schematics: [{ ...WATER_SCHEMATIC, output: null }],
+      planets: [{ typeId: BARREN, name: "Barren", resourceTypeIds: [404] }],
     });
-    expect(entry).toMatchObject({ tier: null, usedBy: [], outputPerHour: 0 });
+    expect(broken.get(AQUEOUS_LIQUIDS)?.targets).toEqual([]);
+    expect(broken.get(BARREN)?.targets).toEqual([]);
   });
 
-  it("matches the schematic name or any commodity it touches", () => {
-    expect(schematicMatches(COOLANT_SCHEMATIC, CATALOG, "")).toBe(true);
-    expect(schematicMatches(COOLANT_SCHEMATIC, CATALOG, "cool")).toBe(true);
-    expect(schematicMatches(COOLANT_SCHEMATIC, CATALOG, " WATER ")).toBe(true);
-    expect(schematicMatches(COOLANT_SCHEMATIC, CATALOG, "ionic")).toBe(false);
+  it("follows a chain all the way both ways", () => {
+    expect(tracePiGraph(graph, WATER)).toEqual({
+      upstream: new Set([AQUEOUS_LIQUIDS, BARREN, GAS]),
+      downstream: new Set([COOLANT]),
+    });
+  });
+
+  it("puts each item's place in the chain into words", () => {
+    expect(describeId(GAS)).toBe("Has Aqueous Liquids and Ionic Solutions.");
+    expect(describeId(IONIC_SOLUTIONS)).toBe(
+      "Found on Gas planets. Used in Electrolytes.",
+    );
+    expect(describeId(COOLANT)).toBe(
+      "5 made from 40 Electrolytes and 40 Water every 1 h.",
+    );
   });
 
   it.each([
@@ -564,8 +591,72 @@ describe("schematics", () => {
   ])("formats a %p s cycle as %s", (seconds, text) => {
     expect(formatCycleTime(seconds)).toBe(text);
   });
+});
 
-  it("anchors each schematic", () => {
-    expect(schematicAnchorId(65)).toBe("schematic-65");
+describe("layoutPiGraph", () => {
+  it("puts planets first, then one column per tier", () => {
+    const { columns, height } = layoutPiGraph(buildPiGraph(CATALOG));
+
+    expect(columns.map((column) => column.tier)).toEqual([null, 0, 1, 2]);
+    expect(height).toBe(2 * ROW_HEIGHT);
+    for (const { nodes } of columns) {
+      nodes.slice(1).forEach(({ y }, index) => {
+        expect(y - (nodes[index]?.y ?? 0)).toBeGreaterThanOrEqual(ROW_HEIGHT);
+      });
+    }
+  });
+
+  it("orders the columns so lines need not cross", () => {
+    // By name, Ionic Solutions follows Aqueous Liquids but Electrolytes comes
+    // before Water, so the two lines would cross.
+    const { columns, edges } = layoutPiGraph(buildPiGraph(CATALOG));
+    const rows = (index: number) =>
+      columns[index]?.nodes.map(({ node }) => node.typeId);
+
+    expect(rows(1)?.indexOf(AQUEOUS_LIQUIDS)).toBe(rows(2)?.indexOf(WATER));
+    expect(edges).toHaveLength(3 + 2 + 2);
+  });
+
+  it("gives a line that skips a tier its own lane past the boxes", () => {
+    // A P3 made from the P2 and, as in some P4 recipes, straight from a P1.
+    const P3 = 1;
+    const { columns, edges } = layoutPiGraph(
+      buildPiGraph({
+        ...CATALOG,
+        schematics: [
+          ...CATALOG.schematics,
+          {
+            schematicId: 1,
+            name: "P3",
+            cycleTime: 3600,
+            inputs: [
+              { typeId: COOLANT, quantity: 10 },
+              { typeId: WATER, quantity: 40 },
+            ],
+            output: { typeId: P3, quantity: 3 },
+            pinTypeIds: [],
+          },
+        ],
+        types: {
+          ...CATALOG.types,
+          [P3]: { typeId: P3, name: "P3", groupId: 1, groupName: "", tier: 3 },
+        },
+      }),
+    );
+    const skipping = edges.find(({ from, to }) => from === WATER && to === P3);
+    const coolant = columns[3]?.nodes[0];
+
+    expect(skipping?.points.map((point) => point.column)).toEqual([2, 3, 4]);
+    expect(
+      Math.abs((skipping?.points[1]?.y ?? 0) - (coolant?.y ?? 0)),
+    ).toBeGreaterThan(14);
+  });
+
+  it("lays out nothing for an empty catalog", () => {
+    expect(layoutPiGraph(new Map())).toEqual({
+      columns: [],
+      edges: [],
+      height: 0,
+    });
   });
 });

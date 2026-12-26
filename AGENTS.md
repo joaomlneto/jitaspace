@@ -7,7 +7,7 @@ Big picture
 - Monorepo (Turborepo) containing two apps (apps/web, apps/cli) and many internal packages under `packages/` (db, auth, esi-client, esi-metadata, ui, eve-components, utils, etc. — `ui` is presentational only; the data-aware EVE components live in `eve-components`; components that link to app routes, such as the entity anchors, live in `apps/web/components`). Background jobs run on Trigger.dev (the `background-jobs-triggerdev` adapter over the platform-agnostic `background-jobs` package); there is no `apps/worker`. The Discord bot (`packages/discord`) answers slash commands at `apps/web/app/api/discord/interactions`. See `CLAUDE.md` for a short overview.
 - The web app (`apps/web`) is a Next.js 16 app that imports many local packages via `@jitaspace/*`. Local packages are consumed directly in source (see `apps/web/next.config.mjs` → `transpilePackages`).
 - Data layer: Prisma (packages/db) with a large schema at `packages/db/prisma/schema.prisma`. Database client is generated into the package (run `pnpm db:generate`). The database is PostgreSQL, reached through `DATABASE_URL`; the code assumes nothing about where it is hosted (see CLAUDE.md → "Database").
-- API clients: generated with Kubb from OpenAPI specs (see `packages/esi-client/kubb.config.ts` and `packages/*-client/*/swagger.json`). Generated code lives under each client package (e.g. `packages/esi-client/src/generated`). Do NOT edit generated files.
+- API clients: generated with Kubb from OpenAPI specs (see `packages/esi-client/kubb.config.ts` and `packages/*-client/*/openapi.json`). Generated code lives under each client package (e.g. `packages/esi-client/src/generated`). Do NOT edit generated files.
 - Auth: Custom EVE Online SSO OAuth2 flow (authorization code + PKCE) in `packages/auth` (entry: `packages/auth/index.ts`, flow in `packages/auth/src/oauth/`). Token exchange/refresh helpers live in `packages/auth-utils`.
 
 Essential conventions (project-specific)
@@ -55,7 +55,7 @@ pnpm db:diff   # read-only: review what would change
 pnpm db:push   # apply it — BEFORE merging the PR that changes the schema
 ```
 
-> Deploys run `db:generate` only. `db:push` reconciles the database down to the schema on the commit being deployed, so running it from a build makes any PR branched before a schema-adding PR propose **dropping** the newer tables — that broke 18 production deploys in 2026-08. Never pass `--accept-data-loss` to get past it, and note that `db:push` hits whatever `DATABASE_URL` names — in the root `.env` that is production. Push as the role that owns the tables, on port 5432; any other role stops at `must be owner of table` (CLAUDE.md → "Push as the role that owns the tables").
+> Deploys run `db:generate` only. `db:push` reconciles the database down to the schema on the commit being deployed, so running it from a build makes any PR branched before a schema-adding PR propose **dropping** the newer tables — that broke 18 production deploys in 2026-08. Never pass `--accept-data-loss` to get past it, and note that `db:push` hits whatever `DATABASE_URL` names — in the root `.env` that is production. Push as the role that owns the tables, on port 5432; any other role stops at `must be owner of table` (CLAUDE.md → "Push as the role that owns the tables"). A new foreign key is not added with `db:push`, and a push from a branch without it drops it unasked (CLAUDE.md → "Adding a foreign key").
 >
 > Forgetting to push used to be **silent**: under `cacheComponents` a page that catches its own database error prerenders as a 404 with a green build. The nine routes that did this were fixed on 2026-08-30 and now let the read throw, so this class fails loudly — never reintroduce a `catch` around a database read inside a `"use cache"` scope, because `notFound()` is a _successful_ render that Next stores and serves for the whole `cacheLife`. See CLAUDE.md → "Never catch a database error inside a `"use cache"` scope", and "Applying schema changes to the database" for the push workflow, and "Production database" for the connection rules.
 
@@ -106,14 +106,14 @@ Integration points & gotchas
 - Prisma codegen: `packages/db/prisma/schema.prisma` is large and authoritative. Running `pnpm db:generate` writes the client into the package. CI must run this before builds/tests that import `@jitaspace/db`.
 - Next.js local packages: `transpilePackages` is how Next allows importing packages without publishing a compiled build. When adding a new `@jitaspace/*` package used by `apps/web`, add it to `transpilePackages` if it exports source TypeScript.
 - Environment validation: `apps/web/next.config.mjs` imports `./env` unless `SKIP_ENV_VALIDATION` is set. For automated agents running builds or linters in environments without secrets, set `SKIP_ENV_VALIDATION=1`.
-- Do not edit generated clients under `packages/*-client/src/generated` or the `packages/*-client/swagger.json` sources without understanding kubb generation.
+- Do not edit generated clients under `packages/*-client/src/generated` or the `packages/*-client/openapi.json` sources without understanding kubb generation.
 
 Where to look first (quick file map for agents)
 
 - Root: `package.json` (scripts, pnpm enforcement), `CLAUDE.md` (project overview)
 - Web app: `apps/web/next.config.mjs`, `apps/web/env.ts`, `apps/web/package.json`, `apps/web/README.md`
 - DB: `packages/db/prisma/schema.prisma`, `packages/db/package.json`
-- ESI client generation: `packages/esi-client/kubb.config.ts`, `packages/esi-client/package.json`, `packages/esi-client/swagger.json`
+- ESI client generation: `packages/esi-client/kubb.config.ts`, `packages/esi-client/package.json`, `packages/esi-client/openapi.json`
 - Auth: `packages/auth/index.ts`, flow in `packages/auth/src/oauth/`
 - Tooling: `tooling/eslint`, `tooling/prettier`, `tooling/tsconfig`
 
@@ -139,7 +139,7 @@ Changesets — documenting changes
 
 Safety and change rules for automated agents
 
-- Never change generated files directly. Instead edit the source (Prisma schema, OpenAPI swagger, kubb config, or generator config) and run the appropriate `db:generate`/`kubb:generate` task.
+- Never change generated files directly. Instead edit the source (Prisma schema, OpenAPI spec, kubb config, or generator config) and run the appropriate `db:generate`/`kubb:generate` task.
 - When adding new dependencies, prefer adding them to the appropriate package's package.json (not root) and use workspace specifiers for internal packages (`workspace:*`).
 - Respect env-sensitive code paths (SKIP_ENV_VALIDATION) and avoid committing secrets. Use `.env.example` as the template for required variables.
 

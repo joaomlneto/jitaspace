@@ -2,6 +2,7 @@ import type { NpcCorporationRecord } from "./npcCorporationTransforms";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
+  fillReferences,
   ingestSdeCompositeTable,
   ingestSdeTable,
   loadSdeFiles,
@@ -25,11 +26,10 @@ export interface IngestSdeNpcCorporationsEventPayload {
  *
  * 1. `Corporation` also holds every player corporation, and its `memberCount` /
  *    `name` are required columns the SDE does not supply (`memberCount` is not in
- *    the file at all). So this job must never CREATE a row: it scopes itself to
- *    corporation ids that already exist locally. When scrape-esi-npc-corporations
- *    creates an NPC corporation it sends this job, so the new row gets its SDE
- *    columns without waiting for the next build. `ingestSdeTable` already bounds
- *    its diff to the ids it is given, so nothing outside that set is soft-deleted.
+ *    the file at all). So this job never creates a row from the file: it has the
+ *    missing corporations created from ESI first, and then fills in the SDE
+ *    columns of the ones that exist. `ingestSdeTable` already bounds its diff to
+ *    the ids it is given, so nothing outside that set is soft-deleted.
  * 2. `ceoID`, `taxRate` and `tickerName` are deliberately not taken from the SDE —
  *    ESI owns `ceoId` / `taxRate` / `ticker` for all corporations, and writing them
  *    from here would make the two scrapers fight over the same columns.
@@ -48,17 +48,10 @@ export const ingestSdeNpcCorporations = defineJob<
     const start = performance.now();
     const files = await loadSdeFiles(["npcCorporations.yaml"]);
     const all = files["npcCorporations.yaml"];
-    // Guarded against the Faction table rather than factions.yaml: `factionId`
-    // is a foreign key, and this job also runs on its own, possibly before
-    // ingest-sde-factions has created a faction a new build adds.
-    const factionIds = new Set(
-      await prisma.faction
-        .findMany({ select: { factionId: true } })
-        .then((rows) => rows.map(({ factionId }) => factionId)),
-    );
 
-    // Only corporations that already exist — see the note above.
+    // Only corporations that exist — see the note above.
     const sdeIds = Object.keys(all).map(Number);
+    await fillReferences("Corporation", sdeIds);
     const existing = new Set(
       await prisma.corporation
         .findMany({
@@ -78,7 +71,7 @@ export const ingestSdeNpcCorporations = defineJob<
       records,
       idField: "corporationId",
       delegate: prisma.corporation,
-      toRow: (record, id) => toSdeCorporationRow(record, id, factionIds),
+      toRow: toSdeCorporationRow,
     });
 
     // Clear the Faction Warfare enlistments `factionId` held before ESI's rename

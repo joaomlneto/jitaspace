@@ -85,11 +85,7 @@ export const backfillEveRefMarketPrices =
           loadLatest: async (before) =>
             (await loadLatestMarketPrices(prisma, before)).latest,
           store: async (latest, reading, validFrom) => {
-            const placeholderTypes = await createMissingTypes(
-              prisma,
-              latest,
-              reading,
-            );
+            const placeholderTypes = await createMissingTypes(latest, reading);
             const rows = marketPriceRows(
               applyReading(latest, reading, samePrices),
               validFrom,
