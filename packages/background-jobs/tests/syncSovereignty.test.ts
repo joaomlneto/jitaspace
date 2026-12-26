@@ -72,12 +72,13 @@ const logger = {
 const held = (
   solarSystemId: number,
   allianceId: number,
+  corporationId = 98000001,
 ): SovereigntySystemsSolarsystem => ({
   solar_system_id: solarSystemId,
   claim: {
     alliance: {
       alliance_id: allianceId,
-      corporation_id: 98000001,
+      corporation_id: corporationId,
       claimed_since: "2020-01-01T00:00:00Z",
       is_capital_system: false,
       sovereignty_hub: { id: 1030000000000 + solarSystemId },
@@ -246,11 +247,8 @@ describe("syncSovereignty", () => {
   it("still writes the other claims when ESI fails for one holder", async () => {
     createCorpAndItsRefRecords.mockRejectedValue(new Error("502"));
     knownAllianceIds = [10];
-    const other = held(3, 10);
-    if (!other.claim.alliance) throw new Error("not an alliance claim");
-    other.claim.alliance.corporation_id = 98000002;
     absentCorporations.add(98000002);
-    esiSystems = [held(1, 10), held(2, 99), other];
+    esiSystems = [held(1, 10), held(2, 99), held(3, 10, 98000002)];
     const result = await syncSovereignty({ solarSystems: esiSystems, logger });
 
     expect(sovCreateMany).toHaveBeenCalledWith({
