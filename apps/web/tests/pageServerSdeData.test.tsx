@@ -10,7 +10,8 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 type Row = Record<string, unknown> | null;
 
 const solarSystemFindUnique = jest.fn<(args?: unknown) => Promise<Row>>();
-const typeFindUniqueOrThrow = jest.fn<(args?: unknown) => Promise<Row>>();
+const factionFindUnique = jest.fn<(args?: unknown) => Promise<Row>>();
+const typeFindUnique = jest.fn<(args?: unknown) => Promise<Row>>();
 const typeAttributeFindMany =
   jest.fn<(args?: unknown) => Promise<Record<string, unknown>[]>>();
 const typeFindMany =
@@ -27,12 +28,17 @@ const dogmaEffectModifierFindMany =
   jest.fn<(args?: unknown) => Promise<Record<string, unknown>[]>>();
 const dogmaAttributeFindMany =
   jest.fn<(args?: unknown) => Promise<Record<string, unknown>[]>>();
+const dogmaEffectCategoryFindMany =
+  jest.fn<(args?: unknown) => Promise<Record<string, unknown>[]>>();
+
+const insurancePriceFindFirst = jest.fn<(args?: unknown) => Promise<Row>>();
 
 jest.mock("~/lib/db", () => ({
   prisma: {
     solarSystem: { findUnique: (a?: unknown) => solarSystemFindUnique(a) },
+    faction: { findUnique: (a?: unknown) => factionFindUnique(a) },
     type: {
-      findUniqueOrThrow: (a?: unknown) => typeFindUniqueOrThrow(a),
+      findUnique: (a?: unknown) => typeFindUnique(a),
       findMany: (a?: unknown) => typeFindMany(a),
     },
     typeAttribute: { findMany: (a?: unknown) => typeAttributeFindMany(a) },
@@ -43,7 +49,12 @@ jest.mock("~/lib/db", () => ({
     dogmaEffectModifier: {
       findMany: (a?: unknown) => dogmaEffectModifierFindMany(a),
     },
+    dogmaEffectCategory: {
+      findMany: (a?: unknown) => dogmaEffectCategoryFindMany(a),
+    },
     dogmaAttribute: { findMany: (a?: unknown) => dogmaAttributeFindMany(a) },
+    // No insurance for any item here: a failing read would degrade the page.
+    insurancePrice: { findFirst: (a?: unknown) => insurancePriceFindFirst(a) },
   },
 }));
 
@@ -54,12 +65,12 @@ jest.mock("next/cache", () => ({
   cacheTag: () => undefined,
 }));
 
-// The type route reads the item's change history from the history database;
-// stub that read, which this suite does not exercise.
-jest.mock("~/lib/history-entity-page", () => ({
-  loadEntityHistory: () => Promise.resolve(null),
-}));
 jest.mock("~/components/PageSkeleton", () => ({ PageSkeleton: () => null }));
+
+// A part the type page renders without keeps that render out of its ISR cache
+// with `connection()`.
+const connection = jest.fn(() => Promise.resolve());
+jest.mock("next/server", () => ({ connection: () => connection() }));
 
 // Each client page is replaced by a stub; the assertions read the props off the
 // element the server half produced, so the stub itself renders nothing.
@@ -95,29 +106,71 @@ async function runRoute(
   const resolved = await (child.type as (p: unknown) => Promise<ReactElement>)(
     child.props,
   );
-  // The resolved element is <Probe {...props} />; read the props straight off it.
-  return resolved.props as Record<string, unknown>;
+  // The resolved element is <Probe {...props} />, or the type page's
+  // <NuqsAdapter> around it; read the props straight off the probe.
+  const element =
+    resolved.type === probe
+      ? resolved
+      : (resolved.props as { children: ReactElement }).children;
+  return element.props as Record<string, unknown>;
 }
 
 beforeEach(() => {
   solarSystemFindUnique.mockReset();
-  typeFindUniqueOrThrow.mockReset();
+  factionFindUnique.mockReset().mockResolvedValue({ name: "Caldari State" });
+  typeFindUnique.mockReset();
   typeAttributeFindMany.mockReset().mockResolvedValue([]);
   typeFindMany.mockReset().mockResolvedValue([]);
   typeEffectFindMany.mockReset().mockResolvedValue([]);
   metaGroupFindMany.mockReset().mockResolvedValue([]);
   typeListEntryFindMany.mockReset().mockResolvedValue([]);
   dogmaEffectFindMany.mockReset().mockResolvedValue([]);
+  dogmaEffectCategoryFindMany.mockReset().mockResolvedValue([]);
   dogmaEffectModifierFindMany.mockReset().mockResolvedValue([]);
   dogmaAttributeFindMany.mockReset().mockResolvedValue([]);
+  insurancePriceFindFirst.mockReset().mockResolvedValue(null);
+  connection.mockClear();
   globalThis.fetch = jest.fn(() =>
-    Promise.resolve({ status: 200, json: () => Promise.resolve([]) }),
+    Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve([]) }),
   ) as unknown as typeof globalThis.fetch;
 });
 
 describe("system route server data", () => {
   const columns = {
     name: "Jita",
+    securityStatus: "0.945913",
+    securityClass: "B",
+    star: {
+      starId: 40009076,
+      typeId: 3796,
+      spectralClass: "K2 V",
+      temperature: "3953",
+    },
+    Planet: [
+      {
+        planetId: 40009077,
+        name: "Jita I",
+        typeId: 2016,
+        _count: { moons: 2, asteroidBelts: 1 },
+      },
+    ],
+    stargates: [
+      {
+        stargateId: 50001248,
+        typeId: 16,
+        DestinationStargate: {
+          solarSystem: {
+            solarSystemId: 30000144,
+            name: "Perimeter",
+            securityStatus: "0.9531",
+          },
+        },
+      },
+      { stargateId: 50001249, typeId: 16, DestinationStargate: null },
+    ],
+    stations: [
+      { stationId: 60003760, name: "Jita IV - Moon 4", typeId: 52678 },
+    ],
     luminosity: 1.5,
     radius: 100,
     wormholeClassId: null,
@@ -125,7 +178,12 @@ describe("system route server data", () => {
     positionY: 2,
     positionZ: 3,
     factionId: 500001,
-    constellation: { factionId: null, region: { factionId: null } },
+    constellation: {
+      constellationId: 20000020,
+      name: "Kimotoro",
+      factionId: null,
+      region: { regionId: 10000002, name: "The Forge", factionId: null },
+    },
     isHub: true,
     isBorder: null,
     isFringe: false,
@@ -143,11 +201,48 @@ describe("system route server data", () => {
 
     expect(props.systemName).toBe("Jita");
     expect(props.sde).toEqual({
+      // Decimal columns become plain numbers: a Decimal cannot cross to the
+      // client page.
+      securityStatus: 0.945913,
+      securityClass: "B",
+      constellation: { id: 20000020, name: "Kimotoro" },
+      region: { id: 10000002, name: "The Forge" },
+      star: {
+        starId: 40009076,
+        name: "Jita - Star",
+        typeId: 3796,
+        spectralClass: "K2 V",
+        temperature: 3953,
+      },
+      planets: [
+        {
+          planetId: 40009077,
+          name: "Jita I",
+          typeId: 2016,
+          moonCount: 2,
+          beltCount: 1,
+        },
+      ],
+      stargates: [
+        {
+          stargateId: 50001248,
+          typeId: 16,
+          destination: {
+            id: 30000144,
+            name: "Perimeter",
+            securityStatus: 0.9531,
+          },
+        },
+        { stargateId: 50001249, typeId: 16, destination: null },
+      ],
+      stations: [
+        { stationId: 60003760, name: "Jita IV - Moon 4", typeId: 52678 },
+      ],
       luminosity: 1.5,
       radius: 100,
       wormholeClassId: null,
       position: { x: 1, y: 2, z: 3 },
-      factionId: 500001,
+      faction: { id: 500001, name: "Caldari State" },
       // Null flags normalize to false — FlagChip takes a plain boolean.
       isHub: true,
       isBorder: false,
@@ -178,10 +273,19 @@ describe("system route server data", () => {
       systemId: "30000142",
     });
 
-    expect((fromConstellation.sde as { factionId: unknown }).factionId).toBe(
-      500001,
-    );
-    expect((fromRegion.sde as { factionId: unknown }).factionId).toBe(500004);
+    expect(fromConstellation.sde).toMatchObject({ faction: { id: 500001 } });
+    expect(fromRegion.sde).toMatchObject({ faction: { id: 500004 } });
+  });
+
+  it("looks up no faction for a system that has none", async () => {
+    solarSystemFindUnique.mockResolvedValue({ ...columns, factionId: null });
+
+    const props = await runRoute("~/app/system/[systemId]/page", {
+      systemId: "30000142",
+    });
+
+    expect(props.sde).toMatchObject({ faction: null });
+    expect(factionFindUnique).not.toHaveBeenCalled();
   });
 
   it("reports a null position when a coordinate is missing", async () => {
@@ -221,7 +325,7 @@ describe("system route server data", () => {
 
 describe("type route dogma metadata", () => {
   beforeEach(() => {
-    typeFindUniqueOrThrow.mockResolvedValue({
+    typeFindUnique.mockResolvedValue({
       typeId: 587,
       name: "Rifter",
       description: "A frigate.",
@@ -235,6 +339,8 @@ describe("type route dogma metadata", () => {
     typeAttributeFindMany.mockResolvedValue([
       {
         attributeId: 9,
+        value: 350,
+        type: { radius: 31 },
         attribute: {
           displayName: "Structure Hitpoints",
           name: "hp",
@@ -254,6 +360,7 @@ describe("type route dogma metadata", () => {
     expect(props.dogmaMeta).toEqual({
       attributes: {
         9: {
+          value: 350,
           displayName: "Structure Hitpoints",
           name: "hp",
           iconId: 1389,
@@ -264,13 +371,42 @@ describe("type route dogma metadata", () => {
       unitSymbols: { 113: "HP" },
       categoryNames: { 7: "Armor" },
       effects: {},
+      effectCategories: {},
     });
+  });
+
+  it("takes the radius from the type, whose dogma copy can be stale", async () => {
+    const attribute = {
+      displayName: "Radius",
+      name: "radius",
+      iconId: null,
+      unitId: null,
+      attributeCategoryId: null,
+      DogmaUnit: null,
+      attributeCategory: null,
+    };
+    const readRadius = async (radius: number | null) => {
+      typeAttributeFindMany.mockResolvedValue([
+        { attributeId: 162, value: 1, type: { radius }, attribute },
+      ]);
+      const props = await runRoute("~/app/type/[typeId]/page", {
+        typeId: "587",
+      });
+      return (
+        props.dogmaMeta as { attributes: Record<number, { value: number }> }
+      ).attributes[162]?.value;
+    };
+
+    expect(await readRadius(1000)).toBe(1000);
+    expect(await readRadius(null)).toBe(1);
   });
 
   it("falls back to the unit's plain name when its symbol is blank", async () => {
     typeAttributeFindMany.mockResolvedValue([
       {
         attributeId: 9,
+        value: 350,
+        type: { radius: 31 },
         attribute: {
           displayName: null,
           name: "hp",
@@ -302,6 +438,8 @@ describe("type route dogma metadata", () => {
     typeAttributeFindMany.mockResolvedValue([
       {
         attributeId: 9,
+        value: 350,
+        type: { radius: 31 },
         attribute: {
           displayName: "Mass",
           name: "mass",
@@ -327,15 +465,18 @@ describe("type route dogma metadata", () => {
     typeEffectFindMany.mockResolvedValue([
       {
         effectId: 11,
+        isDefault: true,
         effect: {
           name: "loPower",
           displayName: "Low power",
           description: "Requires a low power slot",
           customDescription: "Ignored: CCP wrote one.",
+          effectCategoryId: 0,
         },
       },
       {
         effectId: 5189,
+        isDefault: false,
         effect: {
           name: "trackingSpeedBonusEffectLasers",
           displayName: null,
@@ -345,6 +486,7 @@ describe("type route dogma metadata", () => {
       },
       {
         effectId: 16,
+        isDefault: false,
         effect: {
           name: "online",
           displayName: "  ",
@@ -360,17 +502,46 @@ describe("type route dogma metadata", () => {
 
     expect((props.dogmaMeta as { effects: unknown }).effects).toEqual({
       11: {
+        isDefault: true,
         name: "Low power",
         description: { text: "Requires a low power slot", source: "ccp" },
+        categoryId: 0,
       },
       5189: {
+        isDefault: false,
         name: "trackingSpeedBonusEffectLasers",
         description: {
           text: "Increases the Turret Tracking of lasers.",
           source: "ai",
         },
       },
-      16: { name: "online", description: undefined },
+      16: { isDefault: false, name: "online", description: undefined },
+    });
+  });
+
+  it("sends the effect categories to group the effects by", async () => {
+    dogmaEffectCategoryFindMany.mockResolvedValue([
+      {
+        effectCategoryId: 4,
+        name: "dgmEffOnline",
+        customName: "Online",
+        customDescription: "Applies while a module is online.",
+      },
+    ]);
+
+    const props = await runRoute("~/app/type/[typeId]/page", {
+      typeId: "587",
+    });
+
+    expect(
+      (props.dogmaMeta as { effectCategories: unknown }).effectCategories,
+    ).toEqual({
+      4: {
+        effectCategoryId: 4,
+        name: "dgmEffOnline",
+        customName: "Online",
+        customDescription: "Applies while a module is online.",
+      },
     });
   });
 
@@ -386,7 +557,10 @@ describe("type route dogma metadata", () => {
       unitSymbols: {},
       categoryNames: {},
       effects: {},
+      effectCategories: {},
     });
+    // Served, but kept out of the ISR cache so the next request retries.
+    expect(connection).toHaveBeenCalled();
   });
 });
 
@@ -406,7 +580,7 @@ describe("type route variations", () => {
   ) => ({ typeId, name, metaGroupId, metaLevel, group: { categoryId: 7 } });
 
   it("lists the base item's family by meta level, with meta group names", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(3839));
+    typeFindUnique.mockResolvedValue(typeRow(3839));
     typeFindMany.mockResolvedValue([
       variationRow(31930, "Caldari Navy Large Shield Extender", 4, 8),
       variationRow(3841, "Large Shield Extender II", 2, 5),
@@ -469,7 +643,7 @@ describe("type route variations", () => {
   });
 
   it("treats an item without a parent as the base of its family", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(null));
+    typeFindUnique.mockResolvedValue(typeRow(null));
 
     await runRoute("~/app/type/[typeId]/page", { typeId: "3841" });
 
@@ -483,7 +657,7 @@ describe("type route variations", () => {
   });
 
   it("returns nothing, and skips the meta group lookup, for a lone item", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(null));
+    typeFindUnique.mockResolvedValue(typeRow(null));
     typeFindMany.mockResolvedValue([
       variationRow(3841, "Large Shield Extender II", 2, 5),
     ]);
@@ -497,7 +671,7 @@ describe("type route variations", () => {
   });
 
   it("hides the tab rather than failing the page when the query fails", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(3839));
+    typeFindUnique.mockResolvedValue(typeRow(3839));
     typeFindMany.mockRejectedValue(new Error("connection lost"));
 
     const props = await runRoute("~/app/type/[typeId]/page", {
@@ -505,7 +679,9 @@ describe("type route variations", () => {
     });
 
     expect(props.variations).toEqual([]);
-    expect(props.typeName).toBe("Large Shield Extender II");
+    expect(props.type).toMatchObject({ name: "Large Shield Extender II" });
+    // Served, but kept out of the ISR cache so the next request retries.
+    expect(connection).toHaveBeenCalled();
   });
 });
 
@@ -533,7 +709,7 @@ describe("type route type lists", () => {
   });
 
   it("looks up rules naming the type, its group or its category", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow);
+    typeFindUnique.mockResolvedValue(typeRow);
     typeListEntryFindMany.mockResolvedValue([
       rule(10, true, "category", 6, "KillreportEligable"),
       rule(41, true, "category", 6, "Ships only - NOT Capsules"),
@@ -578,7 +754,7 @@ describe("type route type lists", () => {
   });
 
   it("hides the tab rather than failing the page when the query fails", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow);
+    typeFindUnique.mockResolvedValue(typeRow);
     typeListEntryFindMany.mockRejectedValue(new Error("connection lost"));
 
     const props = await runRoute("~/app/type/[typeId]/page", {
@@ -586,7 +762,9 @@ describe("type route type lists", () => {
     });
 
     expect(props.typeLists).toEqual([]);
-    expect(props.typeName).toBe("Capsule");
+    expect(props.type).toMatchObject({ name: "Capsule" });
+    // Served, but kept out of the ISR cache so the next request retries.
+    expect(connection).toHaveBeenCalled();
   });
 });
 
@@ -632,7 +810,7 @@ describe("type route NPC combat stats", () => {
     });
 
   it("computes an NPC's damage, with its missile's, and hit points", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(11));
+    typeFindUnique.mockResolvedValue(typeRow(11));
     mockAttributes();
 
     const props = await runRoute("~/app/type/[typeId]/page", {
@@ -653,7 +831,7 @@ describe("type route NPC combat stats", () => {
   });
 
   it("computes a drone's, with what its effects say it does", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue({
+    typeFindUnique.mockResolvedValue({
       ...typeRow(18),
       typeId: 23536,
       name: "Berserker SW-900",
@@ -696,7 +874,7 @@ describe("type route NPC combat stats", () => {
 
   it("leaves out a drone that neither shoots nor does anything else", async () => {
     // A mutated drone's template: hit points, but no weapon and no effect.
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(18));
+    typeFindUnique.mockResolvedValue(typeRow(18));
     typeAttributeFindMany.mockImplementation((args) => {
       const query = args as { select: Record<string, unknown> };
       return Promise.resolve(
@@ -714,7 +892,7 @@ describe("type route NPC combat stats", () => {
   });
 
   it("leaves anything that is not an NPC without combat stats", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(6));
+    typeFindUnique.mockResolvedValue(typeRow(6));
     mockAttributes();
 
     const props = await runRoute("~/app/type/[typeId]/page", {
@@ -725,7 +903,7 @@ describe("type route NPC combat stats", () => {
   });
 
   it("drops the combat stats when the query fails", async () => {
-    typeFindUniqueOrThrow.mockResolvedValue(typeRow(11));
+    typeFindUnique.mockResolvedValue(typeRow(11));
     typeAttributeFindMany.mockRejectedValue(new Error("connection lost"));
 
     const props = await runRoute("~/app/type/[typeId]/page", {
@@ -733,5 +911,102 @@ describe("type route NPC combat stats", () => {
     });
 
     expect(props.npcStats).toBeNull();
+    expect(connection).toHaveBeenCalled();
+  });
+});
+
+describe("type route item row", () => {
+  const rifter = {
+    typeId: 587,
+    name: "Rifter",
+    description: "A frigate.",
+    published: true,
+    volume: 27289,
+    packagedVolume: 2500,
+    capacity: 140,
+    mass: 1067000,
+    radius: 31,
+    portionSize: 1,
+    marketGroup: { marketGroupId: 64, name: "Minmatar" },
+    variationParentTypeId: null,
+    groupId: 25,
+    group: { name: "Frigate", categoryId: 6, category: { name: "Ship" } },
+  };
+
+  it("caches a complete render: nothing degraded, so no connection()", async () => {
+    typeFindUnique.mockResolvedValue(rifter);
+
+    const props = await runRoute("~/app/type/[typeId]/page", {
+      typeId: "587",
+    });
+
+    // What only our database can give a crawler: ESI's robots.txt bars it.
+    expect(props.type).toEqual({
+      typeId: 587,
+      name: "Rifter",
+      description: "A frigate.",
+      published: true,
+      volume: 27289,
+      packagedVolume: 2500,
+      capacity: 140,
+      mass: 1067000,
+      radius: 31,
+      portionSize: 1,
+      group: { id: 25, name: "Frigate" },
+      category: { id: 6, name: "Ship" },
+      marketGroup: { id: 64, name: "Minmatar" },
+    });
+    expect(connection).not.toHaveBeenCalled();
+  });
+
+  // The insurance read is hourly, and the page revalidates on its shortest
+  // read: asking for every item would re-render each item page hourly.
+  it("reads insurance prices for ships only", async () => {
+    typeFindUnique.mockResolvedValue(rifter);
+    await runRoute("~/app/type/[typeId]/page", { typeId: "587" });
+    expect(insurancePriceFindFirst).toHaveBeenCalledTimes(1);
+
+    insurancePriceFindFirst.mockClear();
+    typeFindUnique.mockResolvedValue({
+      ...rifter,
+      typeId: 34,
+      name: "Tritanium",
+      groupId: 18,
+      group: { name: "Mineral", categoryId: 4, category: { name: "Material" } },
+    });
+    const props = await runRoute("~/app/type/[typeId]/page", { typeId: "34" });
+    expect(insurancePriceFindFirst).not.toHaveBeenCalled();
+    expect(props.insurance).toBeNull();
+  });
+
+  it("404s an item the SDE does not have", async () => {
+    typeFindUnique.mockResolvedValue(null);
+
+    await expect(
+      runRoute("~/app/type/[typeId]/page", { typeId: "587" }),
+    ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+  });
+
+  // The page is cached whole (ISR), and a notFound() is stored like any page:
+  // the old catch would have served a 404 for as long as the cache kept it.
+  it("lets a query failure escape instead of treating it as a missing item", async () => {
+    typeFindUnique.mockRejectedValue(new Error("connection lost"));
+
+    await expect(
+      runRoute("~/app/type/[typeId]/page", { typeId: "587" }),
+    ).rejects.toThrow("connection lost");
+  });
+
+  it("lists a placeholder id that 404s without a query, for ISR", async () => {
+    const { generateStaticParams } = require("~/app/type/[typeId]/page") as {
+      generateStaticParams: () => { typeId: string }[];
+    };
+    const params = generateStaticParams();
+    expect(params).toEqual([{ typeId: "0" }]);
+
+    await expect(
+      runRoute("~/app/type/[typeId]/page", params[0]!),
+    ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(typeFindUnique).not.toHaveBeenCalled();
   });
 });

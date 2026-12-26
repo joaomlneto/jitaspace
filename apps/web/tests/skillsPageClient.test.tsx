@@ -26,6 +26,7 @@ jest.mock("~/components/ScopeGuard", () => ({
   ScopeGuard: ({ children }: { children?: React.ReactNode }) => (
     <div data-testid="scope-guard">{children}</div>
   ),
+  scopeGuardFeature: () => undefined,
 }));
 
 jest.mock("~/components/Skills", () => ({

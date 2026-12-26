@@ -1,6 +1,7 @@
 "use client";
 
 import type { RichTextEditorProps } from "@mantine/tiptap";
+import { useMounted } from "@mantine/hooks";
 import { openModal } from "@mantine/modals";
 
 import {
@@ -12,6 +13,7 @@ import {
 } from "@jitaspace/tiptap-eve";
 
 import { DnaShipFittingCard } from "~/components/Fitting";
+import { stripEveMarkup } from "~/lib/eveMarkup";
 import styles from "./MailMessageViewer.module.css";
 
 type MailMessageViewerProps = Omit<
@@ -27,7 +29,29 @@ type MailMessageViewerProps = Omit<
   channelLinkColor?: string;
 };
 
-export function MailMessageViewer({
+/** The text without its formatting. */
+function PlainMessage({ content }: Readonly<{ content: string }>) {
+  return <div className={styles.content}>{stripEveMarkup(content)}</div>;
+}
+
+/**
+ * Shows the plain text on the server and until the page has loaded, so that it
+ * is in the HTML search engines read, then the formatted text.
+ *
+ * The editor must not even start on the server: TipTap's hook calls
+ * `Math.random()`, and Next leaves whatever does that out of a cached page, up
+ * to the nearest `<Suspense>`. On the entity pages that is the whole page.
+ */
+export function MailMessageViewer(props: MailMessageViewerProps) {
+  const mounted = useMounted();
+  return mounted ? (
+    <FormattedMessage {...props} />
+  ) : (
+    <PlainMessage content={props.content} />
+  );
+}
+
+function FormattedMessage({
   content,
   internalLinkColor = "#d98d00",
   externalLinkColor = "#ffd700",
@@ -53,17 +77,20 @@ export function MailMessageViewer({
     return externalLinkColor;
   };
 
-  // `editor` is null on the first render (TipTap creates it in an effect after
-  // mount; see useEveEditor). Render empty until then — the editor re-renders
-  // this component with the real HTML once it exists.
-  const html = (editor?.getHTML() ?? "").replace(
-    /<a\b([^>]*)\bhref="([^"]*)"([^>]*)>/g,
-    (_, before: string, href: string, after: string) => {
-      const translatedHref = renderEveHref(href);
-      const color = getLinkColor(href, translatedHref);
-      return `<a${before}href="${translatedHref}"${after} style="color:${color};font-weight:600;">`;
-    },
-  );
+  // `editor` is null on the first render: TipTap creates it in an effect after
+  // mount (see useEveEditor), then re-renders this component.
+  if (!editor) return <PlainMessage content={content} />;
+
+  const html = editor
+    .getHTML()
+    .replace(
+      /<a\b([^>]*)\bhref="([^"]*)"([^>]*)>/g,
+      (_, before: string, href: string, after: string) => {
+        const translatedHref = renderEveHref(href);
+        const color = getLinkColor(href, translatedHref);
+        return `<a${before}href="${translatedHref}"${after} style="color:${color};font-weight:600;">`;
+      },
+    );
 
   const handleLinkInteraction = (
     e: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>,

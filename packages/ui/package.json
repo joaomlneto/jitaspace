@@ -1,7 +1,7 @@
 {
   "name": "@jitaspace/ui",
   "description": "UI components for JitaSpace",
-  "version": "1.0.0",
+  "version": "1.2.2",
   "private": true,
   "type": "module",
   "main": "./index.ts",
@@ -24,7 +24,7 @@
     "@tabler/icons-react": "^3.44.0",
     "date-fns": "^4.3.0",
     "humanize-duration": "^3.33.2",
-    "next": "16.2.11",
+    "next": "16.4.5",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },
@@ -35,7 +35,7 @@
     "@jitaspace/tsconfig": "workspace:*",
     "@swc/core": "^1.15.40",
     "@swc/jest": "^0.2.39",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/humanize-duration": "^3.27.4",
@@ -47,7 +47,7 @@
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
     "prettier": "^3.8.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "prettier": "@jitaspace/prettier-config"
 }

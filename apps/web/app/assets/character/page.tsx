@@ -15,10 +15,10 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconSearch, IconX } from "@tabler/icons-react";
+import { IconX } from "@tabler/icons-react";
 
 import { EveEntitySelect } from "@jitaspace/eve-components";
-import { AssetsIcon } from "@jitaspace/eve-icons";
+import { AssetsIcon, SystemSearchIcon } from "@jitaspace/eve-icons";
 import {
   useEsiNameLookup,
   useMarketPrices,
@@ -30,7 +30,8 @@ import { AssetSearchResults } from "~/components/Assets/AssetSearchResults";
 import { AssetStat } from "~/components/Assets/AssetStat";
 import { buildAssetTree } from "~/components/Assets/assetTree";
 import { CharacterAssetsTree } from "~/components/Assets/AssetTreeView";
-import { ScopeGuard } from "~/components/ScopeGuard";
+import { ScopeGuard, scopeGuardFeature } from "~/components/ScopeGuard";
+import { characterApps } from "~/config/apps";
 
 export default function Page() {
   // Every logged-in character that granted the assets scope, not just the
@@ -92,7 +93,13 @@ export default function Page() {
   const isEmpty = tree.totalStacks === 0;
 
   return (
-    <ScopeGuard requiredScopes={["esi-assets.read_assets.v1"]}>
+    <ScopeGuard
+      feature={{
+        ...scopeGuardFeature(characterApps.assets),
+        name: "Character Assets",
+      }}
+      requiredScopes={["esi-assets.read_assets.v1"]}
+    >
       <Container size="lg">
         <Stack gap="lg">
           <Group justify="space-between" wrap="nowrap">
@@ -153,7 +160,9 @@ export default function Page() {
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
             placeholder="Search items…"
-            leftSection={<IconSearch size={16} />}
+            leftSection={
+              <SystemSearchIcon size={16} color="currentColor" alt="" />
+            }
             rightSection={
               query ? (
                 <ActionIcon

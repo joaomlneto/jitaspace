@@ -11,6 +11,7 @@ import { useAuthenticatedCharacterIds } from "@jitaspace/hooks";
 import { LoginWithEveOnlineButton } from "@jitaspace/ui";
 
 import { HoverPrefetchLink } from "~/components/Link";
+import { NotificationFeedButton } from "~/components/Notifications";
 import { ServerStatusIndicator } from "~/components/ServerStatus/ServerStatusIndicator";
 import { jitaApps } from "~/config/apps";
 import UserButton from "~/layouts/MainLayout/UserButton";
@@ -23,10 +24,12 @@ import { MobileNavDrawer } from "./MobileNavDrawer";
  * The nav group that owns the current route, chosen by the longest matching app
  * URL. Falls back to the first path segment for apps whose configured URL is a
  * deeper default, so e.g. Travel's "/travel/jita/amarr" still matches any
- * /travel/* page.
+ * /travel/* page. A match on the app's own URL outranks a first-segment match
+ * of the same length, so /freelance belongs to the Universe board rather than
+ * to the Character app at /freelance/mine, whose first segment it also is.
  * Returns null on routes no group owns (e.g. the home page).
  */
-function activeGroupName(pathname: string): string | null {
+export function activeGroupName(pathname: string): string | null {
   let bestLen = 0;
   let bestName: string | null = null;
   for (const group of Object.values(jitaApps)) {
@@ -40,7 +43,7 @@ function activeGroupName(pathname: string): string | null {
         segment.length > 1 &&
         (pathname === segment || pathname.startsWith(`${segment}/`))
       ) {
-        len = segment.length;
+        len = segment.length - 0.5;
       }
       if (len > bestLen) {
         bestLen = len;
@@ -78,7 +81,7 @@ function DesktopNavGroup({ pathname }: { pathname: string | null }) {
 
 /**
  * Highlights the active section from usePathname. On dynamic routes (e.g.
- * /contract/[id]) usePathname is request-time data that Next 16 cacheComponents
+ * /contracts/[id]) usePathname is request-time data that Next 16 cacheComponents
  * only allows inside a <Suspense> boundary, so HeaderMenu wraps this and falls
  * back to an un-highlighted nav in the prerendered shell.
  */
@@ -89,7 +92,7 @@ function ActiveDesktopNavGroup() {
 
 /**
  * Top navigation header for the MainLayout. Labelled "mega menu"-style
- * dropdowns (Character / Universe) replace the older
+ * dropdowns (Character / Universe / About) replace the older
  * icon-only triggers, alongside a Spotlight-backed search box and the character
  * menu. Responsive: trigger labels and the full search box appear on wider
  * screens, and it collapses to the character avatar (opening the same character
@@ -125,33 +128,39 @@ export function HeaderMenu() {
               </Suspense>
             </Group>
 
-            <Group gap="xs" visibleFrom="sm" wrap="nowrap">
-              <HeaderSearchButton />
-              {characterIds.length > 0 && <UserButton />}
-              {characterIds.length === 0 && (
-                <LoginWithEveOnlineButton
-                  size="small"
-                  onClick={() => {
-                    openContextModal({
-                      modal: "login",
-                      title: "Login",
-                      size: "xl",
-                      centered: false,
-                      innerProps: {},
-                    });
-                  }}
-                />
-              )}
-            </Group>
+            <Group gap="xs" wrap="nowrap">
+              <Group gap="xs" visibleFrom="sm" wrap="nowrap">
+                <HeaderSearchButton />
+              </Group>
+              {/* One feed for both layouts: beside the character button. */}
+              <NotificationFeedButton />
+              <Group gap="xs" visibleFrom="sm" wrap="nowrap">
+                {characterIds.length > 0 && <UserButton />}
+                {characterIds.length === 0 && (
+                  <LoginWithEveOnlineButton
+                    size="small"
+                    onClick={() => {
+                      openContextModal({
+                        modal: "login",
+                        title: "Login",
+                        size: "xl",
+                        centered: false,
+                        innerProps: {},
+                      });
+                    }}
+                  />
+                )}
+              </Group>
 
-            <Group gap="xs" hiddenFrom="sm" wrap="nowrap">
-              {characterIds.length > 0 && <UserButton compact />}
-              <Burger
-                className={classes.burger}
-                opened={drawerOpened}
-                onClick={toggleDrawer}
-                aria-label="Toggle navigation"
-              />
+              <Group gap="xs" hiddenFrom="sm" wrap="nowrap">
+                {characterIds.length > 0 && <UserButton compact />}
+                <Burger
+                  className={classes.burger}
+                  opened={drawerOpened}
+                  onClick={toggleDrawer}
+                  aria-label="Toggle navigation"
+                />
+              </Group>
             </Group>
           </Group>
         </Container>

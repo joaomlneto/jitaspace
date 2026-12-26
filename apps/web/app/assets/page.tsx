@@ -1,32 +1,14 @@
-"use client";
+import { pageMetadata } from "~/lib/metadata";
+import AssetsPage from "./page.client";
 
-import { Container, Group, SimpleGrid, Title } from "@mantine/core";
-
-import { AssetsIcon, CorporationAssetsIcon } from "@jitaspace/eve-icons";
-
-import { SectionLinkCard } from "~/components/Card/SectionLinkCard";
+export const metadata = pageMetadata({
+  title: "Assets",
+  description:
+    "Browse your EVE Online character and corporation assets: search every item and drill into ships, containers and stations.",
+  path: "/assets",
+  badge: "Assets",
+});
 
 export default function Page() {
-  return (
-    <Container size="lg">
-      <Group>
-        <AssetsIcon width={48} />
-        <Title order={1}>Assets</Title>
-      </Group>
-      <SimpleGrid spacing="xl" my="xl" cols={{ base: 1, md: 2 }}>
-        <SectionLinkCard
-          href="/assets/character"
-          Icon={AssetsIcon}
-          title="Character Assets"
-          description="View your character assets."
-        />
-        <SectionLinkCard
-          href="/assets/corporation"
-          Icon={CorporationAssetsIcon}
-          title="Corporation Assets"
-          description="View your corporation assets."
-        />
-      </SimpleGrid>
-    </Container>
-  );
+  return <AssetsPage />;
 }

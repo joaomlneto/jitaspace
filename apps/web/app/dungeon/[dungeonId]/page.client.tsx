@@ -16,14 +16,6 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import {
-  IconFileText,
-  IconHistory,
-  IconListCheck,
-  IconMapPin,
-  IconSitemap,
-  IconSwords,
-} from "@tabler/icons-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
 import type { DataTableColumn } from "@jitaspace/datatable";
@@ -31,8 +23,14 @@ import { TypeAvatar } from "@jitaspace/eve-components";
 import {
   AgencyIcon,
   CategoryAgentMissionIcon,
+  CategoryMercenaryDenIcon,
+  SystemArrowRotateLeftIcon,
+  SystemTagIcon,
   WindowAgentIcon,
   WindowInfoIcon,
+  WindowLocationsIcon,
+  WindowNoteIcon,
+  WindowRestrictionIcon,
 } from "@jitaspace/eve-icons";
 import { FactionAvatar, ISKAmount } from "@jitaspace/ui";
 
@@ -43,7 +41,6 @@ import type {
   DungeonShipRestriction,
   RelatedDungeon,
 } from "./data";
-import type { EntityHistoryData } from "~/lib/history-entity-page";
 import type { FactionRef } from "~/lib/missionRefs";
 import {
   CorporationAnchor,
@@ -67,7 +64,7 @@ import {
   TypeRefLabel,
 } from "~/components/Missions";
 import { dungeonDisplayName, MISSION_KIND_LABELS } from "~/lib/missions";
-import { EmbeddedEntityHistory } from "../../history/EntityHistory";
+import { FetchedEntityHistory } from "../../history/EntityHistory";
 import {
   DEFAULT_DUNGEON_PAGE_TAB,
   DUNGEON_PAGE_TABS,
@@ -455,7 +452,9 @@ function DungeonHero({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
         </HeroImage>
         <Stack gap="sm" style={{ flex: 1, minWidth: 240 }}>
           <Group gap="sm" align="center">
-            <Title order={2}>{dungeonDisplayName(dungeon)}</Title>
+            <Title order={1} size="h2">
+              {dungeonDisplayName(dungeon)}
+            </Title>
             {archetypeTitle && (
               <Badge variant="light" size="md">
                 {archetypeTitle}
@@ -595,7 +594,9 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
 
       {archetype?.description && (
         <Stack gap="sm">
-          <SectionHeading icon={<IconSitemap size={18} />}>
+          <SectionHeading
+            icon={<SystemTagIcon size={18} color="currentColor" alt="" />}
+          >
             {archetype.title ?? "Archetype"}
           </SectionHeading>
           <Paper withBorder radius="md" p="md">
@@ -606,7 +607,7 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
 
       {systems.length > 0 && (
         <Stack gap="sm">
-          <SectionHeading icon={<IconMapPin size={18} />}>
+          <SectionHeading icon={<WindowLocationsIcon size={18} alt="" />}>
             Locations
           </SectionHeading>
           <Text size="sm" c="dimmed">
@@ -620,8 +621,7 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
 
 export default function DungeonPage({
   dungeon,
-  history,
-}: Readonly<{ dungeon: DungeonDetail; history: EntityHistoryData | null }>) {
+}: Readonly<{ dungeon: DungeonDetail }>) {
   const [activeTab, setActiveTab] = useQueryState(
     "tab",
     parseAsStringLiteral(DUNGEON_PAGE_TABS)
@@ -682,7 +682,7 @@ export default function DungeonPage({
             {available.description && (
               <Tabs.Tab
                 value="description"
-                leftSection={<IconFileText size={16} />}
+                leftSection={<WindowNoteIcon size={16} alt="" />}
               >
                 Description
               </Tabs.Tab>
@@ -690,7 +690,7 @@ export default function DungeonPage({
             {available["ship-restrictions"] && (
               <Tabs.Tab
                 value="ship-restrictions"
-                leftSection={<IconListCheck size={16} />}
+                leftSection={<WindowRestrictionIcon size={16} alt="" />}
               >
                 Ship Restrictions
               </Tabs.Tab>
@@ -720,17 +720,37 @@ export default function DungeonPage({
             {available.operations && (
               <Tabs.Tab
                 value="operations"
-                leftSection={<IconSwords size={16} />}
+                leftSection={
+                  <CategoryMercenaryDenIcon
+                    size={16}
+                    color="currentColor"
+                    alt=""
+                  />
+                }
               >
                 Tactical Operations
               </Tabs.Tab>
             )}
             {available.related && (
-              <Tabs.Tab value="related" leftSection={<IconSitemap size={16} />}>
+              <Tabs.Tab
+                value="related"
+                leftSection={
+                  <SystemTagIcon size={16} color="currentColor" alt="" />
+                }
+              >
                 Same Archetype ({dungeon.related.length})
               </Tabs.Tab>
             )}
-            <Tabs.Tab value="history" leftSection={<IconHistory size={16} />}>
+            <Tabs.Tab
+              value="history"
+              leftSection={
+                <SystemArrowRotateLeftIcon
+                  size={16}
+                  color="currentColor"
+                  alt=""
+                />
+              }
+            >
               History
             </Tabs.Tab>
           </Tabs.List>
@@ -846,7 +866,9 @@ export default function DungeonPage({
                   >
                     <Stack gap="sm">
                       <Group gap="sm">
-                        <Title order={4}>{operation.name}</Title>
+                        <Title order={2} size="h4">
+                          {operation.name}
+                        </Title>
                         <Badge variant="light" color="gray">
                           ID {operation.mercenaryTacticalOperationId}
                         </Badge>
@@ -892,7 +914,10 @@ export default function DungeonPage({
           )}
 
           <Tabs.Panel value="history" pt="lg">
-            <EmbeddedEntityHistory history={history} />
+            <FetchedEntityHistory
+              entityType="dungeon"
+              entityId={dungeon.dungeonId}
+            />
           </Tabs.Panel>
         </Tabs>
       </Stack>

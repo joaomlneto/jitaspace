@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-JitaSpace is a Turborepo + pnpm monorepo for an EVE Online companion web app (mail, assets, market orders, wallet, killmails, rich-text rendering of EVE's HTML, and scheduled background data sync). The main product is `apps/web`, a Next.js 16 app deployed to Vercel and live at [jita.space](https://www.jita.space).
+JitaSpace is a Turborepo + pnpm monorepo for an EVE Online companion web app (mail, assets, market orders, wallet, killmails, rich-text rendering of EVE's HTML, and scheduled background data sync). The main product is `apps/web`, a Next.js 16 app, live at [jita.space](https://www.jita.space).
 
 > Two sibling docs cover the same ground for other tools: `AGENTS.md` (concise agent guide with per-area file map) and `.github/copilot-instructions.md` (detailed build/CI guide). Keep this file consistent with them when making changes.
 
@@ -18,7 +18,7 @@ Scripts are in the root `package.json`. One does more than its name suggests: `p
 
 ### Running a single test
 
-Jest suites live in 21 workspaces — `apps/web` plus most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
+Jest suites live in 22 workspaces — `apps/web` plus most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
 
 ```bash
 pnpm test path/to/file.test.ts          # a single file
@@ -48,20 +48,22 @@ If you see import errors for `@jitaspace/db` or `@jitaspace/esi-client`, these h
 
 ## Applying schema changes to the database
 
-**Deploying does not apply the schema.** `apps/web/vercel.json` runs `db:generate` (Prisma client codegen — required to compile) but **not** `db:push`. Applying a schema change to production is a separate, deliberate step you take by hand:
+**Deploying does not apply the schema.** The web app's build commands (`apps/web/vercel.json`, `apps/web/Dockerfile`) run `db:generate` (Prisma client codegen — required to compile) but **not** `db:push`. Applying a schema change to production is a separate, deliberate step you take by hand:
 
 ```bash
 pnpm db:diff        # read-only — review the pending change first
 pnpm db:push        # apply it
 ```
 
-**Both commands hit whatever `DATABASE_URL` points at, and the root `.env` points at the production database** (PlanetScale Postgres; see **Production database** below). Check the datasource line each one prints before you let a push proceed, and run them against the direct URL on port 5432, not PgBouncer's 6432. `db:diff` is `prisma migrate diff --from-config-datasource --to-schema` — read-only, never writes; add `pnpm --filter @jitaspace/db db:diff:sql` for SQL rather than the summary. There is no `prisma/migrations` directory (`packages/db/prisma.config.ts` declares a path for one, but it has never existed), so `db push` is the only mechanism — and Prisma's own docs recommend against it in production. Treat every push as a manual, reviewed operation.
+**Both commands hit whatever `DATABASE_URL` points at.** Check the datasource line each one prints before you let a push proceed. If the database sits behind a connection pooler, point them at the database itself, not the pooler. `db:diff` is `prisma migrate diff --from-config-datasource --to-schema` — read-only, never writes; add `pnpm --filter @jitaspace/db db:diff:sql` for SQL rather than the summary. There is no `prisma/migrations` directory (`packages/db/prisma.config.ts` declares a path for one, but it has never existed), so `db push` is the only mechanism — and Prisma's own docs recommend against it in production. Treat every push as a manual, reviewed operation.
 
-**Push as the role that owns the tables.** Every table in `public`, and the schema itself, belongs to the role that ran the PlanetScale migration (`pscale_api_egbgqam3o4if`). Other roles can read and write rows but not change the schema, so a push from one of them stops at `ERROR: must be owner of table …`. Granting the owner role to another role is not a way round it: on Postgres 18 that needs the `ADMIN` option on the owner role, which no role holds — not even PlanetScale's `postgres`, which has `CREATEROLE` but is not a superuser. Run the two commands with the owner's direct URL set for that command only; `dotenv -e` never overrides a variable already in the environment, so the root `.env` stays as it is:
+**To run them against another database, set `DATABASE_URL` for that command only.** `dotenv -e` never overrides a variable already in the environment, so the root `.env` stays as it is:
 
 ```bash
-DATABASE_URL='postgresql://<owner role>.<branch>:<password>@<host>:5432/postgres?sslmode=verify-full' pnpm db:diff
+DATABASE_URL='postgresql://<role>:<password>@<host>:<port>/<database>' pnpm db:diff
 ```
+
+**Push as the role that owns the tables.** Other roles can read and write rows but not change the schema, so a push from one of them stops at `ERROR: must be owner of table …`.
 
 **Why the deploy no longer pushes.** It used to, and it broke 18 production deploys between 2026-08-05 and 2026-08-09. `db push` reconciles the database to _whatever `schema.prisma` sits on the commit being deployed_, so a PR branched **before** a schema-adding PR proposes **dropping** the newer tables. PR #691 — a type-check fix that never touched the schema — proposed dropping 33 populated tables (38,823 rows). Prisma refused and the build went red; the red build was the safety net. The failure mode to recognise if you ever see it again:
 
@@ -77,15 +79,14 @@ DATABASE_URL='postgresql://<owner role>.<branch>:<password>@<host>:5432/postgres
 
 Reads behind `connection()` (e.g. `app/history/page.tsx:24`) or behind `await params` inside a `<Suspense>` boundary are request-time and unaffected either way.
 
-## Production database
+## Database
 
-The main database is **PostgreSQL on PlanetScale**: a single-node PS-20 (¼ vCPU, 2 GiB RAM, no replicas) in AWS eu-west-1, next to the Vercel functions and ESI. It moved off CockroachDB Cloud in 2026-10, because CockroachDB Basic billed every write and the ingest jobs had grown write-heavy. The build-history database (`EVE_BUILDS_DATABASE_URL`, `@jitaspace/db-builds`) is a separate one and is still CockroachDB.
+The main database is PostgreSQL, reached through `DATABASE_URL`. Where it is hosted is not this repository's business, and nothing here should assume a provider, a port or a pooler. The build-history database (`EVE_BUILDS_DATABASE_URL`, `@jitaspace/db-builds`) is a separate one.
 
-- **Two URLs, two jobs.** The deployed apps (web, icon server, Trigger.dev) connect through PlanetScale's built-in **PgBouncer on port 6432**, which runs in transaction mode. Schema tooling (`db:push`, `db:diff`) and bulk copies use the **direct port 5432**. Leave `sslrootcert=system` out of either URL: `pg-connection-string` treats `system` as a file path and every query fails.
-- **Connections are scarce.** The server allows 25 connections, and PlanetScale keeps some of them. PgBouncer admits 100 clients and shares about 20 server connections between them, and `createPrismaClient` caps each instance's pool at 5. Do not raise that cap or connect apps directly on 5432 without thinking about the total.
-- **Transaction pooling has limits.** Through PgBouncer you cannot rely on session state: no session-level `SET`, advisory locks, `LISTEN`/`NOTIFY` or temporary tables across statements. Nothing uses them today.
-- **CPU, not RAM, is the first limit.** The whole database (~1.5 GB after the 2026-10 migration) nearly fits in memory, and the cache hit ratio is above 99%. Heavy ingest jobs compete with page traffic for the ¼ vCPU. Move to PS-40 if the hit ratio drops below ~99% or CPU stays saturated.
-- **Bulk writes: one statement, not many concurrent ones.** PostgreSQL takes a `FOR KEY SHARE` lock on the referenced row, so concurrent single-row updates on mutually-referencing rows (stargate pairs) deadlock with `40P01`. Write such links in a single `UPDATE … FROM (VALUES …)`, as `ingestSdeStargates` and `scrapeEsiStargates` do.
+- **Leave `sslrootcert=system` out of the URL.** `pg-connection-string` treats `system` as a file path and every query fails.
+- **Write code that works behind a transaction-mode pooler.** The deployed apps may connect through one (PgBouncer, for example), so do not rely on session state: no session-level `SET`, advisory locks, `LISTEN`/`NOTIFY` or temporary tables across statements. Nothing uses them today.
+- **Connections are finite.** Each `createPrismaClient` instance holds its own pool, and its size is configurable. The total across every copy of the web app and every running job has to fit what the database, or the pooler in front of it, allows.
+- **Bulk writes: one statement, not many concurrent ones.** PostgreSQL takes a `FOR KEY SHARE` lock on the referenced row, so concurrent single-row updates on mutually-referencing rows (stargate pairs) deadlock with `40P01`. Write such links in a single `UPDATE … FROM (VALUES …)`, as `ingestSdeStargates` does.
 
 ## Never catch a database error inside a `"use cache"` scope
 
@@ -104,8 +105,9 @@ Workspaces are `apps/*`, `packages/*` and `tooling/*`; each `package.json` descr
 - `packages/ui` is presentational and dependency-light: no hooks, no data fetching. Data-aware components go in `packages/eve-components`. Neither knows the web app's routes: anything that links to a page (entity anchors such as `TypeAnchor`, breadcrumbs, entity cards) lives in `apps/web/components` and links through `HoverPrefetchLink` (`apps/web/components/Link`), which prefetches on hover, touch or focus rather than on sight.
 - `tooling/eslint`, `tooling/prettier` and `tooling/tsconfig` are shared presets: extend them, don't redefine them.
 - There is no `apps/worker`. Background jobs run on Trigger.dev: the logic lives in `@jitaspace/background-jobs`, and the `@jitaspace/background-jobs-triggerdev` adapter runs it.
-- `packages/eve-icons` **commits CCP artwork** (`assets/*.png`, copied from the live client) and is publishable. Its LICENSE splits the terms: the code is MIT, the art is © CCP hf. / Fenris Creations and is not. Refresh the art with `pnpm --filter @jitaspace/eve-icons icons:sync` and review the diff: an icon CCP renames or removes is a breaking change for importers. The components in `src/generated/` are built from the PNGs by its `kubb:generate` script, which only reuses that task name. `apps/eve-icons-gallery` is a static site for browsing them (not deployed anywhere yet).
-- `apps/icon-server` is a separate Nitro service (its own Vercel project, `icons.jita.space`), not part of the web app. It resolves icon/type IDs through `@jitaspace/db` and fetches the images from CCP's CDN via `@jitaspace/eve-resources`. `@jitaspace/ui`'s `EveIconAvatar` points at it.
+- `packages/eve-icons` **commits CCP artwork** (`assets/*.png`, copied from the live client) and is publishable. Its LICENSE splits the terms: the code is MIT, the art is © CCP hf. / Fenris Creations and is not. Refresh the art with `pnpm --filter @jitaspace/eve-icons icons:sync` and review the diff: an icon CCP renames or removes is a breaking change for importers. The components in `src/generated/` are built from the PNGs by its `kubb:generate` script, which only reuses that task name. `apps/eve-icons-gallery` is a static site for browsing them (its `vercel.json` skips builds the commit does not affect).
+- `apps/icon-server` is a separate Nitro service, deployed on its own and not part of the web app. It resolves icon/type IDs through `@jitaspace/db` and fetches the images from CCP's CDN via `@jitaspace/eve-resources`. `@jitaspace/ui`'s `EveIconAvatar` points at it.
+- The Discord bot is `@jitaspace/discord`. Discord delivers its slash commands as signed POSTs to `apps/web/app/api/discord/interactions` (no Gateway connection, so no separate process), and its notifications are posted from where each event happens: the web app's startup hook (`deploy`), the Trigger.dev failure hook (`job-failed`) and jobs. Which channel gets which event is the `DiscordNotificationRoute` table, edited with `/subscribe` and `/unsubscribe`. Its README covers setup and adding an event.
 
 ## Tech Stack
 
@@ -144,7 +146,7 @@ patch = bug fix/internal; minor = new feature/export; major = breaking.
 - **`@jitaspace/web` — always for user-visible changes.** `web` is private and never published, but its changesets are the release-notes queue — the large majority of pending changesets are `web` — so they **must be end-user-readable** ("Fixed mail search not returning results"), not implementation detail. If a change elsewhere produces a visible web-app effect, add `"@jitaspace/web": patch` with a user-facing note.
 - **Other private packages — optional.** Internal-only fixes routinely ship without one (e.g. PRs #651 and #652 in `background-jobs`). Add one when the change is worth recording for other developers. The changeset-bot's "No Changeset found" warning on such a PR is expected and can be ignored.
 
-> Note: there is no release workflow — `changeset version`/`publish` are never run in CI, so changesets accumulate as a changelog rather than driving version bumps.
+**Versioning: `pnpm version-packages`, by hand, on an up-to-date `main`.** It runs `.changeset/version-packages.ts`, not `changeset version`. Every commit on `main` goes live when it lands, so each commit that added changesets is replayed as a release of its own, dated the day it landed (UTC), however long the changesets waited. `@jitaspace/web` is versioned by date, `YYYY-MM-DD-NN` (NN counts that day's web releases), so its bump type is ignored; every other package gets a semver bump per release, and none is bumped only because a dependency was. Each entry links its pull request. The changesets are then deleted, and the changelogs (`apps/web/CHANGELOG.md` is the `/changelog` page) and versions are committed like any other change. Nothing runs it in CI, and `changeset publish` (`pnpm publish-packages`) is likewise manual.
 
 ## CI
 
