@@ -117,62 +117,113 @@ export async function findBuildsToSummarize({
   limit: number;
   backfillLimit: number;
 }): Promise<BuildsToSummarize> {
-  const queue: number[] = [];
-  let backfilled = 0;
-  let seen = 0; // changed builds walked past, newest first
+  const picker = new BuildPicker(lookback, limit, backfillLimit);
   let before: number | undefined;
 
-  const full = () =>
-    queue.length >= limit || (seen >= lookback && backfilled >= backfillLimit);
-
-  while (!full()) {
-    const builds = await buildsDb.build.findMany({
-      ...(before === undefined
-        ? {}
-        : { where: { buildNumber: { lt: before } } }),
-      orderBy: { buildNumber: "desc" },
-      take: BUILD_PAGE_SIZE,
-      select: { buildNumber: true, ...BUILD_PLACEMENT_SELECT },
-    });
-    const last = builds.at(-1);
-    if (!last) return { queue, historyComplete: true };
-    before = last.buildNumber;
-
-    const inScope = builds
-      .filter((b) => {
-        const { releasedAt, server } = buildPlacement(b.deployments);
-        return isBuildInHistoryScope(releasedAt, server);
-      })
-      .map((b) => b.buildNumber);
-    const rows = await db.buildSummary.findMany({
-      where: { buildNumber: { in: inScope } },
-      select: { buildNumber: true, promptVersion: true },
-    });
-    const version = new Map(rows.map((r) => [r.buildNumber, r.promptVersion]));
-    const changed = await withSdeChanges(
-      inScope.filter((b) => !version.has(b)),
-    );
+  while (!picker.full()) {
+    const page = await readHistoryPage(db, before);
+    if (page.last === undefined) break;
+    before = page.last;
 
     let walked = 0;
-    for (const build of inScope) {
-      if (full()) break;
+    for (const build of page.changed) {
+      if (picker.full()) break;
       walked++;
-      const v = version.get(build);
-      if (v === undefined && !changed.has(build)) continue;
-      const fresh = seen < lookback;
-      seen++;
-      if (v !== undefined && v >= PATCH_NOTES_PROMPT_VERSION) continue;
-      if (fresh) queue.push(build);
-      else if (backfilled < backfillLimit) {
-        queue.push(build);
-        backfilled++;
-      }
+      picker.offer(build.buildNumber, build.promptVersion);
     }
-    if (builds.length < BUILD_PAGE_SIZE) {
-      return { queue, historyComplete: walked === inScope.length };
+    if (!page.isLast) continue;
+    return {
+      queue: picker.queue,
+      historyComplete: walked === page.changed.length,
+    };
+  }
+  return { queue: picker.queue, historyComplete: !picker.full() };
+}
+
+/** One page of {@link findBuildsToSummarize}'s walk. */
+interface HistoryPage {
+  /** The oldest build on the page, where the next page starts; none at the end. */
+  last: number | undefined;
+  /** Whether no older builds follow. */
+  isLast: boolean;
+  /**
+   * The page's in-scope builds that changed the decoded SDE, newest first, with
+   * the prompt version of their stored summary, if any.
+   */
+  changed: { buildNumber: number; promptVersion: number | undefined }[];
+}
+
+/** Reads the {@link BUILD_PAGE_SIZE} builds older than `before`. */
+async function readHistoryPage(
+  db: Db,
+  before: number | undefined,
+): Promise<HistoryPage> {
+  const builds = await buildsDb.build.findMany({
+    ...(before === undefined ? {} : { where: { buildNumber: { lt: before } } }),
+    orderBy: { buildNumber: "desc" },
+    take: BUILD_PAGE_SIZE,
+    select: { buildNumber: true, ...BUILD_PLACEMENT_SELECT },
+  });
+  const inScope = builds
+    .filter((b) => {
+      const { releasedAt, server } = buildPlacement(b.deployments);
+      return isBuildInHistoryScope(releasedAt, server);
+    })
+    .map((b) => b.buildNumber);
+  const rows = await db.buildSummary.findMany({
+    where: { buildNumber: { in: inScope } },
+    select: { buildNumber: true, promptVersion: true },
+  });
+  const version = new Map(rows.map((r) => [r.buildNumber, r.promptVersion]));
+  // A build with a summary row is known to have changed; count only the rest.
+  const counted = await withSdeChanges(inScope.filter((b) => !version.has(b)));
+  return {
+    last: builds.at(-1)?.buildNumber,
+    isLast: builds.length < BUILD_PAGE_SIZE,
+    changed: inScope
+      .filter((b) => version.has(b) || counted.has(b))
+      .map((b) => ({ buildNumber: b, promptVersion: version.get(b) })),
+  };
+}
+
+/**
+ * The queue {@link findBuildsToSummarize} fills: offered changed builds newest
+ * first, it keeps those without a current summary, fresh ones up to `limit`
+ * and backfill ones up to `backfillLimit` of what is left.
+ */
+class BuildPicker {
+  readonly queue: number[] = [];
+  private seen = 0; // changed builds offered so far
+  private backfilled = 0;
+
+  constructor(
+    private readonly lookback: number,
+    private readonly limit: number,
+    private readonly backfillLimit: number,
+  ) {}
+
+  full(): boolean {
+    return (
+      this.queue.length >= this.limit ||
+      (this.seen >= this.lookback && this.backfilled >= this.backfillLimit)
+    );
+  }
+
+  offer(build: number, promptVersion: number | undefined): void {
+    const fresh = this.seen < this.lookback;
+    this.seen++;
+    if (
+      promptVersion !== undefined &&
+      promptVersion >= PATCH_NOTES_PROMPT_VERSION
+    )
+      return;
+    if (fresh) {
+      this.queue.push(build);
+    } else if (this.backfilled < this.backfillLimit) {
+      this.queue.push(build);
+      this.backfilled++;
     }
   }
-  return { queue, historyComplete: false };
 }
 
 export interface PatchNotesRun {
