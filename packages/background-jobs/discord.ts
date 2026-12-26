@@ -38,6 +38,38 @@ const getNotifier = (): Notify | null => {
 };
 
 /**
+ * Says so in the run's log when a channel is subscribed to `event` but this
+ * process has no bot token, so the post it should get is skipped. Without it
+ * a missing token on the job runner looks exactly like nothing happening.
+ */
+async function warnNoBotToken(event: NotificationEvent): Promise<void> {
+  try {
+    const channels = await prisma.discordNotificationRoute.count({
+      where: { event },
+    });
+    if (channels === 0) return;
+    console.warn(
+      `Not posting "${event}" to Discord: ${channels} channel${channels === 1 ? " is" : "s are"} subscribed, but DISCORD_BOT_TOKEN is not set`,
+    );
+  } catch (error) {
+    console.warn(
+      `Not posting "${event}" to Discord: DISCORD_BOT_TOKEN is not set`,
+      error,
+    );
+  }
+}
+
+/**
+ * The notifier, or `null` after logging why `event` will not be posted: no
+ * bot token is set.
+ */
+async function notifierFor(event: NotificationEvent): Promise<Notify | null> {
+  const notify = getNotifier();
+  if (!notify) await warnNoBotToken(event);
+  return notify;
+}
+
+/**
  * Posts to every channel routed to the event. Never throws. `null` when no
  * bot token is set.
  */
@@ -45,7 +77,7 @@ export async function notifyDiscord(
   event: NotificationEvent,
   message: DiscordMessage,
 ): Promise<NotifyResult | null> {
-  return (await getNotifier()?.(event, message)) ?? null;
+  return (await (await notifierFor(event))?.(event, message)) ?? null;
 }
 
 /** Where the posts link to; the live site when the env does not say. */
@@ -62,7 +94,7 @@ export async function notifyIncursionChanges(
   notifications: { incursionId: number; change: IncursionChange }[],
   observedAt: Date,
 ): Promise<void> {
-  if (notifications.length === 0 || !getNotifier()) return;
+  if (notifications.length === 0 || !(await notifierFor("incursion"))) return;
   try {
     const incursions = await prisma.incursion.findMany({
       where: {
@@ -167,7 +199,7 @@ const JOB_FAILED_QUIET_SECONDS = 60 * 60;
 export async function notifyJobFailed(
   options: JobFailedMessageOptions,
 ): Promise<void> {
-  if (!getNotifier()) return;
+  if (!(await notifierFor("job-failed"))) return;
   const key = `discord:job-failed:${options.taskId}`;
   let redis: Awaited<ReturnType<typeof getRedis>> | undefined;
   try {
