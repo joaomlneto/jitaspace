@@ -8,6 +8,10 @@ import {
   loadMarketHistoryParents,
   storeMarketHistoryFile,
 } from "../../../helpers/everefMarketHistory.ts";
+import {
+  createPlaceholderTypes,
+  ensureStaticRows,
+} from "../../../helpers/staticReferences.ts";
 
 const ID = "backfill-everef-market-history";
 
@@ -35,8 +39,9 @@ const sorted = (ids: Set<number>) => [...ids].sort((a, b) => a - b);
  * A one-off, triggered by hand: about 8,400 files and 350 million rows back to
  * 2003, taken a budget's worth per run, each run triggering the next with the
  * last day it stored until no file is left. A retried run stores its days
- * again, which adds nothing. A line naming a type or region the database does
- * not hold is skipped and logged.
+ * again, which adds nothing. A type the database does not hold is created from
+ * the SDE or, if it does not have it either, as a placeholder, so its history
+ * is kept; a line naming a region it does not hold is skipped. Both are logged.
  */
 export const backfillEveRefMarketHistory =
   defineJob<BackfillEveRefMarketHistoryPayload>({
@@ -67,11 +72,17 @@ export const backfillEveRefMarketHistory =
       let rows = 0;
       let written = 0;
       let skipped = 0;
+      let placeholderTypes = 0;
       for (const file of pending) {
         if (Date.now() > deadline) break;
         // One file at a time: EVE Ref answers bursts with 429s.
         const parsed = await fetchMarketHistoryFile(file); // NOSONAR
         const known = keepKnownMarketHistory(parsed, parents, unknown);
+        // Types first: the rows point at them.
+        const unlisted = await ensureStaticRows("Type", known.missingTypeIds); // NOSONAR
+        await createPlaceholderTypes(unlisted); // NOSONAR
+        placeholderTypes += unlisted.size;
+        for (const typeId of known.missingTypeIds) parents.typeIds.add(typeId);
         written += await storeMarketHistoryFile(prisma, known.kept); // NOSONAR
         rows += parsed.typeIds.length;
         skipped += known.skipped;
@@ -87,18 +98,21 @@ export const backfillEveRefMarketHistory =
         rows,
         written,
         skipped,
+        placeholderTypes,
         unknownTypeIds: sorted(unknown.typeIds),
         unknownRegionIds: sorted(unknown.regionIds),
       };
+      if (placeholderTypes > 0) {
+        ctx.logger.warn("Market history: created types the database lacked", {
+          placeholderTypes,
+          unknownTypeIds: result.unknownTypeIds,
+        });
+      }
       if (skipped > 0) {
-        ctx.logger.warn(
-          "Market history: skipped types or regions the database lacks",
-          {
-            skipped,
-            unknownTypeIds: result.unknownTypeIds,
-            unknownRegionIds: result.unknownRegionIds,
-          },
-        );
+        ctx.logger.warn("Market history: skipped regions the database lacks", {
+          skipped,
+          unknownRegionIds: result.unknownRegionIds,
+        });
       }
       ctx.logger.info("Market history backfill run done", result);
       if (result.remaining > 0) {
