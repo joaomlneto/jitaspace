@@ -1,170 +1,159 @@
 import "@testing-library/jest-dom/jest-globals";
 
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { Suspense } from "react";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { MantineProvider } from "@mantine/core";
 import { render, screen } from "@testing-library/react";
 
-const mockUseBloodline = jest.fn();
+const mockFindUnique = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 jest.mock("next/navigation", () => ({
-  useParams: () => ({ bloodlineId: "1" }),
-  useRouter: () => ({}),
-  usePathname: () => "/",
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
+  useRouter: () => ({}),
+  usePathname: () => "/",
 }));
 
-// The server page imports prisma for generateMetadata; the coverage CI job has
-// no generated Prisma client, so stub the module out.
-jest.mock("~/lib/db", () => ({ prisma: {} }));
-
-jest.mock("@jitaspace/hooks", () => ({
-  useBloodline: (bloodlineId: number) => mockUseBloodline(bloodlineId),
+jest.mock("~/lib/db", () => ({
+  prisma: {
+    bloodline: { findUnique: (...a: unknown[]) => mockFindUnique(...a) },
+  },
 }));
+
+// No hook may supply what the page shows: ESI bars search engines.
+jest.mock("@jitaspace/hooks", () => ({}));
+
+jest.mock("@jitaspace/ui", () => new Proxy({}, { get: () => () => null }));
 
 jest.mock("@jitaspace/tiptap-eve", () => ({
-  sanitizeFormattedEveString: (s: string) => `sanitized:${s}`,
-}));
-
-jest.mock("~/components/Avatar", () => ({
-  RaceAvatar: () => null,
-}));
-
-jest.mock("~/components/Text", () => ({
-  BloodlineName: ({ bloodlineId }: { bloodlineId: number }) => (
-    <span>{`Bloodline ${bloodlineId}`}</span>
-  ),
-  RaceName: ({ raceId }: { raceId?: number }) => (
-    <span>{`Race ${raceId}`}</span>
-  ),
+  sanitizeFormattedEveString: (s: string) => s,
 }));
 
 jest.mock("~/components/EveMail", () => ({
-  MailMessageViewer: ({ content }: { content?: string }) => (
-    <div>{`Viewer:${content}`}</div>
-  ),
+  MailMessageViewer: ({ content }: { content: string }) => <p>{content}</p>,
+}));
+
+jest.mock("~/components/Skills", () => ({
+  characterAttributes: [
+    "charisma",
+    "intelligence",
+    "memory",
+    "perception",
+    "willpower",
+  ],
 }));
 
 jest.mock("next/link", () => ({
   __esModule: true,
-  default: ({
-    href,
-    children,
-  }: {
-    href?: string | object;
-    children?: ReactNode;
-  }) => <a href={typeof href === "string" ? href : ""}>{children}</a>,
+  default: ({ href, children }: { href?: string; children?: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
 }));
 
+const DETEIS = {
+  name: "Deteis",
+  description: "Regarded as the leaders of Caldari society.",
+  corporationId: 1000006,
+  corporation: { name: "Deep Core Mining Inc." },
+  raceId: 1,
+  race: { name: "Caldari", factionId: 500001 },
+  shipType: { typeId: 601, name: "Ibis" },
+  charisma: 6,
+  intelligence: 7,
+  memory: 5,
+  perception: 4,
+  willpower: 8,
+};
+
+// `params` is awaited in the async child, never in `Page` itself, so the route
+// keeps a synchronous shell that Next can prerender.
+function resolvePage(bloodlineId: string) {
+  const Page = require("~/app/bloodline/[bloodlineId]/page").default;
+  const tree = Page({ params: Promise.resolve({ bloodlineId }) });
+  expect(tree.type).toBe(Suspense);
+  const child = tree.props.children;
+  return child.type(child.props) as Promise<ReactElement>;
+}
+
+async function renderPage() {
+  render(<MantineProvider>{await resolvePage("1")}</MantineProvider>);
+}
+
+const hrefs = () =>
+  screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+
+beforeEach(() => {
+  mockFindUnique.mockReset();
+  mockFindUnique.mockResolvedValue(DETEIS);
+});
+
 describe("bloodline page", () => {
-  beforeEach(() => {
-    mockUseBloodline.mockReset();
+  it("server-renders the bloodline from our database", async () => {
+    await renderPage();
+
+    for (const text of [
+      "Deteis",
+      "Regarded as the leaders of Caldari society.",
+      "Deep Core Mining Inc.",
+      "Caldari",
+      "Ibis",
+    ]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    for (const [label, value] of [
+      ["Charisma", "6"],
+      ["Intelligence", "7"],
+      ["Memory", "5"],
+      ["Perception", "4"],
+      ["Willpower", "8"],
+    ] as const) {
+      expect(screen.getByText(label).parentElement).toHaveTextContent(
+        `${label}${value}`,
+      );
+    }
+    expect(hrefs()).toEqual(["/corporation/1000006", "/race/1", "/type/601"]);
   });
 
-  it("renders rich bloodline details when data is available", () => {
-    mockUseBloodline.mockReturnValue({
-      data: {
-        bloodline_id: 1,
-        corporation_id: 1000006,
-        race_id: 1,
-        ship_type_id: 596,
-        description: "A proud and ancient bloodline.",
-        charisma: 6,
-        intelligence: 7,
-        memory: 5,
-        perception: 4,
-        willpower: 8,
-      },
+  it("leaves out the description and corvette it does not have", async () => {
+    mockFindUnique.mockResolvedValue({
+      ...DETEIS,
+      description: "",
+      race: { name: "Caldari", factionId: null },
+      shipType: null,
     });
-
-    const Page = require("~/app/bloodline/[bloodlineId]/page.client").default;
-    render(
-      <MantineProvider>
-        <Page />
-      </MantineProvider>,
-    );
-
-    expect(screen.getByText("Bloodline 1")).toBeInTheDocument();
-    expect(
-      screen.getByText("Viewer:sanitized:A proud and ancient bloodline."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Corporation")).toBeInTheDocument();
-    expect(screen.getByText("Race")).toBeInTheDocument();
-    expect(screen.getByText("Corvette")).toBeInTheDocument();
-
-    // character attributes (capitalized labels + values)
-    expect(screen.getByText("Charisma")).toBeInTheDocument();
-    expect(screen.getByText("6")).toBeInTheDocument();
-    expect(screen.getByText("Intelligence")).toBeInTheDocument();
-    expect(screen.getByText("7")).toBeInTheDocument();
-    expect(screen.getByText("Memory")).toBeInTheDocument();
-    expect(screen.getByText("5")).toBeInTheDocument();
-    expect(screen.getByText("Perception")).toBeInTheDocument();
-    expect(screen.getByText("4")).toBeInTheDocument();
-    expect(screen.getByText("Willpower")).toBeInTheDocument();
-    expect(screen.getByText("8")).toBeInTheDocument();
-
-    const hrefs = screen
-      .getAllByRole("link")
-      .map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain("/corporation/1000006");
-    expect(hrefs).toContain("/race/1");
-    expect(hrefs).toContain("/type/596");
-  });
-
-  it("renders without description block and attributes when bloodline data is undefined", () => {
-    mockUseBloodline.mockReturnValue({ data: undefined });
-
-    const Page = require("~/app/bloodline/[bloodlineId]/page.client").default;
-    render(
-      <MantineProvider>
-        <Page />
-      </MantineProvider>,
-    );
-
-    // Header and static section labels still render.
-    expect(screen.getByText("Bloodline 1")).toBeInTheDocument();
-    expect(screen.getByText("Corporation")).toBeInTheDocument();
-    expect(screen.getByText("Race")).toBeInTheDocument();
-    expect(screen.getByText("Corvette")).toBeInTheDocument();
-
-    // description-driven viewer not rendered
-    expect(screen.queryByText(/^Viewer:/)).not.toBeInTheDocument();
-    // attribute labels not rendered
-    expect(screen.queryByText("Charisma")).not.toBeInTheDocument();
+    await renderPage();
+    expect(screen.queryByText("Corvette")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Regarded/)).not.toBeInTheDocument();
   });
 });
 
-// `Page` returns <Suspense> wrapping the async <PageContent>, which is where
-// `await params` happens. jsdom's renderer will not await an async component,
-// so pull the inner element out and invoke it directly (the same approach
-// tests/groupPage.test.tsx uses).
-async function resolvePageContent(bloodlineId: string) {
-  const Page = require("~/app/bloodline/[bloodlineId]/page").default;
-  const suspenseEl = Page({ params: Promise.resolve({ bloodlineId }) });
-  const contentEl = suspenseEl.props.children as {
-    type: (props: unknown) => Promise<ReactNode>;
-    props: unknown;
-  };
-  return contentEl.type(contentEl.props);
-}
-
-describe("bloodline page id validation", () => {
-  it("renders the client page for the canonical spelling of an id", async () => {
-    const tree = (await resolvePageContent("1")) as { type: unknown };
-    expect(tree.type).toBe(
-      require("~/app/bloodline/[bloodlineId]/page.client").default,
-    );
-  });
-
+describe("bloodline page server wrapper", () => {
   it.each(["0", "-1", "01", "1.0", "bad", ""])(
-    "404s rather than serving a second URL for %p",
-    async (bloodlineId) => {
-      await expect(resolvePageContent(bloodlineId)).rejects.toThrow(
-        "NEXT_NOT_FOUND",
-      );
+    "404s %p without a query, rather than serving a second URL",
+    async (id) => {
+      await expect(resolvePage(id)).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(mockFindUnique).not.toHaveBeenCalled();
     },
   );
+
+  it("404s an id with no bloodline", async () => {
+    mockFindUnique.mockResolvedValue(null);
+    await expect(resolvePage("1")).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  // The route is cached whole, so a 404 rendered for a failed read would be
+  // stored and served after the database recovers. The error must propagate.
+  it("lets a failed read throw instead of rendering a 404", async () => {
+    mockFindUnique.mockRejectedValue(new Error("db"));
+    await expect(resolvePage("1")).rejects.toThrow("db");
+  });
+
+  it("lists one placeholder param, which 404s without a query", () => {
+    const {
+      generateStaticParams,
+    } = require("~/app/bloodline/[bloodlineId]/page");
+    expect(generateStaticParams()).toEqual([{ bloodlineId: "0" }]);
+  });
 });

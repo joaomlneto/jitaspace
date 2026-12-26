@@ -27,6 +27,7 @@ export const ingestSdeDungeons = defineJob<
   IngestSdeDungeonsEventPayload["data"]
 >({
   id: "ingest-sde-dungeons",
+  fills: "Dungeon",
   name: "Ingest SDE Dungeons",
   description:
     "Download the SDE and ingest dungeons.yaml into the Dungeon and DungeonAllowedShip tables.",

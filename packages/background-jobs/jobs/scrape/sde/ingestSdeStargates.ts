@@ -17,6 +17,7 @@ export const ingestSdeStargates = defineJob<
   IngestSdeStargatesEventPayload["data"]
 >({
   id: "ingest-sde-stargates",
+  fills: "Stargate",
   name: "Ingest SDE Stargates",
   description:
     "Download the SDE and ingest mapStargates.yaml into the Stargate table (name = 'Stargate (<destination system>)').",

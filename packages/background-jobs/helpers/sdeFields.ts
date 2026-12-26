@@ -33,7 +33,7 @@ export function optionalNumber(value: unknown): number | null {
  */
 export function present(
   ids: ReadonlySet<number>,
-  value: number | null,
+  value: number | null | undefined,
 ): number | null {
   return value != null && ids.has(value) ? value : null;
 }

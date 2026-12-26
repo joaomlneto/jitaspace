@@ -27,9 +27,13 @@ interface Row {
 }
 let rows: Row[];
 let typeIds: Set<number>;
+/** Types the SDE has, but the database may not. */
+let sdeTypeIds: Set<number>;
 let placeholders: number[];
 
 const insert = (fresh: Row[]) => {
+  const orphan = fresh.find((row) => !typeIds.has(row.typeId));
+  if (orphan) throw new Error(`No type ${orphan.typeId}`);
   const added = fresh.filter(
     (row) =>
       !rows.some(
@@ -86,16 +90,6 @@ const db = {
     createMany: ({ data }: { data: Row[] }) =>
       Promise.resolve({ count: insert(data) }),
   },
-  type: {
-    createMany: ({ data }: { data: { typeId: number }[] }) => {
-      const fresh = data.filter(({ typeId }) => !typeIds.has(typeId));
-      for (const { typeId } of fresh) {
-        typeIds.add(typeId);
-        placeholders.push(typeId);
-      }
-      return Promise.resolve({ count: fresh.length });
-    },
-  },
   $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join("?");
     if (sql.includes("INSERT")) {
@@ -133,6 +127,22 @@ const db = {
   },
 };
 jest.mock("../db", () => ({ prisma: db }));
+jest.mock("../helpers/staticReferences.ts", () => ({
+  ensureStaticRows: (_table: string, ids: number[]) => {
+    const missing = ids.filter((typeId) => !typeIds.has(typeId));
+    for (const typeId of missing) {
+      if (sdeTypeIds.has(typeId)) typeIds.add(typeId);
+    }
+    return Promise.resolve(
+      new Set(missing.filter((typeId) => !typeIds.has(typeId))),
+    );
+  },
+  createPlaceholderTypes: (ids: Set<number>) => {
+    for (const typeId of ids) typeIds.add(typeId);
+    placeholders.push(...ids);
+    return Promise.resolve();
+  },
+}));
 
 let esi: { data: unknown; headers: Record<string, unknown> };
 jest.mock("@jitaspace/esi-client", () => ({
@@ -230,6 +240,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   rows = [];
   typeIds = new Set([34, 35, 36, 37]);
+  sdeTypeIds = new Set();
   placeholders = [];
   downloaded.length = 0;
   esi = { data: [], headers: {} };
@@ -243,17 +254,19 @@ describe("esi-track-market-prices", () => {
       row(36, "2026-12-01T10:00:00", 9, 9.5),
       row(37, "2026-12-01T10:00:00", null, null, true),
     ];
+    sdeTypeIds.add(98);
     esi.data = [
       price(34, 5, 5.5), // unchanged
       price(35, 8), // changed: average left out
       price(37, 1, 2), // listed again
-      price(99), // new, and unknown to the database
+      price(98), // new, and only the SDE has it
+      price(99), // new, and unknown to the SDE too
     ];
     await expect(poll("2026-12-02T10:00:00")).resolves.toEqual({
       stats: {
         observedAt: "2026-12-02T10:00:00.000Z",
-        types: 4,
-        stored: 4,
+        types: 5,
+        stored: 5,
         delisted: 1,
         placeholderTypes: 1,
       },
@@ -265,6 +278,7 @@ describe("esi-track-market-prices", () => {
       row(35, "2026-12-02T10:00:00", 8, null),
       row(36, "2026-12-02T10:00:00", null, null, true),
       row(37, "2026-12-02T10:00:00", 1, 2),
+      row(98, "2026-12-02T10:00:00", null, null),
       row(99, "2026-12-02T10:00:00", null, null),
     ]);
   });
@@ -423,7 +437,7 @@ describe("backfill-everef-market-prices", () => {
     expect(sorted()).toEqual(stitched);
   });
 
-  it("creates a placeholder for a type the database does not hold", async () => {
+  it("creates a placeholder for a type neither the database nor the SDE holds", async () => {
     typeIds.delete(36);
     await chain({ before: null });
     expect(placeholders).toEqual([36]);

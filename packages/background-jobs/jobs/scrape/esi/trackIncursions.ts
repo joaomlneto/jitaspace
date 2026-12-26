@@ -6,6 +6,9 @@ import type {
 } from "../../../helpers/planIncursionUpdates.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
+import { notifyIncursionChanges } from "../../../discord";
+import { ensureReferences } from "../../../helpers/ensureReferences.ts";
+import { planIncursionNotifications } from "../../../helpers/planIncursionNotifications.ts";
 import {
   isObservedFromStart,
   planIncursionUpdates,
@@ -37,14 +40,55 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
   description:
     "Poll ESI's active incursions, record what changed since the last poll, and keep ended incursions as history",
   handler: async (ctx) => {
-    const esiIncursions = (
+    const listed = (
       await getIncursions(undefined, {
         signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
       })
     ).data.map(toIncursionSnapshot);
     const now = new Date();
 
-    const result = await prisma.$transaction(
+    // Before the transaction: creating what a row points at can call ESI.
+    const missing = await ensureReferences("Incursion", listed);
+    const missingInfested = await ensureReferences(
+      "IncursionSolarSystem",
+      listed.flatMap((incursion) =>
+        incursion.infestedSolarSystemIds.map((solarSystemId) => ({
+          solarSystemId,
+        })),
+      ),
+    );
+
+    // One that points at something neither ESI nor the SDE has is left alone, so
+    // it does not stop the others from being recorded.
+    const isMissing = (table: string, id: number) =>
+      missing.get(table)?.has(id) ?? false;
+    const unstorable = new Set(
+      listed
+        .filter(
+          (incursion) =>
+            isMissing("Constellation", incursion.constellationId) ||
+            isMissing("SolarSystem", incursion.stagingSolarSystemId) ||
+            isMissing("Faction", incursion.factionId),
+        )
+        .map((incursion) => incursion.constellationId),
+    );
+    const unknownSystems = missingInfested.get("SolarSystem") ?? new Set();
+    if (unstorable.size > 0 || unknownSystems.size > 0) {
+      ctx.logger.warn("ESI listed incursions the SDE does not account for", {
+        skippedConstellationIds: [...unstorable],
+        unknownSolarSystemIds: [...unknownSystems],
+      });
+    }
+    const esiIncursions = listed
+      .filter((incursion) => !unstorable.has(incursion.constellationId))
+      .map((incursion) => ({
+        ...incursion,
+        infestedSolarSystemIds: incursion.infestedSolarSystemIds.filter(
+          (id) => !unknownSystems.has(id),
+        ),
+      }));
+
+    const { plan: result, notifications } = await prisma.$transaction(
       async (tx) => {
         // One query at a time: a transaction holds a single connection.
         const trackedRows = await tx.incursion.findMany({
@@ -89,6 +133,10 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
             row.influence !== null &&
             row.hasBoss !== null,
         );
+        // One skipped above is still listed, so it must not look ended.
+        const compared = complete.filter(
+          (row) => !unstorable.has(row.constellationId),
+        );
         if (complete.length < trackedRows.length) {
           ctx.logger.warn("Skipped incursions missing ESI's fields", {
             incursionIds: trackedRows
@@ -99,7 +147,7 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
 
         const plan = planIncursionUpdates({
           esiIncursions,
-          tracked: complete.map(({ infestedSolarSystems, ...row }) => ({
+          tracked: compared.map(({ infestedSolarSystems, ...row }) => ({
             ...row,
             infestedSolarSystemIds: infestedSolarSystems
               .map((system) => system.solarSystemId)
@@ -136,6 +184,7 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
         // The writes below run one at a time on purpose: the transaction holds
         // a single connection, and concurrent queries on it are what pg
         // deprecates. A poll touches about five incursions.
+        const createdIncursionIds: number[] = [];
         for (const { snapshot, stateTimestamps, events } of plan.created) {
           const { infestedSolarSystemIds, ...columns } = snapshot;
           const data = {
@@ -157,7 +206,12 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
             },
             events: { create: toEventRows(events) },
           };
-          await tx.incursion.create({ data }); // NOSONAR: one at a time, see above
+          // NOSONAR: one at a time, see above
+          const { incursionId } = await tx.incursion.create({
+            data,
+            select: { incursionId: true },
+          });
+          createdIncursionIds.push(incursionId);
         }
 
         // Unchanged incursions only need to be marked as still listed.
@@ -201,7 +255,19 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
           await tx.incursion.update({ where: { incursionId }, data }); // NOSONAR: one at a time, see above
         }
 
-        return plan;
+        // Planned here, posted only once the transaction commits: a run that
+        // rolls back (and is retried) must not announce what it never wrote.
+        const constellationById = new Map(
+          trackedRows.map((row) => [row.incursionId, row.constellationId]),
+        );
+        const notifications = planIncursionNotifications({
+          plan,
+          createdIncursionIds,
+          observedFromStart,
+          constellationOf: (incursionId) => constellationById.get(incursionId),
+        });
+
+        return { plan, notifications };
       },
       // Prisma's 5s default is tight for a remote database: a run with
       // several changes makes a few dozen round trips.
@@ -218,6 +284,8 @@ export const trackIncursions = defineJob<TrackIncursionsEventPayload["data"]>({
         duplicates: result.duplicates,
       });
     }
+
+    await notifyIncursionChanges(notifications, now);
 
     const changed = result.matched.filter((m) => !isUnchanged(m));
     return {

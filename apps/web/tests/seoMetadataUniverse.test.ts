@@ -211,6 +211,9 @@ describe("system/[systemId] generateMetadata", () => {
       name: "Jita",
       securityStatus: 0.945,
       constellation: { name: "Kimotoro", region: { name: "The Forge" } },
+      Planet: [],
+      stargates: [],
+      stations: [],
     });
     const { generateMetadata } = await import("~/app/system/[systemId]/page");
     const result = await generateMetadata({
@@ -259,9 +262,15 @@ describe("star/[starId] generateMetadata", () => {
     mockStarFindUnique.mockResolvedValue({
       name: "Jita - Star",
       typeId: 45041,
+      type: { name: "Sun G5 (Yellow)" },
       spectralClass: "G5 V",
       temperature: 5300,
-      solarSystem: { name: "Jita" },
+      solarSystem: {
+        solarSystemId: 30000142,
+        name: "Jita",
+        constellation: { constellationId: 20000020, name: "Kimotoro" },
+        Planet: [],
+      },
     });
     const { generateMetadata } = await import("~/app/star/[starId]/page");
     const result = await generateMetadata({
@@ -283,12 +292,12 @@ describe("star/[starId] generateMetadata", () => {
     ).toEqual({});
   });
 
-  it("returns empty when Prisma throws", async () => {
+  it("throws when Prisma throws, as the route is cached whole", async () => {
     mockStarFindUnique.mockRejectedValue(new Error("db"));
     const { generateMetadata } = await import("~/app/star/[starId]/page");
-    expect(
-      await generateMetadata({ params: rp({ starId: "40009077" }) }),
-    ).toEqual({});
+    await expect(
+      generateMetadata({ params: rp({ starId: "40009077" }) }),
+    ).rejects.toThrow("db");
   });
 });
 
@@ -307,8 +316,12 @@ describe("planet/[planetId] generateMetadata", () => {
       name: "Jita IV",
       typeId: 11,
       type: { name: "Planet (Temperate)" },
-      solarSystem: { name: "Jita" },
-      _count: { moons: 4 },
+      solarSystem: {
+        solarSystemId: 30000142,
+        name: "Jita",
+        constellation: { constellationId: 20000020, name: "Kimotoro" },
+      },
+      _count: { moons: 4, asteroidBelts: 0 },
     });
     const { generateMetadata } = await import("~/app/planet/[planetId]/page");
     const result = await generateMetadata({

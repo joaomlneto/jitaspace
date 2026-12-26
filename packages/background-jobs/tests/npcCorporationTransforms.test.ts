@@ -208,14 +208,11 @@ describe("present", () => {
 });
 
 describe("toSdeCorporationRow", () => {
-  const factionIds = new Set([500001, 500010]);
-
   it("stores the SDE factionID as the corporation's own faction", () => {
     // CBD Corporation: npcCorporations.yaml lists it under the Caldari State.
     const row = toSdeCorporationRow(
       { factionID: 500001, extent: "N", size: "H", uniqueName: true },
       1000002,
-      factionIds,
     );
     expect(row).toMatchObject({
       corporationId: 1000002,
@@ -226,18 +223,14 @@ describe("toSdeCorporationRow", () => {
     });
   });
 
-  it("nulls a faction the Faction table does not have, or none at all", () => {
-    expect(
-      toSdeCorporationRow({ factionID: 999 }, 1, factionIds).factionId,
-    ).toBeNull();
-    expect(toSdeCorporationRow({}, 1, factionIds).factionId).toBeNull();
+  it("stores no faction for a corporation without one", () => {
+    expect(toSdeCorporationRow({}, 1).factionId).toBeNull();
   });
 
   it("never writes the ESI-owned columns", () => {
     const row = toSdeCorporationRow(
       { factionID: 500001, ceoID: 3004049, taxRate: 0.1, tickerName: "CBD" },
       1000002,
-      factionIds,
     );
     for (const key of ["name", "memberCount", "ticker", "taxRate", "ceoId"]) {
       expect(row).not.toHaveProperty(key);

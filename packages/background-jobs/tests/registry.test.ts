@@ -12,6 +12,7 @@ jest.mock("../kv", () => ({ getKv: jest.fn(), getRedis: jest.fn() }));
 jest.mock("../db", () => ({ prisma: {}, Prisma: {} }));
 jest.mock("../discord", () => ({ postUpdateCard: jest.fn() }));
 jest.mock("@jitaspace/esi-client", () => ({}));
+jest.mock("@jitaspace/zkillboard-client", () => ({}));
 // sde-utils' barrel re-exports with `.js` extensions (NodeNext ESM), which the
 // Jest resolver can't map back to the `.ts` source. The handlers only need it at
 // runtime, so stub the exports the job modules import at load time.
@@ -90,6 +91,7 @@ describe("background-jobs registry", () => {
       "esi-update-alliances",
       "esi-update-wars",
       "everef-fill-insurance-price-gaps",
+      "scrape-zkillboard-recent-kills",
       "watch-sde",
     ]);
   });

@@ -25,6 +25,9 @@ import type {
 let files: MarketHistoryFile[];
 const fetched: string[] = [];
 const stored: MarketHistoryRows[] = [];
+/** Types the SDE does not have. */
+let unlistedTypes: Set<number>;
+const ensured: number[][] = [];
 const placeholders: number[][] = [];
 jest.mock("../db", () => ({ prisma: {} }));
 jest.mock("../helpers/everefMarketHistory.ts", () => ({
@@ -51,18 +54,21 @@ jest.mock("../helpers/everefMarketHistory.ts", () => ({
       volumes: column("5"),
     });
   },
-  createPlaceholderTypes: (
-    _prisma: unknown,
-    typeIds: number[],
-    parents: { typeIds: Set<number> },
-  ) => {
-    if (typeIds.length > 0) placeholders.push(typeIds);
-    for (const typeId of typeIds) parents.typeIds.add(typeId);
-    return Promise.resolve(typeIds.length);
-  },
   storeMarketHistoryFile: (_prisma: unknown, rows: MarketHistoryRows) => {
     stored.push(rows);
     return Promise.resolve(rows.typeIds.length);
+  },
+}));
+jest.mock("../helpers/staticReferences.ts", () => ({
+  ensureStaticRows: (_table: string, ids: number[]) => {
+    if (ids.length > 0) ensured.push(ids);
+    return Promise.resolve(
+      new Set(ids.filter((typeId) => unlistedTypes.has(typeId))),
+    );
+  },
+  createPlaceholderTypes: (ids: Set<number>) => {
+    if (ids.size > 0) placeholders.push([...ids]);
+    return Promise.resolve();
   },
 }));
 
@@ -86,7 +92,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   fetched.length = 0;
   stored.length = 0;
+  ensured.length = 0;
   placeholders.length = 0;
+  unlistedTypes = new Set([99999999]);
   files = [
     { url: "https://e.test/a", date: "2003-10-01" },
     { url: "https://e.test/b", date: "2003-10-02" },
@@ -121,6 +129,7 @@ describe("backfill-everef-market-history", () => {
 
   it("creates a placeholder for an unknown type once and keeps its rows, but skips an unknown region", async () => {
     await run();
+    expect(ensured).toEqual([[99999999]]);
     expect(placeholders).toEqual([[99999999]]);
     expect(stored[0]).toEqual({
       typeIds: ["34", "99999999"],
@@ -140,6 +149,17 @@ describe("backfill-everef-market-history", () => {
       skipped: 3,
       unknownRegionIds: [19999999],
     });
+  });
+
+  it("needs no placeholder for a type the SDE has, and creates it once", async () => {
+    unlistedTypes = new Set();
+    await expect(run()).resolves.toMatchObject({
+      written: 6,
+      placeholderTypes: 0,
+      unknownTypeIds: [99999999],
+    });
+    expect(ensured).toEqual([[99999999]]);
+    expect(placeholders).toEqual([]);
   });
 
   it("carries on after the day its payload names", async () => {

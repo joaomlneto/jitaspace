@@ -8,7 +8,10 @@ import { getMarketsPricesQueryResponseSchema } from "@jitaspace/esi-client";
 
 import type { Change, LatestRows } from "./changeLog.ts";
 import { keysByValidFrom } from "./changeLog.ts";
-import { createPlaceholderTypes } from "./everefMarketHistory.ts";
+import {
+  createPlaceholderTypes,
+  ensureStaticRows,
+} from "./staticReferences.ts";
 
 export interface MarketPriceValues {
   adjustedPrice: number | null;
@@ -79,20 +82,22 @@ export async function loadLatestMarketPrices(db: Db, before?: Date) {
 }
 
 /**
- * A placeholder Type for each type in `reading` that has no MarketPrice row
- * yet and that the database does not hold: ESI can list a type before the
- * SDE ingest adds it. Returns how many were created.
+ * Creates the types in `reading` that have no MarketPrice row yet and that the
+ * database does not hold: ESI can list a type before the SDE ingest adds it.
+ * They come from the SDE or, if it does not have them either, are
+ * placeholders. Returns how many are placeholders.
  */
-export const createMissingTypes = (
-  db: Db,
+export async function createMissingTypes(
   latest: LatestRows<number, MarketPriceValues>,
   reading: ReadonlyMap<number, MarketPriceValues>,
-) =>
-  createPlaceholderTypes(
-    db,
+) {
+  const unlisted = await ensureStaticRows(
+    "Type",
     [...reading.keys()].filter((typeId) => !latest.has(typeId)),
-    { typeIds: new Set(), regionIds: new Set() },
   );
+  await createPlaceholderTypes(unlisted);
+  return unlisted.size;
+}
 
 /** The rows of a reading's changes, as of `validFrom`. */
 export const marketPriceRows = (

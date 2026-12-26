@@ -133,7 +133,6 @@ class Replay {
     // stored again as they were.
     this.latest ??= (await loadLatestMarketPrices(prisma, fetchedAt)).latest;
     this.stats.placeholderTypes += await createMissingTypes(
-      prisma,
       this.latest,
       reading,
     );

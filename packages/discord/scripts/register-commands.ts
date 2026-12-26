@@ -7,7 +7,8 @@
  *   pnpm --filter @jitaspace/discord discord:register
  *
  * `/type` is registered globally (Discord can take a while to show changes to
- * global commands); `/notify` only in the admin server, `DISCORD_GUILD_ID`.
+ * global commands); `/subscribe`, `/unsubscribe` and `/subscriptions` only in
+ * the admin server, `DISCORD_GUILD_ID`.
  * Each call replaces that scope's whole command list.
  */
 import { ADMIN_GUILD_COMMANDS, GLOBAL_COMMANDS } from "../commands";

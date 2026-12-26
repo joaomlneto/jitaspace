@@ -25,6 +25,7 @@ export const ingestSdeCloneGrades = defineJob<
   IngestSdeCloneGradesEventPayload["data"]
 >({
   id: "ingest-sde-clone-grades",
+  fills: "CloneGrade",
   name: "Ingest SDE Clone Grades",
   description:
     "Download the SDE and ingest cloneGrades.yaml into the CloneGrade and CloneGradeSkill tables.",

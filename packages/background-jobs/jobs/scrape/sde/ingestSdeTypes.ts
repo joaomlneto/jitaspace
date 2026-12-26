@@ -1,16 +1,11 @@
-import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
-  enString,
   ingestSdeTable,
   loadSdeFileIds,
   loadSdeFiles,
-  optionalBoolean,
-  optionalNumber,
   present,
-  requiredBoolean,
-  requiredNumber,
+  toTypeRow,
 } from "../../../helpers";
 
 export interface IngestSdeTypesEventPayload {
@@ -19,6 +14,7 @@ export interface IngestSdeTypesEventPayload {
 
 export const ingestSdeTypes = defineJob<IngestSdeTypesEventPayload["data"]>({
   id: "ingest-sde-types",
+  fills: "Type",
   name: "Ingest SDE Types",
   description: "Download the SDE and ingest types.yaml into the Type table.",
   trigger: { type: "event" },
@@ -48,42 +44,17 @@ export const ingestSdeTypes = defineJob<IngestSdeTypesEventPayload["data"]>({
       records: files["types.yaml"],
       idField: "typeId",
       delegate: prisma.type,
-      toRow: (record, id): Prisma.TypeCreateManyInput => ({
-        typeId: id,
-        name: enString(record.name) ?? "",
-        description: enString(record.description) ?? "",
-        groupId: requiredNumber(record.groupID),
-        published: requiredBoolean(record.published),
-        capacity: optionalNumber(record.capacity),
-        mass: optionalNumber(record.mass),
-        volume: optionalNumber(record.volume),
-        radius: optionalNumber(record.radius),
-        portionSize: optionalNumber(record.portionSize),
-        // On 47,698 of 53,941 types (build 3739102); absent on the rest.
-        packagedVolume: optionalNumber(record.packagedVolume),
-        graphicId: present(graphicIds, optionalNumber(record.graphicID)),
-        iconId: present(iconIds, optionalNumber(record.iconID)),
-        marketGroupId: present(
-          marketGroupIds,
-          optionalNumber(record.marketGroupID),
-        ),
-        // SDE-only columns.
-        basePrice: optionalNumber(record.basePrice),
-        metaLevel: optionalNumber(record.metaLevel),
-        techLevel: optionalNumber(record.techLevel),
-        soundId: optionalNumber(record.soundID),
-        variationParentTypeId: optionalNumber(record.variationParentTypeID),
-        shipTreeGroupId: present(
-          shipTreeGroupIds,
-          optionalNumber(record.shipTreeGroupID),
-        ),
-        raceId: optionalNumber(record.raceID),
-        metaGroupId: optionalNumber(record.metaGroupID),
-        isRepackable: optionalBoolean(record.isRepackable),
-        isDynamicType: optionalBoolean(record.isDynamicType),
-        factionId: present(factionIds, optionalNumber(record.factionID)),
-        isDeleted: false,
-      }),
+      toRow: (record, id) => {
+        const row = toTypeRow(record, id);
+        return {
+          ...row,
+          graphicId: present(graphicIds, row.graphicId),
+          iconId: present(iconIds, row.iconId),
+          marketGroupId: present(marketGroupIds, row.marketGroupId),
+          shipTreeGroupId: present(shipTreeGroupIds, row.shipTreeGroupId),
+          factionId: present(factionIds, row.factionId),
+        };
+      },
     });
     return { stats: { types }, elapsed: performance.now() - start };
   },

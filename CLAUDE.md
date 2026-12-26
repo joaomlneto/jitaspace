@@ -18,7 +18,7 @@ Scripts are in the root `package.json`. One does more than its name suggests: `p
 
 ### Running a single test
 
-Jest suites live in 21 workspaces — `apps/web` plus most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
+Jest suites live in `apps/web` and most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
 
 ```bash
 pnpm test path/to/file.test.ts          # a single file
@@ -30,7 +30,7 @@ Packages that touch the validated env need `SKIP_ENV_VALIDATION=1` (several set 
 
 ## Critical: code generation before build
 
-Two generated artifacts are prerequisites and the Turbo `build`/`type-check` tasks depend on them. After a fresh clone, a schema change, or a `swagger.json`/`kubb.config.ts` change, run them explicitly:
+Two generated artifacts are prerequisites and the Turbo `build`/`type-check` tasks depend on them. After a fresh clone, a schema change, or a `openapi.json`/`kubb.config.ts` change, run them explicitly:
 
 ```bash
 pnpm db:generate     # Prisma client → packages/db
@@ -44,7 +44,7 @@ If you see import errors for `@jitaspace/db` or `@jitaspace/esi-client`, these h
 **Never edit generated files directly.** Instead edit the source and regenerate:
 
 - Prisma client → edit `packages/db/prisma/schema.prisma`, then `pnpm db:generate`
-- API clients → edit the package's `swagger.json` / `kubb.config.ts`, then `pnpm kubb:generate`
+- API clients → edit the package's `openapi.json` / `kubb.config.ts`, then `pnpm kubb:generate`
 
 ## Applying schema changes to the database
 
@@ -70,6 +70,10 @@ DATABASE_URL='postgresql://<role>:<password>@<host>:<port>/<database>' pnpm db:d
 - **`Use the --accept-data-loss flag …`** — `schema.prisma` on this commit is _behind_ the database. Rebase onto the commit that added the missing models. **Never add that flag to a build or run it unattended** — it drops the listed tables with no migration history to recover from. Dropping something on purpose is the one legitimate use, and it belongs in a deliberate expand/contract sequence: add the new shape and push, ship code that stops using the old one, then remove it from the schema and push again in a reviewed window. Never drop a column the currently-deployed code still selects.
 
 **Renaming a column: rename it by hand, then push.** `db push` cannot express a rename: it proposes dropping the column, adding an empty `NOT NULL` one and rebuilding the primary key if the column is in it, and it stops at the data-loss prompt. Run `ALTER TABLE "X" RENAME COLUMN "old" TO "new";` in the reviewed window instead. It keeps every row, the primary key follows the column, and `db:diff` then reports no difference. Code still selecting the old name fails from that moment until its deploy lands, so check which deployed web and Trigger.dev code reads the table first.
+
+**Adding a foreign key: fill it first, and do not use `db push`.** PostgreSQL refuses a key while any row points at one that does not exist, and `db push` then stops halfway, keeping the keys it already added; it also blocks writes to the table while it checks. Follow "Adding keys to a database that has rows" in `packages/background-jobs/README.md`, which also has the rollback.
+
+**`Removed foreign key` in `db:diff` means your branch is behind.** `db push` drops keys the schema on your branch lacks **without asking**, because no data is lost. Merge `main` first.
 
 **Push before you merge — the consequence of forgetting used to be quiet, and is now loud.** `cacheComponents` resolves every argument-free `"use cache"` read during the build prerender, so a schema change that lands on `main` unapplied hits those reads with a database error. What happens next depends on where the `catch` sits relative to the cache boundary:
 
@@ -107,7 +111,7 @@ Workspaces are `apps/*`, `packages/*` and `tooling/*`; each `package.json` descr
 - There is no `apps/worker`. Background jobs run on Trigger.dev: the logic lives in `@jitaspace/background-jobs`, and the `@jitaspace/background-jobs-triggerdev` adapter runs it.
 - `packages/eve-icons` **commits CCP artwork** (`assets/*.png`, copied from the live client) and is publishable. Its LICENSE splits the terms: the code is MIT, the art is © CCP hf. / Fenris Creations and is not. Refresh the art with `pnpm --filter @jitaspace/eve-icons icons:sync` and review the diff: an icon CCP renames or removes is a breaking change for importers. The components in `src/generated/` are built from the PNGs by its `kubb:generate` script, which only reuses that task name. `apps/eve-icons-gallery` is a static site for browsing them (its `vercel.json` skips builds the commit does not affect).
 - `apps/icon-server` is a separate Nitro service, deployed on its own and not part of the web app. It resolves icon/type IDs through `@jitaspace/db` and fetches the images from CCP's CDN via `@jitaspace/eve-resources`. `@jitaspace/ui`'s `EveIconAvatar` points at it.
-- The Discord bot is `@jitaspace/discord`. Discord delivers its slash commands as signed POSTs to `apps/web/app/api/discord/interactions` (no Gateway connection, so no separate process), and its notifications are posted from where each event happens: the web app's startup hook (`deploy`), the Trigger.dev failure hook (`job-failed`) and jobs. Which channel gets which event is the `DiscordNotificationRoute` table, edited with `/notify`. Its README covers setup and adding an event.
+- The Discord bot is `@jitaspace/discord`. Discord delivers its slash commands as signed POSTs to `apps/web/app/api/discord/interactions` (no Gateway connection, so no separate process), and its notifications are posted from where each event happens: the web app's startup hook (`deploy`), the Trigger.dev failure hook (`job-failed`) and jobs. Which channel gets which event is the `DiscordNotificationRoute` table, edited with `/subscribe` and `/unsubscribe`. Its README covers setup and adding an event.
 
 ## Tech Stack
 

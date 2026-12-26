@@ -26,6 +26,7 @@ export const ingestSdeFighterAbilities = defineJob<
   IngestSdeFighterAbilitiesEventPayload["data"]
 >({
   id: "ingest-sde-fighter-abilities",
+  fills: "FighterAbility",
   name: "Ingest SDE Fighter Abilities",
   description:
     "Download the SDE and ingest fighterAbilities.yaml into the FighterAbility table.",

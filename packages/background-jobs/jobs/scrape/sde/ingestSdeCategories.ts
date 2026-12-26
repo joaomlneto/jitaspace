@@ -1,12 +1,6 @@
-import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
-import {
-  enString,
-  ingestSdeTable,
-  optionalNumber,
-  requiredBoolean,
-} from "../../../helpers";
+import { ingestSdeTable, toCategoryRow } from "../../../helpers";
 
 export interface IngestSdeCategoriesEventPayload {
   data: Record<string, never>;
@@ -16,6 +10,7 @@ export const ingestSdeCategories = defineJob<
   IngestSdeCategoriesEventPayload["data"]
 >({
   id: "ingest-sde-categories",
+  fills: "Category",
   name: "Ingest SDE Categories",
   description:
     "Download the SDE and ingest categories.yaml into the Category table.",
@@ -28,13 +23,7 @@ export const ingestSdeCategories = defineJob<
       filename: "categories.yaml",
       idField: "categoryId",
       delegate: prisma.category,
-      toRow: (record, id): Prisma.CategoryCreateManyInput => ({
-        categoryId: id,
-        name: enString(record.name) ?? "",
-        published: requiredBoolean(record.published),
-        iconId: optionalNumber(record.iconID),
-        isDeleted: false,
-      }),
+      toRow: toCategoryRow,
     });
     return { stats: { categories }, elapsed: performance.now() - start };
   },

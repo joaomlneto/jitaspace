@@ -134,6 +134,33 @@ export async function recordSdeIngestCompleted(
 }
 
 /**
+ * Record that the tables do not fully hold their SDE build for now, for a write
+ * that leaves references null until a later one sets them. If the returned
+ * function, which undoes this, is never called, `watch-sde` runs the full ingest
+ * again once the claim goes stale. Does nothing while a full ingest is running or
+ * already due, since that one completes the rows.
+ */
+export async function recordSdeIncomplete(): Promise<() => Promise<void>> {
+  const redis = await getRedis();
+  const completed = await loadedSdeBuild();
+  if (completed?.completedAt == null) {
+    return () => Promise.resolve();
+  }
+  const claim = { ...completed, startedAt: Date.now(), completedAt: null };
+  await redis.set(SDE_INGEST_KEY, JSON.stringify(claim));
+  return async () => {
+    const current = await loadedSdeBuild();
+    // A full ingest that started since then has its own claim.
+    if (
+      current?.buildNumber === claim.buildNumber &&
+      current.startedAt === claim.startedAt
+    ) {
+      await redis.set(SDE_INGEST_KEY, JSON.stringify(completed));
+    }
+  };
+}
+
+/**
  * Whether `state` already accounts for `buildNumber` — either the ingest
  * finished, or one is still plausibly in flight. A claim left un-completed for
  * longer than {@link SDE_INGEST_STALE_AFTER_MS} is treated as dead so the next
