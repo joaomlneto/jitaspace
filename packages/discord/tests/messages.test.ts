@@ -267,6 +267,7 @@ describe("incursionMessage", () => {
       { kind: "updated", resumed: true } as const,
       "Incursion is back: Ihilakken",
     ],
+    [{ kind: "updated" } as const, "Incursion updated: Ihilakken"],
   ])("titles %j", (change, title) => {
     expect(incursionMessage(options({ change })).embeds?.[0]?.title).toBe(
       title,

@@ -10,12 +10,33 @@
  */
 import type { IncursionChange } from "@jitaspace/discord";
 
-import type { IncursionUpdatePlan } from "./planIncursionUpdates.ts";
+import type {
+  IncursionEventDraft,
+  IncursionUpdatePlan,
+} from "./planIncursionUpdates.ts";
 
 export interface IncursionNotification {
   incursionId: number;
   change: IncursionChange;
 }
+
+/** The part of a matched incursion's events worth a post; null for none. */
+const postedUpdate = (
+  events: IncursionEventDraft[],
+): Extract<IncursionChange, { kind: "updated" }> | null => {
+  const kinds = new Set(events.map((event) => event.kind));
+  const previousState = events.find(
+    (event) => event.kind === "state_changed",
+  )?.previousState;
+  const change = {
+    kind: "updated" as const,
+    ...(kinds.has("resumed") && { resumed: true }),
+    ...(previousState && { previousState }),
+    ...(kinds.has("boss_appeared") && { bossAppeared: true }),
+    ...(kinds.has("boss_disappeared") && { bossDisappeared: true }),
+  };
+  return Object.keys(change).length > 1 ? change : null;
+};
 
 export function planIncursionNotifications({
   plan,
@@ -44,25 +65,8 @@ export function planIncursionNotifications({
   }
 
   for (const match of plan.matched) {
-    const change: Extract<IncursionChange, { kind: "updated" }> = {
-      kind: "updated",
-    };
-    for (const event of match.events) {
-      if (event.kind === "resumed") change.resumed = true;
-      if (event.kind === "state_changed") {
-        change.previousState = event.previousState;
-      }
-      if (event.kind === "boss_appeared") change.bossAppeared = true;
-      if (event.kind === "boss_disappeared") change.bossDisappeared = true;
-    }
-    if (
-      change.resumed ||
-      change.previousState ||
-      change.bossAppeared ||
-      change.bossDisappeared
-    ) {
-      notifications.push({ incursionId: match.incursionId, change });
-    }
+    const change = postedUpdate(match.events);
+    if (change) notifications.push({ incursionId: match.incursionId, change });
   }
 
   // An extra active row for a constellation ESI still lists is ended only to

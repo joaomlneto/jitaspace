@@ -53,9 +53,5 @@ export const isLightSecurityStatus = (securityStatus: number): boolean =>
 
 // The rounding and band rules live in @jitaspace/utils, so code without React
 // (the Discord bot) can share them; re-exported here for existing importers.
-export {
-  formatSecurityStatus,
-  roundSecurityStatus,
-  securityStatusBand,
-} from "@jitaspace/utils";
+export { formatSecurityStatus, securityStatusBand } from "@jitaspace/utils";
 export type { SecurityBand } from "@jitaspace/utils";

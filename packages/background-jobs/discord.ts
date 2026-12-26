@@ -50,7 +50,7 @@ export async function notifyDiscord(
 
 /** Where the posts link to; the live site when the env does not say. */
 const siteUrl = () =>
-  (env.NEXT_PUBLIC_SITE_URL ?? "https://www.jita.space").replace(/\/+$/, "");
+  (env.NEXT_PUBLIC_SITE_URL ?? "https://www.jita.space").replace(/\/$/, "");
 
 /**
  * Posts each incursion change to the `incursion` event's channels, reading the
