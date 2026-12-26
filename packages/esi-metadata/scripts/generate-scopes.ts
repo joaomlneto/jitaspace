@@ -38,7 +38,7 @@ interface OpenApiSpec {
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const scopesDir = resolve(scriptDir, "../src/scopes");
-const DEFAULT_SPEC = resolve(scriptDir, "../../esi-client/swagger.json");
+const DEFAULT_SPEC = resolve(scriptDir, "../../esi-client/openapi.json");
 const REGEN = "pnpm --filter @jitaspace/esi-metadata kubb:generate";
 
 const HTTP_METHODS = [

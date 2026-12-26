@@ -30,7 +30,7 @@ Packages that touch the validated env need `SKIP_ENV_VALIDATION=1` (several set 
 
 ## Critical: code generation before build
 
-Two generated artifacts are prerequisites and the Turbo `build`/`type-check` tasks depend on them. After a fresh clone, a schema change, or a `swagger.json`/`kubb.config.ts` change, run them explicitly:
+Two generated artifacts are prerequisites and the Turbo `build`/`type-check` tasks depend on them. After a fresh clone, a schema change, or a `openapi.json`/`kubb.config.ts` change, run them explicitly:
 
 ```bash
 pnpm db:generate     # Prisma client → packages/db
@@ -44,7 +44,7 @@ If you see import errors for `@jitaspace/db` or `@jitaspace/esi-client`, these h
 **Never edit generated files directly.** Instead edit the source and regenerate:
 
 - Prisma client → edit `packages/db/prisma/schema.prisma`, then `pnpm db:generate`
-- API clients → edit the package's `swagger.json` / `kubb.config.ts`, then `pnpm kubb:generate`
+- API clients → edit the package's `openapi.json` / `kubb.config.ts`, then `pnpm kubb:generate`
 
 ## Applying schema changes to the database
 
