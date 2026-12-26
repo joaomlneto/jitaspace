@@ -79,6 +79,7 @@ describe("background-jobs registry", () => {
       .map((job) => job.id)
       .sort((a, b) => a.localeCompare(b));
     expect(cronJobIds).toEqual([
+      "discord-announce-new-builds",
       "esi-discover-new-characters",
       "esi-refresh-loyalty-store-offers",
       "esi-sync-public-contracts",

@@ -29,6 +29,8 @@ Trigger.dev task (or a scheduled task for the cron job) and exported from
    value), and `NEXT_PUBLIC_SITE_URL` if the app is not at
    `https://www.jita.space`. Without them that job fails and SDE pages keep
    serving the previous build.
+   `discord-announce-new-builds` reads the web app's public `/api/history`,
+   so it also uses `NEXT_PUBLIC_SITE_URL` when set; it needs no secret.
 
 ## Commands
 
