@@ -67,7 +67,10 @@ describe("readPiCatalog", () => {
         pins: [],
       },
     ]);
-    mockTypes.mockReset().mockResolvedValue([
+    // Three reads in order: the commodities and pins, the extractors that tie
+    // resources to planets, and the planets' names.
+    mockTypes.mockReset();
+    mockTypes.mockResolvedValueOnce([
       {
         typeId: AQUEOUS_LIQUIDS,
         name: "Aqueous Liquids",
@@ -87,6 +90,39 @@ describe("readPiCatalog", () => {
         group: { name: "Command Centers" },
       },
     ]);
+    const extractor = (planet: number, resource: number) => ({
+      attributes: [
+        { attributeId: 1632, value: planet },
+        { attributeId: 709, value: resource },
+      ],
+    });
+    mockTypes.mockResolvedValueOnce([
+      extractor(2016, AQUEOUS_LIQUIDS),
+      extractor(2016, 2267),
+      extractor(13, AQUEOUS_LIQUIDS),
+      // One that names no planet is passed over.
+      { attributes: [{ attributeId: 709, value: 2267 }] },
+    ]);
+    mockTypes.mockResolvedValueOnce([
+      { typeId: 2016, name: "Planet (Barren)" },
+      { typeId: 13, name: "Gas giant" },
+    ]);
+  });
+
+  it("works out each planet's resources from its extractors", async () => {
+    const catalog = await readPiCatalog();
+
+    expect(catalog.planets).toEqual([
+      {
+        typeId: 2016,
+        name: "Barren",
+        resourceTypeIds: [AQUEOUS_LIQUIDS, 2267],
+      },
+      { typeId: 13, name: "Gas giant", resourceTypeIds: [AQUEOUS_LIQUIDS] },
+    ]);
+    expect(mockTypes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { typeId: { in: [2016, 13] } } }),
+    );
   });
 
   it("shapes the schematics into inputs and an output", async () => {

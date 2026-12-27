@@ -11,5 +11,6 @@ export * from "./PiCharts";
 export * from "./PiPageHeader";
 export * from "./ProductionDataTable";
 export * from "./schematics";
+export * from "./SchematicDetails";
 export * from "./SchematicsBrowser";
 export * from "./useNow";

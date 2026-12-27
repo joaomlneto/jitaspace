@@ -7,11 +7,12 @@ import {
   PI_PIN_CATEGORY_ID,
 } from "~/components/PlanetaryInteraction/catalog";
 import { prisma } from "~/lib/db";
+import { readPlanets } from "~/lib/planetResources";
 import { cacheSdeRead } from "~/lib/sdeCache";
 
 /**
- * Every schematic, and the name and group of every commodity and pin type, for
- * the static PI pages.
+ * Every schematic, the planets the raw resources come from, and the name and
+ * group of every commodity and pin type, for the static PI pages.
  *
  * Argument-free, so the build prerenders it into the pages' HTML; SDE-only, so
  * it is kept until the next ingest. Deliberately uncaught: see CLAUDE.md →
@@ -75,8 +76,10 @@ export async function readPiCatalog(): Promise<PiCatalog> {
     },
   });
 
+  const planets = await readPlanets();
   const tiers = commodityTiers(schematics);
   return {
+    planets,
     schematics,
     types: Object.fromEntries(
       types.map((type) => [

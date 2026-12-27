@@ -1,9 +1,11 @@
 import { deliveredNowhere, sdeSchemaDriftMessage } from "@jitaspace/discord";
+import { fetchSdeText } from "@jitaspace/sde-client";
 import sdeOpenApi from "@jitaspace/sde-client/openapi.json";
 
+import type { FetchSdeText } from "./sdeSchemaDrift";
 import { defineJob } from "../../../core";
 import { notifyDiscord } from "../../../discord";
-import { fetchSdeText } from "../../../helpers/sdeHttp";
+import { withSdeRetry } from "../../../helpers/refResolution";
 import { getRedis } from "../../../kv";
 import {
   changelogNotes,
@@ -28,6 +30,10 @@ const MAX_RELEASE_CHECKS = 12;
  * schema change breaks is retried every hour, and each run sends this job.
  */
 const DRIFT_QUIET_SECONDS = 30 * 24 * 60 * 60;
+
+/** A file of the SDE over HTTP as text, or null when it is not served. */
+const fetchSdeFile: FetchSdeText = (path) =>
+  withSdeRetry(`SDE ${path}`, (signal) => fetchSdeText(path, signal));
 
 export interface CheckSdeSchemaEventPayload {
   data: {
@@ -67,16 +73,16 @@ export const checkSdeSchema = defineJob<CheckSdeSchemaEventPayload["data"]>({
   handler: async (ctx) => {
     const snapshot = schemaFromOpenApi(sdeOpenApi);
     const release = ctx.payload.release ?? "latest";
-    let live = await fetchLiveSdeSchema(fetchSdeText, release);
+    let live = await fetchLiveSdeSchema(fetchSdeFile, release);
     let checks = 0;
-    while (!live && (await isSdeReleasePending(fetchSdeText, release))) {
+    while (!live && (await isSdeReleasePending(fetchSdeFile, release))) {
       if (checks === MAX_RELEASE_CHECKS) {
         throw new Error(`sde.evetech.net has not published ${release} yet`);
       }
       checks++;
       ctx.logger.info(`SDE release ${release} is not out yet; waiting.`);
       await ctx.sleep("wait for the release", `${RELEASE_CHECK_MINUTES}m`);
-      live = await fetchLiveSdeSchema(fetchSdeText, release);
+      live = await fetchLiveSdeSchema(fetchSdeFile, release);
     }
     if (!live) {
       // sde.evetech.net keeps two releases, so newer builds have replaced this

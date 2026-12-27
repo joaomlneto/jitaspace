@@ -32,6 +32,7 @@ interface SkinRecord {
  */
 export const ingestSdeSkins = defineJob<IngestSdeSkinsEventPayload["data"]>({
   id: "ingest-sde-skins",
+  fills: "Skin",
   name: "Ingest SDE Skins",
   description:
     "Download the SDE and ingest skins.yaml into the Skin and SkinType tables.",

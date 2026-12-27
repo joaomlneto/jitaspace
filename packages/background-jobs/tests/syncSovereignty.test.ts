@@ -13,6 +13,7 @@ import type { JobLogger } from "../core";
 import type { SovereigntyRow } from "../helpers/planSovereigntyUpdates";
 import type { syncSovereignty as SyncSovereignty } from "../jobs/scrape/esi/syncSovereignty";
 import { toSovereigntyRow } from "../helpers/planSovereigntyUpdates";
+import { storedRows } from "./utils/storedRows";
 
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // factories close over them; the module is imported lazily in beforeAll.
@@ -29,6 +30,23 @@ const factionFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 const allianceFindMany = jest.fn<(a?: unknown) => Promise<Rows>>();
 let knownAllianceIds: number[];
 
+jest.mock("@jitaspace/sde-client", () => ({
+  fetchSdeRecord: () =>
+    Promise.reject(
+      Object.assign(new Error("Not found"), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+    ),
+}));
+const absentCorporations = new Set<number>();
+const createCorpAndItsRefRecords = jest.fn((_missing: unknown) =>
+  Promise.resolve(),
+);
+jest.mock("../helpers/createCorpAndItsRefs", () => ({
+  createCorpAndItsRefRecords: (missing: unknown) =>
+    createCorpAndItsRefRecords(missing),
+}));
 jest.mock("../db", () => ({
   prisma: {
     solarSystemSovereignty: {
@@ -40,6 +58,7 @@ jest.mock("../db", () => ({
     solarSystem: { findMany: (a?: unknown) => solarSystemFindMany(a) },
     faction: { findMany: (a?: unknown) => factionFindMany(a) },
     alliance: { findMany: (a?: unknown) => allianceFindMany(a) },
+    corporation: storedRows(absentCorporations),
   },
 }));
 
@@ -59,12 +78,13 @@ const logger = {
 const held = (
   solarSystemId: number,
   allianceId: number,
+  corporationId = 98000001,
 ): SovereigntySystemsSolarsystem => ({
   solar_system_id: solarSystemId,
   claim: {
     alliance: {
       alliance_id: allianceId,
-      corporation_id: 98000001,
+      corporation_id: corporationId,
       claimed_since: "2020-01-01T00:00:00Z",
       is_capital_system: false,
       sovereignty_hub: { id: 1030000000000 + solarSystemId },
@@ -81,6 +101,7 @@ const held = (
 beforeEach(() => {
   jest.clearAllMocks();
   esiSystems = [];
+  absentCorporations.clear();
   sovFindMany.mockResolvedValue([]);
   factionFindMany.mockResolvedValue([{ factionId: 500007 }]);
   knownAllianceIds = [];
@@ -213,5 +234,32 @@ describe("syncSovereignty", () => {
       "Skipped sovereignty claims we cannot store yet",
       { solarSystemIds: [1, 2, 3] },
     );
+  });
+
+  it("creates the alliances it does not have before it plans", async () => {
+    createCorpAndItsRefRecords.mockImplementationOnce(() => {
+      knownAllianceIds = [10];
+      return Promise.resolve();
+    });
+    esiSystems = [held(1, 10)];
+    const result = await syncSovereignty({ solarSystems: esiSystems, logger });
+
+    expect(createCorpAndItsRefRecords).toHaveBeenCalledWith({
+      missingAllianceIds: new Set([10]),
+    });
+    expect(result.stats).toMatchObject({ added: 1, skipped: 0 });
+  });
+
+  it("still writes the other claims when ESI fails for one holder", async () => {
+    createCorpAndItsRefRecords.mockRejectedValue(new Error("502"));
+    knownAllianceIds = [10];
+    absentCorporations.add(98000002);
+    esiSystems = [held(1, 10), held(2, 99), held(3, 10, 98000002)];
+    const result = await syncSovereignty({ solarSystems: esiSystems, logger });
+
+    expect(sovCreateMany).toHaveBeenCalledWith({
+      data: [toSovereigntyRow(held(1, 10))],
+    });
+    expect(result.stats).toMatchObject({ added: 1, skipped: 2 });
   });
 });

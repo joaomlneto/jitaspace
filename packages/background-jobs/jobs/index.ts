@@ -1,5 +1,6 @@
 import type { JobDefinition } from "../core";
 import { createJobRegistry } from "../core";
+import { backfillMissingReferences } from "./backfillMissingReferences";
 import { bootstrapDatabase } from "./bootstrap";
 import { announceNewBuilds } from "./history";
 import {
@@ -164,6 +165,7 @@ export const jobs: JobDefinition[] = [
   backfillEveRefSystemJumps,
   backfillEveRefSystemKills,
   backfillEveRefWars,
+  backfillMissingReferences,
   bootstrapDatabase,
   checkSdeSchema,
   discoverNewCharacters,

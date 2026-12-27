@@ -18,7 +18,7 @@ Scripts are in the root `package.json`. One does more than its name suggests: `p
 
 ### Running a single test
 
-Jest suites live in 22 workspaces — `apps/web` plus most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
+Jest suites live in `apps/web` and most `packages/*` (`hooks`, `ui`, `eve-components`, `eve-icons`, `background-jobs`, `auth`, `auth-utils`, `utils`, `tiptap-eve`, `eve-resources`, …). `apps/web` runs Jest behind `pnpm with-env` (loads root `.env`); packages run Jest directly. From the workspace that owns the test:
 
 ```bash
 pnpm test path/to/file.test.ts          # a single file
@@ -71,6 +71,10 @@ DATABASE_URL='postgresql://<role>:<password>@<host>:<port>/<database>' pnpm db:d
 
 **Renaming a column: rename it by hand, then push.** `db push` cannot express a rename: it proposes dropping the column, adding an empty `NOT NULL` one and rebuilding the primary key if the column is in it, and it stops at the data-loss prompt. Run `ALTER TABLE "X" RENAME COLUMN "old" TO "new";` in the reviewed window instead. It keeps every row, the primary key follows the column, and `db:diff` then reports no difference. Code still selecting the old name fails from that moment until its deploy lands, so check which deployed web and Trigger.dev code reads the table first.
 
+**Adding a foreign key: fill it first, and do not use `db push`.** PostgreSQL refuses a key while any row points at one that does not exist, and `db push` then stops halfway, keeping the keys it already added; it also blocks writes to the table while it checks. Follow "Adding keys to a database that has rows" in `packages/background-jobs/README.md`, which also has the rollback.
+
+**`Removed foreign key` in `db:diff` means your branch is behind.** `db push` drops keys the schema on your branch lacks **without asking**, because no data is lost. Merge `main` first.
+
 **Push before you merge — the consequence of forgetting used to be quiet, and is now loud.** `cacheComponents` resolves every argument-free `"use cache"` read during the build prerender, so a schema change that lands on `main` unapplied hits those reads with a database error. What happens next depends on where the `catch` sits relative to the cache boundary:
 
 - **`catch` inside the same function as `"use cache"` → silent.** The catch runs normally, `notFound()` wins, and the route is **prerendered as a 404 with a green build**. Nine routes had this shape (`regions`, `categories`, `agents`, `skills`, `ship-scanner`, `dogma/attributes`, `dogma/effects`, `lp-store`, `lp-store/all`). **All nine were fixed on 2026-08-30**, so no route in `apps/web` has it today — the shape is described here only so you can recognise and reject it. See **Never catch a database error inside a `"use cache"` scope** below.
@@ -102,7 +106,9 @@ Copy `.env.example` to `.env` at the repo root. `apps/web/env.ts` validates env 
 
 Workspaces are `apps/*`, `packages/*` and `tooling/*`; each `package.json` describes its package. What the layout does not tell you:
 
-- `packages/ui` is presentational and dependency-light: no hooks, no data fetching. Data-aware components go in `packages/eve-components`. Neither knows the web app's routes: anything that links to a page (entity anchors such as `TypeAnchor`, breadcrumbs, entity cards) lives in `apps/web/components` and links through `HoverPrefetchLink` (`apps/web/components/Link`), which prefetches on hover, touch or focus rather than on sight.
+- `packages/ui` is presentational and dependency-light: no hooks, no data fetching. Data-aware components go in `packages/eve-components`. Neither knows the web app's routes: anything that links to a page (entity anchors such as `TypeAnchor`, breadcrumbs, the data-fetching entity cards) lives in `apps/web/components` and links through `HoverPrefetchLink` (`apps/web/components/Link`), which prefetches on hover, touch or focus rather than on sight.
+- `apps/storybook` showcases `packages/ui` and renders it in the web app's real themes: it imports `apps/web/themes`, `app/mantine-provider.tsx` and the cards' `WebEntityLinksProvider` through the `~/` alias, so a change there shows up in (and can break) its `type-check` and `build`. Stories use real EVE ids from `stories/fixtures.ts`.
+- Entity cards come in two halves: a props-only `*CardDisplay` in `packages/ui/Card` (built on the shared `EntityCard` frame, `full` or `compact`) and a data-fetching `*Card` in `apps/web/components/Card` that fills it from ESI and resolves every referenced name in one `useEntityRefs` lookup. The displays link entities only through an `EntityLinksProvider`: the web app mounts `WebEntityLinksProvider` (`apps/web/components/Link/EntityLinks.tsx`, with the routes from `apps/web/lib/entityPath.ts`) in the root layout, and without a provider the cards render plain names. Add a new card the same way, and give it stories in `apps/storybook/stories/Cards`.
 - `tooling/eslint`, `tooling/prettier` and `tooling/tsconfig` are shared presets: extend them, don't redefine them.
 - There is no `apps/worker`. Background jobs run on Trigger.dev: the logic lives in `@jitaspace/background-jobs`, and the `@jitaspace/background-jobs-triggerdev` adapter runs it.
 - `packages/eve-icons` **commits CCP artwork** (`assets/*.png`, copied from the live client) and is publishable. Its LICENSE splits the terms: the code is MIT, the art is © CCP hf. / Fenris Creations and is not. Refresh the art with `pnpm --filter @jitaspace/eve-icons icons:sync` and review the diff: an icon CCP renames or removes is a breaking change for importers. The components in `src/generated/` are built from the PNGs by its `kubb:generate` script, which only reuses that task name. `apps/eve-icons-gallery` is a static site for browsing them (its `vercel.json` skips builds the commit does not affect).

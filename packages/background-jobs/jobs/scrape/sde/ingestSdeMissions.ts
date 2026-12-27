@@ -33,6 +33,7 @@ export const ingestSdeMissions = defineJob<
   IngestSdeMissionsEventPayload["data"]
 >({
   id: "ingest-sde-missions",
+  fills: "Mission",
   name: "Ingest SDE Missions",
   description:
     "Download the SDE and ingest missions.yaml into the Mission, MissionMessage and MissionExtraStanding tables.",

@@ -44,6 +44,8 @@ describe("formatIskCompact", () => {
   it("formats across magnitudes and trims trailing zeros", () => {
     expect(formatIskCompact(0)).toBe("0");
     expect(formatIskCompact(999)).toBe("999");
+    expect(formatIskCompact(12.4)).toBe("12");
+    expect(formatIskCompact(999_950)).toBe("1M");
     expect(formatIskCompact(1_000)).toBe("1K");
     expect(formatIskCompact(1_500)).toBe("1.5K");
     expect(formatIskCompact(1_000_000)).toBe("1M");

@@ -6,12 +6,13 @@ import {
   it,
   jest,
 } from "@jest/globals";
+import { AxiosError } from "axios";
 
 import type { checkSdeSchema as CheckSdeSchema } from "../jobs/scrape/sde/checkSdeSchema";
 
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // job is imported lazily in beforeAll. `../discord` opens Prisma and the env at
-// import, and `../helpers/sdeHttp` would reach the network.
+// import, and `@jitaspace/sde-client`'s fetchSdeText would reach the network.
 const notifyDiscord =
   jest.fn<
     (
@@ -25,11 +26,22 @@ const redis = {
     (key: string, value: string, options: unknown) => Promise<string>
   >(),
 };
+/** The file at `path`, or null where sde.evetech.net answers 404. */
 const fetchSdeText = jest.fn<(path: string) => Promise<string | null>>();
 const sleep = jest.fn<(name: string, duration: unknown) => Promise<void>>();
 
 jest.mock("../discord", () => ({ notifyDiscord }));
-jest.mock("../helpers/sdeHttp", () => ({ fetchSdeText }));
+jest.mock("@jitaspace/sde-client", () => ({
+  ...jest.requireActual<object>("@jitaspace/sde-client"),
+  // As the real one fails: an axios error carrying the 404.
+  fetchSdeText: async (path: string) => {
+    const text = await fetchSdeText(path);
+    if (text !== null) return text;
+    throw new AxiosError("Not Found", "ERR_BAD_REQUEST", undefined, undefined, {
+      status: 404,
+    } as AxiosError["response"]);
+  },
+}));
 jest.mock("../kv", () => ({ getRedis: () => Promise.resolve(redis) }));
 // The baseline: one table with one field, from build 100.
 jest.mock("@jitaspace/sde-client/openapi.json", () => ({

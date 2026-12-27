@@ -10,6 +10,7 @@ import {
 import type { SovereigntyPeriod } from "../helpers/sovereigntyHistory";
 import type * as Store from "../helpers/sovereigntyHistoryStore";
 import { SovereigntyHistory } from "../helpers/sovereigntyHistory";
+import { storedRows } from "./utils/storedRows";
 
 // @swc/jest doesn't hoist jest.mock, so the mock fns are declared first and the
 // factories close over them; the module is imported lazily in beforeAll.
@@ -37,9 +38,31 @@ const tx = {
   },
 };
 const transactionOptions = jest.fn((_options: unknown) => undefined);
+/** Ids with no row, which the SDE does not have either. */
+const absent = new Set<number>();
+jest.mock("@jitaspace/sde-client", () => ({
+  fetchSdeRecord: () =>
+    Promise.reject(
+      Object.assign(new Error("Not found"), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+    ),
+}));
+const createCorpAndItsRefRecords = jest.fn((_missing: unknown) =>
+  Promise.resolve(),
+);
+jest.mock("../helpers/createCorpAndItsRefs", () => ({
+  createCorpAndItsRefRecords: (missing: unknown) =>
+    createCorpAndItsRefRecords(missing),
+}));
 jest.mock("../db", () => ({
   prisma: {
     ...tx,
+    alliance: storedRows(absent),
+    corporation: storedRows(absent),
+    faction: storedRows(absent),
+    solarSystem: storedRows(absent),
     $transaction: (
       fn: (client: typeof tx) => Promise<unknown>,
       options?: unknown,
@@ -78,6 +101,7 @@ const period = (
 
 beforeEach(() => {
   jest.clearAllMocks();
+  absent.clear();
   periodFindMany.mockResolvedValue([]);
   snapshotFindFirst.mockResolvedValue(null);
 });
@@ -181,6 +205,7 @@ describe("commitSovereigntyHistory", () => {
       source: "esi",
       systems: new Map([
         [30000001, { ...period(1, 10, "2026-01-01T00:00:00") }],
+        [30000002, { ...period(2, 10, "2026-01-01T00:00:00"), factionId: 5 }],
       ]),
     });
     return history;
@@ -199,6 +224,34 @@ describe("commitSovereigntyHistory", () => {
     );
     expect(periodCreateMany).toHaveBeenCalledTimes(1);
     expect(snapshotCreateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves out an unknown system and an unknown faction, not the rest", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    absent.add(30000001).add(5);
+    await store.commitSovereigntyHistory(historyAt(null));
+    expect(periodCreateMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          solarSystemId: 30000002,
+          allianceId: 10,
+          factionId: null,
+        }),
+      ],
+    });
+    expect(snapshotCreateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing when a holder cannot be created in time", async () => {
+    jest.spyOn(console, "log").mockImplementation(() => undefined);
+    absent.add(10);
+    createCorpAndItsRefRecords.mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    await expect(
+      store.commitSovereigntyHistory(historyAt(null), { withinMs: 5 }),
+    ).rejects.toThrow("Still creating");
+    expect(snapshotCreateMany).not.toHaveBeenCalled();
   });
 
   it("refuses when another run wrote a newer snapshot in between", async () => {

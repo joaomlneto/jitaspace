@@ -7,6 +7,7 @@ import type {
 } from "../../../helpers/sovereigntyHistory.ts";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
+import { POLL_REFERENCES_MS } from "../../../helpers/ensureReferences.ts";
 import {
   fetchEveRefSnapshot,
   listEveRefDay,
@@ -171,7 +172,9 @@ async function recordHistory(
       held: history.openPeriodCount,
     });
   }
-  if (history.hasChanges) await commitSovereigntyHistory(history);
+  if (history.hasChanges) {
+    await commitSovereigntyHistory(history, { withinMs: POLL_REFERENCES_MS });
+  }
   return {
     recorded: applied?.applied ?? false,
     gapFilled,

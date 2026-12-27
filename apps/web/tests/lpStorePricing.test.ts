@@ -4,6 +4,7 @@ import type { FuzzworkTypeMarketAggregate } from "@jitaspace/hooks";
 
 import type { AugmentedOffer } from "../components/LPStore/pricing";
 import {
+  buildMaterialsSellCost,
   buyIskPerLp,
   buyProfit,
   requiredItemsBuyCost,
@@ -66,9 +67,20 @@ describe("LP store pricing — reward value accounts for quantity", () => {
     expect(rewardSplitValue(o)).toBe(((2025 + 2100) / 2) * 5000);
   });
 
-  it("returns undefined when the reward is unpriced", () => {
-    const o = offer({ quantity: 10, marketStats: undefined });
+  // Fuzzwork sends zeros, not an absent entry, for a type nobody trades.
+  it.each([
+    ["not loaded", undefined],
+    ["without orders", stats(0, 0)],
+  ])("returns undefined for a reward %s", (_case, marketStats) => {
+    const o = offer({ quantity: 10, marketStats });
     expect(rewardSellValue(o)).toBeUndefined();
+    expect(rewardBuyValue(o)).toBeUndefined();
+    expect(rewardSplitValue(o)).toBeUndefined();
+  });
+
+  it("knows one side of the book without the other", () => {
+    const o = offer({ quantity: 2, marketStats: stats(0, 1200) });
+    expect(rewardSellValue(o)).toBe(2400);
     expect(rewardBuyValue(o)).toBeUndefined();
     expect(rewardSplitValue(o)).toBeUndefined();
   });
@@ -87,25 +99,42 @@ describe("LP store pricing — required items priced per-unit × quantity", () =
     expect(requiredItemsSplitCost(o)).toBe(15 * 2 + 150 * 3);
   });
 
-  it("treats unpriced required items as zero cost", () => {
-    const o = offer({
-      requiredItems: [{ typeId: 200, quantity: 5, marketStats: undefined }],
-    });
+  it("costs nothing when no items are required", () => {
+    const o = offer({ requiredItems: [] });
     expect(requiredItemsSellCost(o)).toBe(0);
     expect(requiredItemsBuyCost(o)).toBe(0);
     expect(requiredItemsSplitCost(o)).toBe(0);
   });
+
+  it.each([
+    ["not loaded", undefined],
+    ["without orders", stats(0, 0)],
+  ])("does not count a required item %s as free", (_case, marketStats) => {
+    const o = offer({
+      marketStats: stats(1000, 1200),
+      requiredItems: [
+        { typeId: 200, quantity: 5, marketStats },
+        { typeId: 300, quantity: 1, marketStats: stats(10, 20) },
+      ],
+    });
+    expect(requiredItemsSellCost(o)).toBeUndefined();
+    expect(requiredItemsBuyCost(o)).toBeUndefined();
+    expect(requiredItemsSplitCost(o)).toBeUndefined();
+    expect(sellProfit(o)).toBeUndefined();
+    expect(sellIskPerLp(o)).toBeUndefined();
+  });
 });
 
 describe("LP store pricing — profit and ISK/LP", () => {
-  it("computes profit as reward stack value minus required-items cost", () => {
+  it("computes profit as reward stack value minus ISK cost and required items", () => {
     const o = offer({
       quantity: 5,
       marketStats: stats(1000, 1200),
       requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(10, 20) }],
     });
-    expect(sellProfit(o)).toBe(1200 * 5 - 20 * 2);
-    expect(buyProfit(o)).toBe(1000 * 5 - 10 * 2);
+    expect(sellProfit(o)).toBe(1200 * 5 - 50 - 20 * 2);
+    // The items are bought from sell orders, however the reward is sold.
+    expect(buyProfit(o)).toBe(1000 * 5 - 50 - 20 * 2);
   });
 
   it("turns a multi-unit ammo offer profitable once quantity is applied", () => {
@@ -134,7 +163,7 @@ describe("LP store pricing — profit and ISK/LP", () => {
       requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(10, 20) }],
     });
     expect(sellIskPerLp(o)).toBeCloseTo((1200 - 50 - 20 * 2) / 100, 6);
-    expect(buyIskPerLp(o)).toBeCloseTo((1000 - 50 - 10 * 2) / 100, 6);
+    expect(buyIskPerLp(o)).toBeCloseTo((1000 - 50 - 20 * 2) / 100, 6);
   });
 
   it("returns undefined ISK/LP for zero-LP (item-exchange) offers", () => {
@@ -143,10 +172,85 @@ describe("LP store pricing — profit and ISK/LP", () => {
     expect(buyIskPerLp(o)).toBeUndefined();
   });
 
-  it("falls back to zero reward value when unpriced", () => {
-    const o = offer({ lpCost: 100, iskCost: 50, marketStats: undefined });
-    expect(sellProfit(o)).toBe(0);
-    expect(buyProfit(o)).toBe(0);
-    expect(sellIskPerLp(o)).toBeCloseTo(-50 / 100, 6);
+  it("shows a loss when the ISK cost outweighs the reward", () => {
+    const o = offer({ iskCost: 2000, marketStats: stats(1000, 1200) });
+    expect(sellProfit(o)).toBe(-800);
+    expect(buyProfit(o)).toBe(-1000);
+  });
+
+  it("needs no buy orders for the required items", () => {
+    const o = offer({
+      marketStats: stats(1000, 1200),
+      requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(0, 20) }],
+    });
+    expect(buyProfit(o)).toBe(1000 - 50 - 20 * 2);
+  });
+
+  it("is unknown, not a loss, when the reward has no price", () => {
+    const o = offer({ lpCost: 100, iskCost: 50, marketStats: stats(0, 0) });
+    expect(sellProfit(o)).toBeUndefined();
+    expect(buyProfit(o)).toBeUndefined();
+    expect(sellIskPerLp(o)).toBeUndefined();
+    expect(buyIskPerLp(o)).toBeUndefined();
+  });
+});
+
+describe("LP store pricing — blueprints", () => {
+  // 5 runs, each building 100 units out of 3 + 10 materials.
+  const blueprintOffer = (overrides: Partial<AugmentedOffer> = {}) =>
+    offer({
+      quantity: 5,
+      iskCost: 1000,
+      lpCost: 100,
+      requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(10, 20) }],
+      // What Fuzzwork sends for the blueprint itself: copies are not traded.
+      marketStats: stats(0, 0),
+      blueprint: {
+        product: {
+          typeId: 101,
+          quantity: 100,
+          marketStats: stats(40, 50),
+        },
+        materials: [
+          { typeId: 34, quantity: 3, marketStats: stats(4, 5) },
+          { typeId: 35, quantity: 10, marketStats: stats(1, 2) },
+        ],
+      },
+      ...overrides,
+    });
+
+  it("is worth what all its runs build", () => {
+    expect(rewardSellValue(blueprintOffer())).toBe(5 * 100 * 50);
+    expect(rewardBuyValue(blueprintOffer())).toBe(5 * 100 * 40);
+  });
+
+  it("costs the materials of all its runs, bought from sell orders", () => {
+    expect(buildMaterialsSellCost(blueprintOffer())).toBe(5 * (3 * 5 + 10 * 2));
+    expect(buildMaterialsSellCost(offer())).toBe(0);
+  });
+
+  it("subtracts materials, required items and ISK cost from the profit", () => {
+    const costs = 1000 + 2 * 20 + 5 * 35;
+    expect(sellProfit(blueprintOffer())).toBe(25_000 - costs);
+    expect(buyProfit(blueprintOffer())).toBe(20_000 - costs);
+    expect(sellIskPerLp(blueprintOffer())).toBeCloseTo(
+      (25_000 - costs) / 100,
+      6,
+    );
+  });
+
+  it("is unknown when the product or a material has no price", () => {
+    const { product, materials } = blueprintOffer().blueprint!;
+    const unpriced = stats(0, 0);
+    for (const blueprint of [
+      { product: { ...product, marketStats: unpriced }, materials },
+      {
+        product,
+        materials: [materials[0]!, { ...materials[1]!, marketStats: unpriced }],
+      },
+    ]) {
+      expect(sellProfit(blueprintOffer({ blueprint }))).toBeUndefined();
+      expect(sellIskPerLp(blueprintOffer({ blueprint }))).toBeUndefined();
+    }
   });
 });

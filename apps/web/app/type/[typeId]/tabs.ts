@@ -4,6 +4,7 @@ export const TYPE_PAGE_TABS = [
   "combat",
   "attributes",
   "synchronizer",
+  "production",
   "variations",
   "market",
   "contracts",
@@ -26,7 +27,7 @@ export function isTypePageTab(
 
 /**
  * The tab to show for the requested one. A tab only some items have (combat,
- * insurance, type lists, synchronizer) falls back to the default when this
+ * insurance, production, type lists, synchronizer) falls back to the default when this
  * item does not show it: `?tab=combat` on a ship would otherwise select a tab
  * that is not rendered, leaving the page blank.
  */

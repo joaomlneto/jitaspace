@@ -4,7 +4,6 @@ import { cacheLife } from "next/cache";
 import { notFound } from "next/navigation";
 
 import type { LPStoreCorporationPageProps } from "./page.client";
-import { LP_STORE_ITEM_TYPE_SELECT } from "~/components/LPStore/itemType";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { prisma } from "~/lib/db";
 import {
@@ -13,6 +12,7 @@ import {
 } from "~/lib/lpStorePath";
 import { eveImage, pageMetadata } from "~/lib/metadata";
 import { parsePositiveEntityId } from "~/lib/routeParams";
+import { readLpStoreItemTypes } from "../readItemTypes";
 import LPStoreCorporationPage from "./page.client";
 
 /**
@@ -100,14 +100,7 @@ async function getLPStoreCorporationData(
     ...offer.requiredItems.map((item) => item.typeId),
   ]);
 
-  const types = await prisma.type.findMany({
-    select: LP_STORE_ITEM_TYPE_SELECT,
-    where: {
-      typeId: {
-        in: typeIds,
-      },
-    },
-  });
+  const types = await readLpStoreItemTypes(typeIds);
 
   const offers = offersRaw.map((offer) => ({
     ...offer,

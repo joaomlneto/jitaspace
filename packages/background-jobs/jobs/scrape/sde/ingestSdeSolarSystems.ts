@@ -1,20 +1,13 @@
-import Decimal from "decimal.js";
-
 import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
-  enString,
   ingestSdeCompositeTable,
   ingestSdeTable,
   loadSdeFile,
   loadSdeFileIds,
-  optionalBoolean,
-  optionalNumber,
-  plainString,
   present,
-  requiredNumber,
-  subRecord,
+  toSolarSystemRow,
 } from "../../../helpers";
 
 export interface IngestSdeSolarSystemsEventPayload {
@@ -25,6 +18,7 @@ export const ingestSdeSolarSystems = defineJob<
   IngestSdeSolarSystemsEventPayload["data"]
 >({
   id: "ingest-sde-solar-systems",
+  fills: "SolarSystem",
   name: "Ingest SDE Solar Systems",
   description:
     "Download the SDE and ingest mapSolarSystems.yaml into the SolarSystem table.",
@@ -46,38 +40,9 @@ export const ingestSdeSolarSystems = defineJob<
       records: data,
       idField: "solarSystemId",
       delegate: prisma.solarSystem,
-      toRow: (record, id): Prisma.SolarSystemCreateManyInput => {
-        // The SDE nests the system's galactic coordinates under `position`;
-        // they are flattened into three columns, as KillmailVictim does.
-        const position = subRecord(record.position);
-        const position2d = subRecord(record.position2D);
-        return {
-          solarSystemId: id,
-          name: enString(record.name) ?? "",
-          constellationId: requiredNumber(record.constellationID),
-          securityClass: plainString(record.securityClass),
-          securityStatus: new Decimal(
-            optionalNumber(record.securityStatus) ?? 0,
-          ),
-          starId: optionalNumber(record.starID),
-          wormholeClassId: optionalNumber(record.wormholeClassID),
-          visualEffect: plainString(record.visualEffect),
-          isRegional: optionalBoolean(record.regional),
-          isInternational: optionalBoolean(record.international),
-          isHub: optionalBoolean(record.hub),
-          isBorder: optionalBoolean(record.border),
-          isFringe: optionalBoolean(record.fringe),
-          isCorridor: optionalBoolean(record.corridor),
-          luminosity: optionalNumber(record.luminosity),
-          radius: optionalNumber(record.radius),
-          positionX: optionalNumber(position.x),
-          positionY: optionalNumber(position.y),
-          positionZ: optionalNumber(position.z),
-          position2dX: optionalNumber(position2d.x),
-          position2dY: optionalNumber(position2d.y),
-          factionId: present(factionIds, optionalNumber(record.factionID)),
-          isDeleted: false,
-        };
+      toRow: (record, id) => {
+        const row = toSolarSystemRow(record, id);
+        return { ...row, factionId: present(factionIds, row.factionId) };
       },
     });
 

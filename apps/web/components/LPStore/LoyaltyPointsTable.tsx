@@ -28,6 +28,7 @@ import {
 import { personalFilter, useStoredToggle } from "./personalFilter";
 import { PersonalFilterSwitch } from "./PersonalFilterSwitch";
 import {
+  buildMaterialsSellCost,
   buyIskPerLp,
   buyProfit,
   requiredItemsBuyCost,
@@ -36,8 +37,11 @@ import {
   rewardBuyValue,
   rewardSellValue,
   rewardSplitValue,
+  sellableStack,
   sellIskPerLp,
   sellProfit,
+  stackPrice,
+  unitPrice,
 } from "./pricing";
 import { hasEnoughIsk, hasEnoughLp, hasRequiredItems } from "./purchasability";
 import { useAugmentedOffers } from "./useAugmentedOffers";
@@ -122,14 +126,29 @@ function quantityCell(row: AugmentedOffer) {
   return <Text ta="right">{row.quantity.toLocaleString()}</Text>;
 }
 
+function unitsLabel(units: number) {
+  return `${units.toLocaleString()} ${units === 1 ? "unit" : "units"}`;
+}
+
 function itemCell(row: AugmentedOffer) {
   return (
     <Group wrap="nowrap">
       <TypeAvatar typeId={row.typeId} size="sm" />
       {row.quantity !== 1 && <Text size="sm">{row.quantity}</Text>}
-      <TypeAnchor typeId={row.typeId} target="_blank">
-        <EveEntityNameDisplay span name={row.typeName} size="sm" />
-      </TypeAnchor>
+      <Stack gap={0}>
+        <TypeAnchor typeId={row.typeId} target="_blank">
+          <EveEntityNameDisplay span name={row.typeName} size="sm" />
+        </TypeAnchor>
+        {row.blueprint && (
+          <TypeAnchor
+            typeId={row.blueprint.product.typeId}
+            target="_blank"
+            size="xs"
+          >
+            Builds {unitsLabel(sellableStack(row).quantity)}
+          </TypeAnchor>
+        )}
+      </Stack>
     </Group>
   );
 }
@@ -283,6 +302,9 @@ export const LoyaltyPointsTable = memo(
 
     const showCorporation = corporations.length > 1;
     const showAkCost = offers.some((offer) => !!offer.akCost);
+    const showBuildMaterials = augmentedOffers.some(
+      (offer) => !!offer.blueprint,
+    );
 
     const columns = useMemo<LpColumn[]>(
       () => [
@@ -375,28 +397,22 @@ export const LoyaltyPointsTable = memo(
         makeRequiredItemsPriceColumn(
           "reqitems5pbuydetailsunit",
           "Required Items Jita 5% Buy Unit Prices",
-          (item) => item.marketStats?.buy.percentile,
+          (item) => unitPrice(item.marketStats, "buy"),
         ),
         makeRequiredItemsPriceColumn(
           "reqitems5pbuydetailstotal",
           "Required Items Jita 5% Buy Prices for Quantities",
-          (item) =>
-            item.marketStats === undefined
-              ? undefined
-              : item.marketStats.buy.percentile * item.quantity,
+          (item) => stackPrice(item, "buy"),
         ),
         makeRequiredItemsPriceColumn(
           "reqitems5pselldetails",
           "Required Items Jita 5% Sell Unit Prices",
-          (item) => item.marketStats?.sell.percentile,
+          (item) => unitPrice(item.marketStats, "sell"),
         ),
         makeRequiredItemsPriceColumn(
           "reqitems5pselldetailstotal",
           "Required Items Jita 5% Sell Prices for Quantities",
-          (item) =>
-            item.marketStats === undefined
-              ? undefined
-              : item.marketStats.sell.percentile * item.quantity,
+          (item) => stackPrice(item, "sell"),
         ),
         {
           id: "jita5psell",
@@ -410,7 +426,7 @@ export const LoyaltyPointsTable = memo(
         {
           id: "jitaSellVolume",
           header: "Jita Sell Volume",
-          accessor: (row) => row.marketStats?.sell.volume,
+          accessor: (row) => sellableStack(row).marketStats?.sell.volume,
           sortable: true,
           align: "right",
           cell: volumeCell,
@@ -420,6 +436,15 @@ export const LoyaltyPointsTable = memo(
           header: "Required Items Jita 5% Sell",
           accessor: requiredItemsSellCost,
           sortable: true,
+          align: "right",
+          cell: iskAmountCell,
+        },
+        {
+          id: "buildmaterialsjita5psell",
+          header: "Build Materials Jita 5% Sell",
+          accessor: buildMaterialsSellCost,
+          sortable: true,
+          defaultVisible: showBuildMaterials,
           align: "right",
           cell: iskAmountCell,
         },
@@ -452,7 +477,7 @@ export const LoyaltyPointsTable = memo(
         {
           id: "jitaBuyVolume",
           header: "Jita Buy Volume",
-          accessor: (row) => row.marketStats?.buy.volume,
+          accessor: (row) => sellableStack(row).marketStats?.buy.volume,
           sortable: true,
           align: "right",
           cell: volumeCell,
@@ -502,7 +527,7 @@ export const LoyaltyPointsTable = memo(
           cell: iskAmountCell,
         },
       ],
-      [showCorporation, showAkCost],
+      [showCorporation, showAkCost, showBuildMaterials],
     );
 
     return (

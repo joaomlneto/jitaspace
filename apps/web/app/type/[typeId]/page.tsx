@@ -8,6 +8,8 @@ import type { TypeDogmaMeta, TypeSdeInfo } from "./types";
 import type { ItemVariation } from "~/components/Compare/ItemVariations";
 import type { InsurancePricePeriod } from "~/lib/insurance";
 import type { NpcStats } from "~/lib/npcStats";
+import type { TypeProduction } from "~/lib/production";
+import type { ProducedType } from "~/lib/productionData";
 import type { TypeSynchronizer } from "~/lib/synchronizer";
 import type { NamedTypeListMatch } from "~/lib/typeLists";
 import { PageSkeleton } from "~/components/PageSkeleton";
@@ -25,6 +27,8 @@ import {
   DRONE_CATEGORY_ID,
   readNpcStats,
 } from "~/lib/npcStatsData";
+import { emptyTypeProduction } from "~/lib/production";
+import { readTypeProduction } from "~/lib/productionData";
 import { readEffectCategories } from "~/lib/readEffectCategories";
 import { parsePositiveEntityId } from "~/lib/routeParams";
 import { cacheSdeRead, SDE_CACHE_TAG } from "~/lib/sdeCache";
@@ -43,6 +47,8 @@ interface TypeData {
   cardImageUrl?: string;
   /** The base item of this item's variations — itself when it is the base. */
   variationBaseTypeId: number;
+  /** Whether a mutaplasmid makes it (an "Abyssal" module). */
+  isMutated: boolean;
 }
 
 /**
@@ -69,6 +75,7 @@ async function readType(typeId: number) {
       portionSize: true,
       marketGroup: { select: { marketGroupId: true, name: true } },
       variationParentTypeId: true,
+      isDynamicType: true,
       groupId: true,
       group: {
         select: {
@@ -122,7 +129,14 @@ async function getTypeData(typeId: number): Promise<TypeData | null> {
   const variation: string | undefined = typeImageVariations.includes("icon")
     ? "icon"
     : typeImageVariations[0];
-  const { variationParentTypeId, groupId, group, marketGroup, ...type } = row;
+  const {
+    variationParentTypeId,
+    isDynamicType,
+    groupId,
+    group,
+    marketGroup,
+    ...type
+  } = row;
 
   // The page UI wants the small icon, but a 64px icon unfurls as a postage
   // stamp — the card gets the 512px `render` (a 3/4 view of the hull) when the
@@ -150,6 +164,7 @@ async function getTypeData(typeId: number): Promise<TypeData | null> {
       ? `https://images.evetech.net/types/${typeId}/${cardVariation}?size=512`
       : undefined,
     variationBaseTypeId: variationParentTypeId ?? typeId,
+    isMutated: isDynamicType === true,
   };
 }
 
@@ -515,6 +530,33 @@ async function getTypeSynchronizer(
   }
 }
 
+/**
+ * How the item is made. Recipes, materials and names are all SDE data.
+ *
+ * A failure throws rather than degrading here: the caller catches it, so a
+ * database blip is never what gets written into the cache entry.
+ */
+async function readCachedTypeProduction(
+  type: ProducedType,
+): Promise<TypeProduction> {
+  "use cache";
+  cacheSdeRead();
+  return readTypeProduction(type);
+}
+
+/**
+ * The page renders fine without its Production tab, so a database failure
+ * hides the tab, uncached, instead of erroring the route.
+ */
+async function getTypeProduction(type: ProducedType): Promise<TypeProduction> {
+  try {
+    return await readCachedTypeProduction(type);
+  } catch {
+    await renderUncached();
+    return emptyTypeProduction;
+  }
+}
+
 /** EVE's Ship category: the only one ESI lists insurance prices for. */
 const SHIP_CATEGORY_ID = 6;
 
@@ -596,21 +638,29 @@ async function PageContent({
   // rather than store a 404. `null` is an item that genuinely does not exist.
   const data = await getTypeData(typeId);
   if (!data) notFound();
-  const { type, variationBaseTypeId } = data;
+  const { type, variationBaseTypeId, isMutated } = data;
   const groupId = type.group.id;
   const categoryId = type.category.id;
   // No history read here: the History tab fetches it from
   // `/api/history/entity/type/[typeId]` when it opens. Read inside this render, any
   // history database outage failed the page's background revalidation.
-  const [dogmaMeta, variations, typeLists, npcStats, insurance, synchronizer] =
-    await Promise.all([
-      getTypeDogmaMeta(typeId),
-      getTypeVariations(variationBaseTypeId),
-      getTypeTypeLists(typeId, groupId, categoryId),
-      getTypeNpcStats(typeId, categoryId),
-      getTypeInsurance(typeId, categoryId),
-      getTypeSynchronizer(typeId, groupId, categoryId),
-    ]);
+  const [
+    dogmaMeta,
+    variations,
+    typeLists,
+    npcStats,
+    insurance,
+    synchronizer,
+    production,
+  ] = await Promise.all([
+    getTypeDogmaMeta(typeId),
+    getTypeVariations(variationBaseTypeId),
+    getTypeTypeLists(typeId, groupId, categoryId),
+    getTypeNpcStats(typeId, categoryId),
+    getTypeInsurance(typeId, categoryId),
+    getTypeSynchronizer(typeId, groupId, categoryId),
+    getTypeProduction({ typeId, categoryId, isMutated }),
+  ]);
   // nuqs's React adapter, not the app-wide Next one: the Next adapter reads
   // `useSearchParams()`, which drops this subtree out of the cached render. The
   // React adapter reads `?tab=` (and the Insurance tab's state) after hydration.
@@ -624,6 +674,7 @@ async function PageContent({
         npcStats={npcStats}
         insurance={insurance}
         synchronizer={synchronizer}
+        production={production}
       />
     </NuqsAdapter>
   );

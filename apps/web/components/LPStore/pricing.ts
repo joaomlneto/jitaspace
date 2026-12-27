@@ -28,6 +28,55 @@ export interface AugmentedOffer {
   group: LPStoreItemType["group"] | undefined;
   corporationName: string | undefined;
   marketStats?: FuzzworkTypeMarketAggregate;
+  /** What one run builds, when the reward is a blueprint. */
+  blueprint?: {
+    product: MarketStack & { typeId: number };
+    materials: (MarketStack & { typeId: number })[];
+  };
+}
+
+/** Some units of a type, with what that type trades for. */
+interface MarketStack {
+  quantity: number;
+  marketStats?: FuzzworkTypeMarketAggregate;
+}
+
+// ---------------------------------------------------------------------------
+// Unknown prices
+//
+// Fuzzwork answers for every type it is asked about, with zeros when nobody is
+// buying or selling it. A zero is therefore "no price", not "worth nothing":
+// counting it as 0 ISK showed every unpriced reward as a loss, and every
+// unpriced required item as free. An amount that needs a missing price is
+// `undefined`, which the table renders as a blank cell and sorts last.
+// ---------------------------------------------------------------------------
+
+type OrderSide = "buy" | "sell";
+
+/** What one unit goes for on that side of the book, if anyone is trading it. */
+export function unitPrice(
+  marketStats: FuzzworkTypeMarketAggregate | undefined,
+  side: OrderSide,
+): number | undefined {
+  const price = marketStats?.[side].percentile;
+  return price !== undefined && price > 0 ? price : undefined;
+}
+
+/** What a stack of `quantity` units goes for on that side of the book. */
+export function stackPrice(
+  stack: MarketStack,
+  side: OrderSide,
+): number | undefined {
+  const price = unitPrice(stack.marketStats, side);
+  return price === undefined ? undefined : price * stack.quantity;
+}
+
+/** Halfway between two amounts, unknown when either is. */
+function midpoint(
+  a: number | undefined,
+  b: number | undefined,
+): number | undefined {
+  return a === undefined || b === undefined ? undefined : (a + b) / 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -38,99 +87,129 @@ export interface AugmentedOffer {
 // by the quantity made every multi-unit offer — most notably ammunition, which
 // is sold in lots of up to 5000 — look like a guaranteed loss, because the
 // required items WERE priced per-unit × quantity while the reward was counted as
-// a single unit. The reward value is `undefined` (not 0) when the item is
-// unpriced, so price columns render blank rather than "0 ISK".
+// a single unit.
+//
+// Blueprints from LP stores are copies, which cannot be sold on the market, so
+// a blueprint is worth what it builds. The `quantity` of a blueprint offer is
+// its number of runs.
 // ---------------------------------------------------------------------------
 
+/** What the offer gives you to sell: its reward, or what the blueprint builds. */
+export function sellableStack(offer: AugmentedOffer): MarketStack {
+  if (!offer.blueprint) return offer;
+  const { quantity, marketStats } = offer.blueprint.product;
+  return { quantity: offer.quantity * quantity, marketStats };
+}
+
 export function rewardSellValue(offer: AugmentedOffer): number | undefined {
-  return offer.marketStats === undefined
-    ? undefined
-    : offer.marketStats.sell.percentile * offer.quantity;
+  return stackPrice(sellableStack(offer), "sell");
 }
 
 export function rewardBuyValue(offer: AugmentedOffer): number | undefined {
-  return offer.marketStats === undefined
-    ? undefined
-    : offer.marketStats.buy.percentile * offer.quantity;
+  return stackPrice(sellableStack(offer), "buy");
 }
 
 export function rewardSplitValue(offer: AugmentedOffer): number | undefined {
-  return offer.marketStats === undefined
-    ? undefined
-    : ((offer.marketStats.buy.percentile + offer.marketStats.sell.percentile) /
-        2) *
-        offer.quantity;
+  return midpoint(rewardBuyValue(offer), rewardSellValue(offer));
 }
 
 // ---------------------------------------------------------------------------
 // Required-items cost — the market value of the items you must hand in, each
-// priced per-unit × quantity. Unpriced items contribute 0.
+// priced per-unit × quantity. Unknown when any of them has no price, and 0 when
+// the offer asks for none.
 // ---------------------------------------------------------------------------
 
-export function requiredItemsSellCost(offer: AugmentedOffer): number {
-  return offer.requiredItems.reduce(
-    (sum, item) =>
-      sum + (item.marketStats?.sell.percentile ?? 0) * item.quantity,
-    0,
-  );
+function itemsCost(items: MarketStack[], side: OrderSide): number | undefined {
+  let total = 0;
+  for (const item of items) {
+    const price = stackPrice(item, side);
+    if (price === undefined) return undefined;
+    total += price;
+  }
+  return total;
 }
 
-export function requiredItemsBuyCost(offer: AugmentedOffer): number {
-  return offer.requiredItems.reduce(
-    (sum, item) =>
-      sum + (item.marketStats?.buy.percentile ?? 0) * item.quantity,
-    0,
-  );
+export function requiredItemsSellCost(
+  offer: AugmentedOffer,
+): number | undefined {
+  return itemsCost(offer.requiredItems, "sell");
 }
 
-export function requiredItemsSplitCost(offer: AugmentedOffer): number {
-  return offer.requiredItems.reduce(
-    (sum, item) =>
-      sum +
-      (((item.marketStats?.buy.percentile ?? 0) +
-        (item.marketStats?.sell.percentile ?? 0)) /
-        2) *
-        item.quantity,
-    0,
-  );
+export function requiredItemsBuyCost(
+  offer: AugmentedOffer,
+): number | undefined {
+  return itemsCost(offer.requiredItems, "buy");
 }
 
-// ---------------------------------------------------------------------------
-// Profit — reward value minus the cost of the required items, valued on the
-// same side of the order book.
-// ---------------------------------------------------------------------------
-
-export function sellProfit(offer: AugmentedOffer): number {
-  return (rewardSellValue(offer) ?? 0) - requiredItemsSellCost(offer);
-}
-
-export function buyProfit(offer: AugmentedOffer): number {
-  return (rewardBuyValue(offer) ?? 0) - requiredItemsBuyCost(offer);
+export function requiredItemsSplitCost(
+  offer: AugmentedOffer,
+): number | undefined {
+  return midpoint(requiredItemsBuyCost(offer), requiredItemsSellCost(offer));
 }
 
 // ---------------------------------------------------------------------------
-// ISK per loyalty point — the net ISK gained (reward value minus ISK cost and
-// required items) divided by the LP spent. Returns `undefined` for offers with
-// no LP cost (e.g. item-exchange offers) so the column stays blank instead of
-// dividing by zero into Infinity.
+// Build materials — what every run of a blueprint reward uses up, without
+// material efficiency, which LP store blueprints have none of. 0 for any other
+// reward. The fee for the industry job is not counted: it depends on where the
+// job runs.
 // ---------------------------------------------------------------------------
+
+export function buildMaterialsSellCost(
+  offer: AugmentedOffer,
+): number | undefined {
+  const perRun = itemsCost(offer.blueprint?.materials ?? [], "sell");
+  return perRun === undefined ? undefined : perRun * offer.quantity;
+}
+
+// ---------------------------------------------------------------------------
+// Profit — reward value minus the ISK cost, the required items and the build
+// materials. "Sell" and "buy" say how the reward is sold: listed at the sell
+// price, or straight to the buy orders. The items and materials are bought at
+// the sell price either way, since that is what having them now costs; pricing
+// them at buy orders assumed the player waits for their own buy orders to fill,
+// and showed offers that lose money as profitable.
+// ---------------------------------------------------------------------------
+
+function profit(
+  offer: AugmentedOffer,
+  rewardValue: number | undefined,
+): number | undefined {
+  const requiredItems = requiredItemsSellCost(offer);
+  const buildMaterials = buildMaterialsSellCost(offer);
+  return rewardValue === undefined ||
+    requiredItems === undefined ||
+    buildMaterials === undefined
+    ? undefined
+    : rewardValue - offer.iskCost - requiredItems - buildMaterials;
+}
+
+export function sellProfit(offer: AugmentedOffer): number | undefined {
+  return profit(offer, rewardSellValue(offer));
+}
+
+export function buyProfit(offer: AugmentedOffer): number | undefined {
+  return profit(offer, rewardBuyValue(offer));
+}
+
+// ---------------------------------------------------------------------------
+// ISK per loyalty point — the profit divided by the LP spent. Unknown when the
+// profit is, and for offers with no LP cost (e.g. item-exchange offers), so the
+// column stays blank instead of dividing by zero into Infinity.
+// ---------------------------------------------------------------------------
+
+function iskPerLp(
+  offer: AugmentedOffer,
+  profit: number | undefined,
+): number | undefined {
+  return offer.lpCost <= 0 || profit === undefined
+    ? undefined
+    : profit / offer.lpCost;
+}
 
 export function sellIskPerLp(offer: AugmentedOffer): number | undefined {
-  if (offer.lpCost <= 0) return undefined;
-  return (
-    ((rewardSellValue(offer) ?? 0) -
-      offer.iskCost -
-      requiredItemsSellCost(offer)) /
-    offer.lpCost
-  );
+  return iskPerLp(offer, sellProfit(offer));
 }
 
 export function buyIskPerLp(offer: AugmentedOffer): number | undefined {
-  if (offer.lpCost <= 0) return undefined;
-  return (
-    ((rewardBuyValue(offer) ?? 0) -
-      offer.iskCost -
-      requiredItemsBuyCost(offer)) /
-    offer.lpCost
-  );
+  return iskPerLp(offer, buyProfit(offer));
 }

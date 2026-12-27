@@ -37,9 +37,9 @@ describe("buildDatabaseStatusResponse", () => {
   it("sorts tables by descending row count and computes totals", () => {
     const response = buildDatabaseStatusResponse({
       rows: [
-        { name: "Character", rowCount: 10 },
-        { name: "Type", rowCount: 500 },
-        { name: "Region", rowCount: 0 },
+        { name: "Character", rowCount: 10, columns: [] },
+        { name: "Type", rowCount: 500, columns: [] },
+        { name: "Region", rowCount: 0, columns: [] },
       ],
       fetchedAt,
     });
@@ -61,8 +61,8 @@ describe("buildDatabaseStatusResponse", () => {
   it("breaks row-count ties by table name", () => {
     const response = buildDatabaseStatusResponse({
       rows: [
-        { name: "Beta", rowCount: 5 },
-        { name: "Alpha", rowCount: 5 },
+        { name: "Beta", rowCount: 5, columns: [] },
+        { name: "Alpha", rowCount: 5, columns: [] },
       ],
       fetchedAt,
     });
@@ -75,9 +75,9 @@ describe("buildDatabaseStatusResponse", () => {
   it("clamps non-finite or negative estimates to zero", () => {
     const response = buildDatabaseStatusResponse({
       rows: [
-        { name: "Bad", rowCount: Number.NaN },
-        { name: "Negative", rowCount: -7 },
-        { name: "Good", rowCount: 3 },
+        { name: "Bad", rowCount: Number.NaN, columns: [] },
+        { name: "Negative", rowCount: -7, columns: [] },
+        { name: "Good", rowCount: 3, columns: [] },
       ],
       fetchedAt,
     });
@@ -88,6 +88,29 @@ describe("buildDatabaseStatusResponse", () => {
     expect(
       response.tables.find((table) => table.name === "Negative")?.rowCount,
     ).toBe(0);
+  });
+
+  it("keeps only the relations between listed tables", () => {
+    const relation = {
+      table: "Type",
+      references: "Group",
+      columns: ["groupId"],
+      optional: false,
+      unique: false,
+    };
+    const response = buildDatabaseStatusResponse({
+      rows: [
+        { name: "Type", rowCount: 1, columns: [] },
+        { name: "Group", rowCount: 1, columns: [] },
+      ],
+      relations: [
+        relation,
+        { ...relation, references: "Unlisted" },
+        { ...relation, table: "Unlisted" },
+      ],
+      fetchedAt,
+    });
+    expect(response.relations).toEqual([relation]);
   });
 
   it("returns an error payload with no tables", () => {

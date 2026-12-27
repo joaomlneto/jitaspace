@@ -1,13 +1,20 @@
 import "@testing-library/jest-dom/jest-globals";
 
-import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 import { MantineProvider } from "@mantine/core";
 import { act, screen } from "@testing-library/react";
 import { NuqsAdapter } from "nuqs/adapters/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
-import { CATALOG } from "./planetaryInteractionFixtures";
+import { CATALOG, COOLANT } from "./planetaryInteractionFixtures";
 
 // The PI pages are prerendered and read their filters through the React nuqs
 // adapter, which only sees the URL after hydration: the server snapshot is
@@ -60,23 +67,34 @@ const searchBox = () =>
   screen.getByRole<HTMLInputElement>("textbox", { name: "Search" });
 
 describe("Schematics browser URL state", () => {
+  // jsdom has no scrollIntoView, which a chosen item calls.
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = jest.fn();
+  });
   afterEach(() => {
     act(() => root?.unmount());
     root = undefined;
     document.body.innerHTML = "";
     window.history.replaceState(null, "", "/");
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 
   it("applies a shared search link on a full page load", async () => {
     await hydrateAt("?q=ionic");
 
     expect(searchBox().value).toBe("ionic");
-    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByText("1 match")).toBeInTheDocument();
+  });
+
+  it("applies a shared link to an item on a full page load", async () => {
+    await hydrateAt(`?item=${COOLANT}`);
+
+    expect(screen.getByRole("region", { name: "Coolant" })).toBeInTheDocument();
   });
 
   it("follows the URL when it changes on its own, as back/forward does", async () => {
     await hydrateAt("");
-    expect(screen.getAllByRole("article")).toHaveLength(3);
+    expect(searchBox().value).toBe("");
 
     await act(async () => {
       window.history.pushState(null, "", "?q=coolant");
@@ -85,37 +103,6 @@ describe("Schematics browser URL state", () => {
     });
 
     expect(searchBox().value).toBe("coolant");
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-  });
-
-  it.each(["?tier=7", "?tier=abc", "?tier="])(
-    "ignores a tier filter naming no real tier (%s)",
-    async (search) => {
-      await hydrateAt(search);
-
-      expect(screen.getAllByRole("article")).toHaveLength(3);
-      expect(screen.getByRole("checkbox", { name: "P1" })).toBeChecked();
-    },
-  );
-
-  it("keeps the last tier checked rather than showing nothing", async () => {
-    await hydrateAt("?tier=2");
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-
-    await act(async () => {
-      screen.getByRole("checkbox", { name: "P2" }).click();
-      await Promise.resolve();
-    });
-
-    expect(screen.getByRole("checkbox", { name: "P2" })).toBeChecked();
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-  });
-
-  it("ignores tiers that do not exist", async () => {
-    await hydrateAt("?tier=7");
-
-    // As if no tier were named: every chip checked, every schematic shown.
-    expect(screen.getAllByRole("article")).toHaveLength(3);
-    expect(screen.getByRole("checkbox", { name: "P2" })).toBeChecked();
+    expect(screen.getByText("1 match")).toBeInTheDocument();
   });
 });

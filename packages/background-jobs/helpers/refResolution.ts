@@ -77,6 +77,25 @@ export const withEsiRetry = async <T>(
   }
 };
 
+/** How long one SDE request may take before it counts as failed and is retried. */
+const SDE_TIMEOUT_MS = 60_000;
+
+/**
+ * Run a `@jitaspace/sde-client` call with {@link withEsiRetry}'s handling:
+ * sde.evetech.net is CCP's too, and fails the same ways. Each attempt gets its
+ * own timeout signal. Resolves to null on a 404, which is what a key the table
+ * does not have, or a release that has rotated out, gives.
+ */
+export const withSdeRetry = async <T>(
+  label: string,
+  call: (signal: AbortSignal) => Promise<T>,
+): Promise<T | null> => {
+  const result = await withEsiRetry(label, () =>
+    call(AbortSignal.timeout(SDE_TIMEOUT_MS)),
+  );
+  return result === NOT_FOUND ? null : result;
+};
+
 /**
  * After eve-kill fails every attempt, skip it for this long. Retrying it for each
  * deleted character cost ~4 minutes apiece during an eve-kill outage (2026-10-17).

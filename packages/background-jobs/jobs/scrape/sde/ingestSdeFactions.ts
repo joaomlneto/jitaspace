@@ -2,16 +2,11 @@ import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
-  enString,
   ingestSdeCompositeTable,
   ingestSdeTable,
   loadSdeFiles,
-  optionalNumber,
-  plainString,
-  present,
-  requiredBoolean,
-  requiredNumber,
 } from "../../../helpers";
+import { toFactionRow } from "../../../helpers/sdeRows";
 
 export interface IngestSdeFactionsEventPayload {
   data: Record<string, never>;
@@ -21,6 +16,7 @@ export const ingestSdeFactions = defineJob<
   IngestSdeFactionsEventPayload["data"]
 >({
   id: "ingest-sde-factions",
+  fills: "Faction",
   name: "Ingest SDE Factions",
   description:
     "Download the SDE and ingest factions.yaml into the Faction table. stationCount/stationSystemCount are computed by aggregating npcStations per faction (via owner corporation).",
@@ -64,70 +60,15 @@ export const ingestSdeFactions = defineJob<
       counts.set(factionId, entry);
     }
 
-    // The faction's corporations and home system are real foreign keys into
-    // tables this job does not write: Corporation is ESI's, and SolarSystem is
-    // ingested later in the pipeline. A reference to a row that is not there
-    // yet stays null until the next run, rather than failing the whole file —
-    // on a fresh database both are filled by the time `ingest-sde-all` runs
-    // again. In production every one resolves.
-    const referenced = (field: string) =>
-      Object.values(files["factions.yaml"]).flatMap((value) => {
-        const id = optionalNumber((value as Record<string, unknown>)[field]);
-        return id === null ? [] : [id];
-      });
-    const [corporationIds, solarSystemIds] = await Promise.all([
-      prisma.corporation
-        .findMany({
-          select: { corporationId: true },
-          where: {
-            corporationId: {
-              in: [
-                ...referenced("corporationID"),
-                ...referenced("militiaCorporationID"),
-              ],
-            },
-          },
-        })
-        .then((rows) => new Set(rows.map((row) => row.corporationId))),
-      prisma.solarSystem
-        .findMany({
-          select: { solarSystemId: true },
-          where: { solarSystemId: { in: referenced("solarSystemID") } },
-        })
-        .then((rows) => new Set(rows.map((row) => row.solarSystemId))),
-    ]);
-
     const factions = await ingestSdeTable({
       filename: "factions.yaml",
       records: files["factions.yaml"],
       idField: "factionId",
       delegate: prisma.faction,
       toRow: (record, id): Prisma.FactionCreateManyInput => ({
-        factionId: id,
-        name: enString(record.name) ?? "",
-        description: enString(record.description) ?? "",
-        isUnique: requiredBoolean(record.uniqueName),
-        corporationId: present(
-          corporationIds,
-          optionalNumber(record.corporationID),
-        ),
-        militiaCorporationId: present(
-          corporationIds,
-          optionalNumber(record.militiaCorporationID),
-        ),
-        solarSystemId: present(
-          solarSystemIds,
-          optionalNumber(record.solarSystemID),
-        ),
-        sizeFactor: requiredNumber(record.sizeFactor),
+        ...toFactionRow(record, id),
         stationCount: counts.get(id)?.stations ?? 0,
         stationSystemCount: counts.get(id)?.systems.size ?? 0,
-        flatLogo: plainString(record.flatLogo),
-        flatLogoWithName: plainString(record.flatLogoWithName),
-        iconId: optionalNumber(record.iconID),
-        // Only the four empire factions carry a tagline.
-        shortDescription: enString(record.shortDescription),
-        isDeleted: false,
       }),
     });
     const memberRaces: Prisma.FactionMemberRaceCreateManyInput[] = [];

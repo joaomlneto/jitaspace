@@ -11,6 +11,7 @@ export const ingestSdeSkinMaterials = defineJob<
   IngestSdeSkinMaterialsEventPayload["data"]
 >({
   id: "ingest-sde-skin-materials",
+  fills: "SkinMaterial",
   name: "Ingest SDE Skin Materials",
   description:
     "Download the SDE and ingest skinMaterials.yaml into the SkinMaterial table.",

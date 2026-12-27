@@ -20,6 +20,7 @@ export interface IngestSdePlanetsEventPayload {
 export const ingestSdePlanets = defineJob<IngestSdePlanetsEventPayload["data"]>(
   {
     id: "ingest-sde-planets",
+    fills: "Planet",
     name: "Ingest SDE Planets",
     description:
       "Download the SDE and ingest mapPlanets.yaml into the Planet table (name = '<system> <roman celestialIndex>').",
