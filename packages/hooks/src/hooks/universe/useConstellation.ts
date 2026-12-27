@@ -1,8 +1,16 @@
 "use client";
 
-import type { GetUniverseConstellationsConstellationIdQueryResponse } from "@jitaspace/esi-client";
+import type {
+  LocalizedRecord,
+  MapConstellationsRecord,
+} from "@jitaspace/sde-client";
 
-export { useGetUniverseConstellationsConstellationId as useConstellation } from "@jitaspace/esi-client";
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
 
-export type Constellation =
-  GetUniverseConstellationsConstellationIdQueryResponse;
+export type Constellation = LocalizedRecord<MapConstellationsRecord>;
+
+export const useConstellation = (
+  constellationId: number | undefined,
+  options?: SdeHookOptions,
+) => useSdeRecord("mapConstellations", constellationId, options);

@@ -249,8 +249,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/db
       '@jitaspace/db-builds':
-        specifier: ^1.0.0
-        version: 1.0.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.15))(@types/react@19.2.15)(magicast@0.5.5)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@6.0.3))(typescript@6.0.3)
+        specifier: ^1.1.0
+        version: 1.1.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.15))(@types/react@19.2.15)(magicast@0.5.5)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@6.0.3))(typescript@6.0.3)
       '@jitaspace/discord':
         specifier: workspace:*
         version: link:../../packages/discord
@@ -272,6 +272,9 @@ importers:
       '@jitaspace/kv':
         specifier: workspace:*
         version: link:../../packages/kv
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../../packages/sde-client
       '@jitaspace/ship-tree':
         specifier: workspace:*
         version: link:../../packages/ship-tree
@@ -683,6 +686,9 @@ importers:
       '@jitaspace/kv':
         specifier: workspace:*
         version: link:../kv
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../sde-client
       '@jitaspace/sde-utils':
         specifier: workspace:*
         version: link:../sde-utils
@@ -1136,6 +1142,12 @@ importers:
       '@jitaspace/db':
         specifier: workspace:*
         version: link:../db
+      '@jitaspace/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@jitaspace/utils':
+        specifier: workspace:*
+        version: link:../utils
     devDependencies:
       '@jest/globals':
         specifier: ^30.4.1
@@ -1581,6 +1593,15 @@ importers:
       '@kubb/plugin-zod':
         specifier: ^4.38.0
         version: 4.38.0(@kubb/fabric-core@0.14.0)
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40(@swc/helpers@0.5.23)
+      '@swc/jest':
+        specifier: ^0.2.39
+        version: 0.2.39(@swc/core@1.15.40(@swc/helpers@0.5.23))
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
       '@types/node':
         specifier: ^24.12.4
         version: 24.12.4
@@ -1590,6 +1611,9 @@ importers:
       eslint:
         specifier: ^9.39.4
         version: 9.39.4(jiti@2.7.0)
+      jest:
+        specifier: ^30.4.2
+        version: 30.4.2(@types/node@24.12.4)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@24.12.4)(typescript@6.0.3))
       prettier:
         specifier: ^3.8.3
         version: 3.8.3
@@ -1733,6 +1757,9 @@ importers:
       '@jitaspace/fuzzworks-market-client':
         specifier: workspace:*
         version: link:../fuzzworks-market-client
+      '@jitaspace/sde-client':
+        specifier: workspace:*
+        version: link:../sde-client
       '@react-hook/cache':
         specifier: ^1.1.1
         version: 1.1.1(react@19.2.6)
@@ -4201,8 +4228,8 @@ packages:
     resolution: {integrity: sha512-f1x/vJXIfjOlEmejYpbkbgw1gOqpPECwMvMEtBqe47j7H2Hg8h8w3o3ikhSXq3MI15kg+oQ0exWO0uCtTNJLoQ==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
 
-  '@jitaspace/db-builds@1.0.0':
-    resolution: {integrity: sha512-fvKl6PCMjb7Zx0/mrtL6MKG2cucTrDfF3AOV8QhMpP3n+rJPeiUrQoyrDOp8BPlGyc1bbqMMIl00ZSufuAZz6A==}
+  '@jitaspace/db-builds@1.1.0':
+    resolution: {integrity: sha512-QCsy32iJhWDyFTVtAzLqpVvlyDvkwHOzM7IF0VlqwzTGYJ3cC3YCYsmSHf9+v0YWfwbTH4CwS7WCedXaXfieag==}
     engines: {node: ^20.19 || ^22.12 || >=24.0}
 
   '@jridgewell/gen-mapping@0.3.13':
@@ -14319,7 +14346,7 @@ snapshots:
       '@types/yargs': 17.0.35
       chalk: 4.1.2
 
-  '@jitaspace/db-builds@1.0.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.15))(@types/react@19.2.15)(magicast@0.5.5)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@6.0.3))(typescript@6.0.3)':
+  '@jitaspace/db-builds@1.1.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.15))(@types/react@19.2.15)(magicast@0.5.5)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@6.0.3))(typescript@6.0.3)':
     dependencies:
       '@prisma/adapter-pg': 7.8.0
       '@prisma/client': 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.15))(@types/react@19.2.15)(magicast@0.5.5)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@6.0.3))(typescript@6.0.3)

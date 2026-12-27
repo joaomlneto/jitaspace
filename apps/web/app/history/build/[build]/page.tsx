@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { Loader } from "@mantine/core";
 import { NuqsAdapter } from "nuqs/adapters/react";
 
+import { stripEveMarkup } from "~/lib/eveMarkup";
+import { getCachedBuildSummary } from "~/lib/history-cache";
 import { pageMetadata } from "~/lib/metadata";
 import { parsePositiveEntityId } from "~/lib/routeParams";
 import { getCachedBuildPage } from "./data";
@@ -21,9 +23,15 @@ export async function generateMetadata({
   const { build } = await params;
   const buildNumber = parsePositiveEntityId(build);
   if (buildNumber === null) return {};
+  // The history database's one-sentence summary of the build, when it has
+  // one. Not caught: this page is ISR, so a caught failure would store the
+  // generic text until the next revalidation; a throw stores nothing.
+  const summary = await getCachedBuildSummary(buildNumber);
   return pageMetadata({
     title: `Build ${buildNumber} — Change History`,
-    description: `Everything that changed in EVE Online client build ${buildNumber}.`,
+    description: summary
+      ? stripEveMarkup(summary)
+      : `Everything that changed in EVE Online client build ${buildNumber}.`,
     path: `/history/build/${buildNumber}`,
     badge: "Change History",
   });
@@ -35,7 +43,8 @@ export async function generateMetadata({
 // `generateStaticParams` and `experimental.partialFallbacks` is on
 // (next.config.mjs). Then the first request also renders the full page in the
 // background, and later requests are served that page from the ISR cache,
-// revalidated on the reads' `cacheLife("days")`.
+// revalidated on the reads' `cacheLife("days")` (hourly while the build has no
+// summary yet, so a backfilled one reaches its description).
 //
 // The real builds live in the history DB, which `next build` cannot reach (CI
 // has none), and Cache Components rejects an empty list — so this lists one

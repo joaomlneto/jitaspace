@@ -1,5 +1,7 @@
 import type { FuzzworkTypeMarketAggregate } from "@jitaspace/hooks";
 
+import type { LPStoreItemType } from "./itemType";
+
 /**
  * An LP store offer augmented with Jita market aggregates for its reward item
  * and each of its required items.
@@ -22,6 +24,8 @@ export interface AugmentedOffer {
     marketStats?: FuzzworkTypeMarketAggregate;
   }[];
   typeName: string | undefined;
+  /** The reward item's inventory group, with its category. */
+  group: LPStoreItemType["group"] | undefined;
   corporationName: string | undefined;
   marketStats?: FuzzworkTypeMarketAggregate;
 }

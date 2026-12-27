@@ -27,6 +27,9 @@ import { getRedis } from "../../kv";
  * Only Tranquility builds are announced: the history pages hide Singularity
  * (test server) builds, so a link to one would be a 404. A build CCP tested on
  * Singularity first is announced when it reaches Tranquility.
+ *
+ * A build appears in the history a few minutes before the sentence summing it
+ * up is written, so a run waits up to {@link SUMMARY_WAIT_MS} for that.
  */
 
 /** The server whose builds are announced. */
@@ -48,6 +51,9 @@ const CLAIM_SECONDS = 60 * 60;
  */
 export const MAX_BUILDS_PER_ANNOUNCEMENT = 20;
 
+/** How long after a build is recorded to hold its post for its summary. */
+export const SUMMARY_WAIT_MS = 60 * 60 * 1000;
+
 // ---------------------------------------------------------------------------
 // The web app's API (`apps/web/lib/history-meta.ts`, `history-diff.ts`)
 // ---------------------------------------------------------------------------
@@ -67,6 +73,8 @@ export interface HistoryApiBuildIndex {
   build: number;
   date: string | null;
   server: string | null;
+  /** One sentence on what it changed, with links; null until it is written. */
+  summaryText: string | null;
   /** The diffs into this build, one per build they start from. */
   from: {
     build: number;
@@ -105,6 +113,20 @@ export function planBuildAnnouncement(
 }
 
 /**
+ * Whether to leave a build for a later run because its summary may still be
+ * written. Not once it is {@link SUMMARY_WAIT_MS} old, nor when nothing says how
+ * old it is: some builds never get a summary.
+ */
+export function shouldWaitForSummary(
+  summaryText: string | null,
+  recordedAt: string | null,
+  now: number,
+): boolean {
+  if (summaryText || !recordedAt) return false;
+  return now - Date.parse(recordedAt) < SUMMARY_WAIT_MS;
+}
+
+/**
  * The builds newer than `lastAnnounced`, newest first, starting at `latest`.
  *
  * Each build's predecessor is the newest build with a diff into it, the one
@@ -137,6 +159,7 @@ export async function collectNewBuilds(
         build: index.build,
         date: index.date,
         summary: previous?.summary ?? null,
+        summaryText: index.summaryText,
       });
     }
     current = previous?.build;
@@ -167,10 +190,14 @@ export interface AnnounceNewBuildsDeps {
   state: AnnouncementState;
   /** `null` when no bot token is set. */
   notify: (message: DiscordMessage) => Promise<NotifyResult | null>;
+  /** Epoch milliseconds. */
+  now?: () => number;
 }
 
 export type AnnounceNewBuildsResult =
   | BuildAnnouncementPlan
+  /** Its summary is not written yet: a later run posts it. */
+  | { action: "waiting-for-summary"; build: number }
   | { action: "claimed-elsewhere"; build: number }
   | { action: "announced"; build: number; builds: number[] }
   /** Posting reached nobody (or there is no bot token): the next run retries. */
@@ -181,6 +208,7 @@ export async function announceNewBuildsOnce({
   getJson,
   state,
   notify,
+  now = Date.now,
 }: AnnounceNewBuildsDeps): Promise<AnnounceNewBuildsResult> {
   const meta = (await getJson("/api/history")) as HistoryApiMeta;
   const latest =
@@ -196,17 +224,20 @@ export async function announceNewBuildsOnce({
   }
 
   const { build } = plan;
+  const readIndex = async (b: number) =>
+    (await getJson(`/api/history/diff/${b}`)) as HistoryApiBuildIndex;
+  const newestIndex = await readIndex(build);
+  if (shouldWaitForSummary(newestIndex.summaryText, latest.recordedAt, now())) {
+    return { action: "waiting-for-summary", build };
+  }
   if (!(await state.claim(build)))
     return { action: "claimed-elsewhere", build };
 
   let result: NotifyResult | null;
   let builds: AnnouncedBuild[];
   try {
-    builds = await collectNewBuilds(
-      build,
-      lastAnnounced,
-      async (b) =>
-        (await getJson(`/api/history/diff/${b}`)) as HistoryApiBuildIndex,
+    builds = await collectNewBuilds(build, lastAnnounced, async (b) =>
+      b === build ? newestIndex : readIndex(b),
     );
     const [newest, ...earlier] = builds;
     result = await notify(

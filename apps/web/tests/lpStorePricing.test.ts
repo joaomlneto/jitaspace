@@ -42,6 +42,7 @@ function offer(overrides: Partial<AugmentedOffer> = {}): AugmentedOffer {
     iskCost: 50,
     requiredItems: [],
     typeName: "Reward",
+    group: undefined,
     corporationName: "Corp",
     marketStats: undefined,
     ...overrides,

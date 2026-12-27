@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 
-import { fetchSdeRecord, fetchSdeTable } from "../helpers/sdeHttp";
+import {
+  fetchSdeRecord,
+  fetchSdeTable,
+  fetchSdeText,
+} from "../helpers/sdeHttp";
 
 const mockFetch = jest.fn<typeof fetch>();
 global.fetch = mockFetch;
@@ -64,5 +68,30 @@ describe("fetchSdeTable", () => {
       name: { en: "Minmatar" },
       shipTypeID: 588,
     });
+  });
+});
+
+describe("fetchSdeText", () => {
+  it("reads a path under the root", async () => {
+    mockFetch.mockReturnValueOnce(respond(200, "{}"));
+
+    await expect(
+      fetchSdeText("20261217T111834Z/types.schema.json"),
+    ).resolves.toBe("{}");
+    expect(mockFetch.mock.calls[0]?.[0]).toBe(
+      "https://sde.evetech.net/tranquility/20261217T111834Z/types.schema.json",
+    );
+  });
+
+  it.each([
+    "../ccp/",
+    "latest/../../x",
+    "/etc/passwd",
+    "latest?x=1",
+    "https://example.com/",
+    "",
+  ])("refuses %j without a request", async (path) => {
+    await expect(fetchSdeText(path)).rejects.toThrow("Not an SDE path");
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

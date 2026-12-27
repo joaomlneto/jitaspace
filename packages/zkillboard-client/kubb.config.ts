@@ -9,7 +9,7 @@ export default defineConfig({
   input: {
     // Written by hand: zKillboard publishes a catalog of its endpoints
     // (https://zkillboard.com/api/api.json), not an OpenAPI document.
-    path: "./swagger.json",
+    path: "./openapi.json",
   },
   output: {
     path: "./src/generated",

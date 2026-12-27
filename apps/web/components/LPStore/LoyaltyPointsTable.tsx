@@ -11,8 +11,14 @@ import {
   ISKAmount,
 } from "@jitaspace/ui";
 
+import type { LPStoreItemType } from "./itemType";
 import type { AugmentedOffer } from "./pricing";
-import { CorporationAnchor, TypeAnchor } from "~/components/Anchor";
+import {
+  CategoryAnchor,
+  CorporationAnchor,
+  GroupAnchor,
+  TypeAnchor,
+} from "~/components/Anchor";
 import { DataTable } from "~/components/DataTable";
 import {
   useIskResource,
@@ -48,10 +54,7 @@ interface LoyaltyPointsTableProps {
     corporationId: number;
     name: string;
   }[];
-  types: {
-    typeId: number;
-    name: string;
-  }[];
+  types: LPStoreItemType[];
   offers: {
     offerId: number;
     corporationId: number;
@@ -128,6 +131,24 @@ function itemCell(row: AugmentedOffer) {
         <EveEntityNameDisplay span name={row.typeName} size="sm" />
       </TypeAnchor>
     </Group>
+  );
+}
+
+function groupCell({ group }: AugmentedOffer) {
+  if (!group) return null;
+  return (
+    <GroupAnchor groupId={group.groupId} target="_blank">
+      <EveEntityNameDisplay span name={group.name} size="sm" />
+    </GroupAnchor>
+  );
+}
+
+function categoryCell({ group }: AugmentedOffer) {
+  if (!group) return null;
+  return (
+    <CategoryAnchor categoryId={group.category.categoryId} target="_blank">
+      <EveEntityNameDisplay span name={group.category.name} size="sm" />
+    </CategoryAnchor>
   );
 }
 
@@ -299,6 +320,22 @@ export const LoyaltyPointsTable = memo(
           sortable: true,
           filter: { type: "select" },
           cell: itemCell,
+        },
+        {
+          id: "group",
+          header: "Group",
+          accessor: (row) => row.group?.name ?? "",
+          sortable: true,
+          filter: { type: "multi-select" },
+          cell: groupCell,
+        },
+        {
+          id: "category",
+          header: "Category",
+          accessor: (row) => row.group?.category.name ?? "",
+          sortable: true,
+          filter: { type: "multi-select" },
+          cell: categoryCell,
         },
         {
           id: "lpCost",

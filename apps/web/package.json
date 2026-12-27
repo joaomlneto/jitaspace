@@ -1,6 +1,6 @@
 {
   "name": "@jitaspace/web",
-  "version": "2026-12-14-03",
+  "version": "2026-12-26-02",
   "private": true,
   "type": "module",
   "scripts": {
@@ -26,7 +26,7 @@
     "@jitaspace/datatable-mantine": "workspace:*",
     "@jitaspace/datatable-tanstack": "workspace:*",
     "@jitaspace/db": "workspace:*",
-    "@jitaspace/db-builds": "^1.0.0",
+    "@jitaspace/db-builds": "^1.1.0",
     "@jitaspace/discord": "workspace:*",
     "@jitaspace/esi-client": "workspace:*",
     "@jitaspace/esi-metadata": "workspace:*",
@@ -34,6 +34,7 @@
     "@jitaspace/eve-icons": "workspace:*",
     "@jitaspace/hooks": "workspace:*",
     "@jitaspace/kv": "workspace:*",
+    "@jitaspace/sde-client": "workspace:*",
     "@jitaspace/ship-tree": "workspace:*",
     "@jitaspace/solar-system-map": "workspace:*",
     "@jitaspace/tiptap-eve": "workspace:*",

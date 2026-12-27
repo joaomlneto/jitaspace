@@ -1,7 +1,8 @@
 import { isAllowedUri } from "@tiptap/extension-link";
 import { registerCustomProtocol } from "linkifyjs";
 
-import { EveLink, renderEveHref } from "../Extensions/EveLink";
+import { renderEveHref } from "../Extensions/eveHref";
+import { EveLink } from "../Extensions/EveLink";
 
 describe("renderEveHref", () => {
   describe("regular URLs", () => {

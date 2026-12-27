@@ -19,6 +19,7 @@ import {
   BUILD_PLACEMENT_SELECT,
   buildPlacement,
 } from "~/lib/history-build-placement";
+import { readBuildSummary } from "~/lib/history-diff";
 import { readEntityNames } from "~/lib/history-entity-names";
 import { historyTable } from "~/lib/history-sql";
 
@@ -155,6 +156,35 @@ export async function getLatestChangedBuild(): Promise<LatestChangedBuild | null
   cacheLife("days");
 
   return latestChangedBuild(await getCachedHistoryIndex());
+}
+
+/**
+ * The one-sentence summary of what `build` changed, as the history database's
+ * writer records it on the build's incoming diff (`BuildDiff.summary`): EVE
+ * HTML, with `showinfo:` links. `null` while it has none — the diff is still
+ * being recorded, or predates summaries and hasn't been backfilled.
+ *
+ * Read by the home page's patch-notes card and as the description of
+ * `/history/build/N`. A remote entry for the same reason as
+ * {@link getLatestChangedBuild}: the home page reads it at request time.
+ *
+ * A summary, once written, stays, so it is kept for days. A missing one is
+ * looked for again within the hour, so a new build's card picks its summary up
+ * soon after the writer finishes the diff, and an old build's page picks up a
+ * backfilled one.
+ *
+ * Throws on failure. The home page catches outside this cache scope; the build
+ * page lets it fail the render, since that page is ISR and would store a caught
+ * failure.
+ */
+export async function getCachedBuildSummary(
+  build: number,
+): Promise<string | null> {
+  "use cache: remote";
+
+  const summary = await readBuildSummary(build);
+  cacheLife(summary ? "days" : "hours");
+  return summary;
 }
 
 /**

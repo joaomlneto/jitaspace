@@ -1,6 +1,6 @@
 {
   "name": "@jitaspace/sde-client",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Typed client for EVE Online's SDE over HTTP (sde.evetech.net), generated with Kubb from the schemas CCP publishes with each table.",
   "type": "module",

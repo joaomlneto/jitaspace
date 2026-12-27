@@ -17,7 +17,7 @@ interface Spec {
 }
 
 const spec = JSON.parse(
-  readFileSync(path.join(__dirname, "..", "swagger.json"), "utf8"),
+  readFileSync(path.join(__dirname, "..", "openapi.json"), "utf8"),
 ) as Spec;
 
 describe("the committed spec", () => {

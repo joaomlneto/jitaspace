@@ -1,6 +1,7 @@
 import { cacheLife } from "next/cache";
 
 import { buildsDb } from "@jitaspace/db-builds";
+import { renderEveHref } from "@jitaspace/tiptap-eve/Extensions/eveHref";
 
 import type { BuildServer } from "~/lib/history";
 import {
@@ -67,6 +68,13 @@ export interface DiffLink extends DiffBuildRef {
 
 /** `GET /api/history/diff/{build}`. */
 export interface BuildDiffIndexResponse extends DiffBuildRef {
+  /**
+   * One sentence on what the build changed: text with `<a href="…">` links,
+   * those to our own pages as site paths (`/type/587`). Null while it has none:
+   * it is written a few minutes after the build appears, and some older builds
+   * never got one. (`summary`, on each diff, is its change counts.)
+   */
+  summaryText: string | null;
   /** Builds with a stored diff *into* this one: `/diff/{that}/{this}`. */
   from: DiffLink[];
   /** Builds with a stored diff *out of* this one: `/diff/{this}/{that}`. */
@@ -226,7 +234,29 @@ export async function readBuildDiff(
 }
 
 /**
- * A build's date and server, and the stored diffs into and out of it with
+ * The stored summary of what `build` changed (`BuildDiff.summary`), or `null`
+ * while it has none. Uncached: callers of this API wait for a new build's to be
+ * written. The site's pages read it through `getCachedBuildSummary`
+ * (`~/lib/history-cache`).
+ */
+export async function readBuildSummary(build: number): Promise<string | null> {
+  const diff = await buildsDb.buildDiff.findUnique({
+    where: { toBuild: build },
+    select: { summary: true },
+  });
+  return diff?.summary?.trim() ? diff.summary : null;
+}
+
+/** A summary with its in-game links (`showinfo:587`) as site paths. */
+const withSitePaths = (summary: string) =>
+  summary.replace(
+    /(<a href=")([^"]*)(")/g,
+    (_, open: string, href: string, close: string) =>
+      `${open}${renderEveHref(href)}${close}`,
+  );
+
+/**
+ * A build's date, server and summary sentence, and the stored diffs into and out of it with
  * their summaries; `null` when the build is unknown.
  */
 export async function readBuildDiffIndex(
@@ -236,9 +266,14 @@ export async function readBuildDiffIndex(
   if (!(build in graph.builds)) return null;
   const incoming = graph.diffs.filter((d) => d.toBuild === build);
   const outgoing = graph.diffs.filter((d) => d.fromBuild === build);
-  const summaries = await getCachedDiffSummaries(
-    [...incoming, ...outgoing].map((d) => d.id).sort((a, b) => a - b),
-  );
+  const [summaries, summaryText] = await Promise.all([
+    getCachedDiffSummaries(
+      [...incoming, ...outgoing].map((d) => d.id).sort((a, b) => a - b),
+    ),
+    // Not `getCachedBuildSummary`: it keeps a missing summary for an hour, and
+    // the response is already cached at the CDN.
+    readBuildSummary(build),
+  ]);
   const link = (d: DiffEdge, other: number): DiffLink => ({
     ...buildRef(graph, other),
     summary: summaries[d.id] ?? emptySummary(),
@@ -247,6 +282,7 @@ export async function readBuildDiffIndex(
   const byBuild = (a: DiffLink, b: DiffLink) => a.build - b.build;
   return {
     ...buildRef(graph, build),
+    summaryText: summaryText && withSitePaths(summaryText),
     from: incoming.map((d) => link(d, d.fromBuild)).sort(byBuild),
     to: outgoing.map((d) => link(d, d.toBuild)).sort(byBuild),
   };

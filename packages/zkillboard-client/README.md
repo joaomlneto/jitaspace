@@ -2,9 +2,9 @@
 
 TypeScript client for [zKillboard](https://zkillboard.com)'s R2Z2 live killmail feed, generated with [Kubb](https://kubb.dev).
 
-> **Do not edit files in `src/generated/` directly.** Edit `swagger.json` and run `pnpm kubb:generate`.
+> **Do not edit files in `src/generated/` directly.** Edit `openapi.json` and run `pnpm kubb:generate`.
 
-`swagger.json` is written by hand, because zKillboard publishes [documentation](https://zkillboard.com/api/docs/) and a [catalog of its endpoints](https://zkillboard.com/api/api.json) but no OpenAPI document. It covers the live feed only; add other endpoints from the catalog as they are needed.
+`openapi.json` is written by hand, because zKillboard publishes [documentation](https://zkillboard.com/api/docs/) and a [catalog of its endpoints](https://zkillboard.com/api/api.json) but no OpenAPI document. It covers the live feed only; add other endpoints from the catalog as they are needed.
 
 ## Usage
 

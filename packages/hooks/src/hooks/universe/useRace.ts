@@ -1,16 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
+import type { LocalizedRecord, RacesRecord } from "@jitaspace/sde-client";
 
-import { useGetUniverseRaces } from "@jitaspace/esi-client";
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
 
-export const useRace = (raceId: number) => {
-  const { data, ...others } = useGetUniverseRaces();
+export type Race = LocalizedRecord<RacesRecord>;
 
-  const race = useMemo(
-    () => data?.data.find((race) => race.race_id === raceId),
-    [data, raceId],
-  );
-
-  return { data: race, ...others };
-};
+export const useRace = (raceId: number | undefined, options?: SdeHookOptions) =>
+  useSdeRecord("races", raceId, options);

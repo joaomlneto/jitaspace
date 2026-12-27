@@ -14,7 +14,7 @@ export default defineConfig(
         // A local copy rather than the live spec: `download-schema` pins it to
         // a compatibility date and marks the X-Compatibility-Date header
         // optional, since the client sends it by default (see client.ts).
-        path: "./swagger.json",
+        path: "./openapi.json",
       },
       output: {
         path: "./src/generated",

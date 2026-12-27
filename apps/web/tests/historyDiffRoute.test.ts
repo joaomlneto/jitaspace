@@ -17,7 +17,12 @@ let mockBuilds: {
   releasedAt: Date | null;
   server: Server;
 }[] = [];
-let mockDiffs: { id: number; fromBuild: number | null; toBuild: number }[] = [];
+let mockDiffs: {
+  id: number;
+  fromBuild: number | null;
+  toBuild: number;
+  summary?: string | null;
+}[] = [];
 let mockChanges: {
   diffId: number;
   op: Op;
@@ -49,6 +54,10 @@ jest.mock("@jitaspace/db-builds", () => ({
       // Honours the one filter the reader uses: genesis diffs excluded.
       findMany: () =>
         Promise.resolve(mockDiffs.filter((d) => d.fromBuild !== null)),
+      findUnique: ({ where }: { where: { toBuild: number } }) =>
+        Promise.resolve(
+          mockDiffs.find((d) => d.toBuild === where.toBuild) ?? null,
+        ),
     },
     change: {
       findMany: (args: { where: { diffId: number } }) => {
@@ -297,6 +306,7 @@ describe("GET /api/history/diff/[build]", () => {
       build: 200,
       date: "2026-09-08",
       server: "tranquility",
+      summaryText: null,
       from: [
         {
           build: 100,
@@ -343,10 +353,38 @@ describe("GET /api/history/diff/[build]", () => {
       build: 50,
       date: null,
       server: null,
+      summaryText: null,
       from: [],
       to: [],
     });
     expect(mockChangeReads).toEqual([]);
+  });
+
+  it("gives the build's summary sentence, its in-game links as site paths", async () => {
+    mockDiffs = [
+      {
+        id: 2,
+        fromBuild: 100,
+        toBuild: 200,
+        summary:
+          'New <a href="showinfo:587">Rifter</a> SKINs in <a href="showinfo:5//30000142">Jita</a>; <a href="/dungeon/9028">Volatile Ice Fields</a> and <a href="showinfo:9999//1">this</a> change.',
+      },
+    ];
+
+    expect(await (await getBuild("200")).json()).toMatchObject({
+      summaryText:
+        'New <a href="/type/587">Rifter</a> SKINs in <a href="/system/30000142">Jita</a>; <a href="/dungeon/9028">Volatile Ice Fields</a> and <a href="showinfo:9999//1">this</a> change.',
+    });
+  });
+
+  it("does not cache a missing summary: it is there once written", async () => {
+    expect(await (await getBuild("200")).json()).toMatchObject({
+      summaryText: null,
+    });
+    mockDiffs = mockDiffs.map((d) => ({ ...d, summary: "New SKINs." }));
+    expect(await (await getBuild("200")).json()).toMatchObject({
+      summaryText: "New SKINs.",
+    });
   });
 
   it("lets the CDN cache a build's listing for five minutes", async () => {

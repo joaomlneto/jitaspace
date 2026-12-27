@@ -1,7 +1,16 @@
 "use client";
 
-import type { GetUniverseSystemsSystemIdQueryResponse } from "@jitaspace/esi-client";
+import type {
+  LocalizedRecord,
+  MapSolarSystemsRecord,
+} from "@jitaspace/sde-client";
 
-export type SolarSystem = GetUniverseSystemsSystemIdQueryResponse;
+import type { SdeHookOptions } from "../useSde";
+import { useSdeRecord } from "../useSde";
 
-export { useGetUniverseSystemsSystemId as useSolarSystem } from "@jitaspace/esi-client";
+export type SolarSystem = LocalizedRecord<MapSolarSystemsRecord>;
+
+export const useSolarSystem = (
+  solarSystemId: number | undefined,
+  options?: SdeHookOptions,
+) => useSdeRecord("mapSolarSystems", solarSystemId, options);

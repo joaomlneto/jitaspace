@@ -84,3 +84,4 @@ allowBuilds:
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - '@jitaspace/db-builds@1.0.0'
+  - '@jitaspace/db-builds@1.1.0'

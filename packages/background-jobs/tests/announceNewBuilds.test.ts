@@ -14,6 +14,8 @@ import {
   MAX_BUILDS_PER_ANNOUNCEMENT,
   planBuildAnnouncement,
   resolveWebAppOrigin,
+  shouldWaitForSummary,
+  SUMMARY_WAIT_MS,
 } from "../jobs/history/announceNewBuilds";
 
 const SITE = "https://www.jita.space";
@@ -52,15 +54,29 @@ describe("planBuildAnnouncement", () => {
   });
 });
 
+describe("shouldWaitForSummary", () => {
+  it("does not wait when nothing says how old the build is", () => {
+    expect(shouldWaitForSummary(null, null, RECORDED_AT)).toBe(false);
+    expect(shouldWaitForSummary(null, "not a date", RECORDED_AT)).toBe(false);
+  });
+});
+
 const summary = (added: number) => ({ added, modified: 0, removed: 0 });
 
 /** A chain of builds, each with one diff from the one before it. */
 const indexes: Record<number, HistoryApiBuildIndex> = {
-  100: { build: 100, date: "2026-12-01", server: "tranquility", from: [] },
+  100: {
+    build: 100,
+    date: "2026-12-01",
+    server: "tranquility",
+    summaryText: null,
+    from: [],
+  },
   101: {
     build: 101,
     date: "2026-12-02",
     server: "tranquility",
+    summaryText: null,
     from: [{ build: 100, server: "tranquility", summary: summary(1) }],
   },
   // A Singularity build Tranquility never ran.
@@ -68,12 +84,14 @@ const indexes: Record<number, HistoryApiBuildIndex> = {
     build: 102,
     date: "2026-12-03",
     server: "singularity",
+    summaryText: null,
     from: [{ build: 101, server: "tranquility", summary: summary(2) }],
   },
   103: {
     build: 103,
     date: "2026-12-04",
     server: "tranquility",
+    summaryText: 'New <a href="/type/587">Rifter</a> SKINs.',
     from: [
       // An older backfill diff: the newest predecessor wins.
       { build: 100, server: "tranquility", summary: summary(99) },
@@ -93,21 +111,36 @@ describe("collectNewBuilds", () => {
   it("reads only the newest build when it follows the last announced", async () => {
     readIndex.mockClear();
     expect(await collectNewBuilds(101, 100, readIndex)).toEqual([
-      { build: 101, date: "2026-12-02", summary: summary(1) },
+      {
+        build: 101,
+        date: "2026-12-02",
+        summary: summary(1),
+        summaryText: null,
+      },
     ]);
     expect(readIndex).toHaveBeenCalledTimes(1);
   });
 
   it("walks back to the last announced build, skipping test-server builds", async () => {
     expect(await collectNewBuilds(103, 100, readIndex)).toEqual([
-      { build: 103, date: "2026-12-04", summary: summary(3) },
-      { build: 101, date: "2026-12-02", summary: summary(1) },
+      {
+        build: 103,
+        date: "2026-12-04",
+        summary: summary(3),
+        summaryText: 'New <a href="/type/587">Rifter</a> SKINs.',
+      },
+      {
+        build: 101,
+        date: "2026-12-02",
+        summary: summary(1),
+        summaryText: null,
+      },
     ]);
   });
 
   it("stops at a build with no diff into it", async () => {
     expect(await collectNewBuilds(100, 50, readIndex)).toEqual([
-      { build: 100, date: "2026-12-01", summary: null },
+      { build: 100, date: "2026-12-01", summary: null, summaryText: null },
     ]);
   });
 
@@ -117,6 +150,7 @@ describe("collectNewBuilds", () => {
         build,
         date: null,
         server: "tranquility",
+        summaryText: null,
         from: [
           { build: build - 1, server: "tranquility", summary: summary(1) },
         ],
@@ -174,6 +208,8 @@ const meta = (build: number | null): HistoryApiMeta => ({
   ],
 });
 
+const RECORDED_AT = Date.parse("2026-12-04T11:00:00Z");
+
 const delivered: NotifyResult = {
   sent: 1,
   failed: 0,
@@ -185,10 +221,12 @@ const run = ({
   latest,
   lastAnnounced,
   notifyResult = delivered,
+  now = RECORDED_AT + SUMMARY_WAIT_MS,
 }: {
   latest: number | null;
   lastAnnounced: number | null;
   notifyResult?: NotifyResult | null | Error;
+  now?: number;
 }) => {
   const { data, state } = memoryState(lastAnnounced);
   const notify = jest.fn((_message: DiscordMessage) =>
@@ -206,7 +244,14 @@ const run = ({
     state,
     notify,
     getJson,
-    go: () => announceNewBuildsOnce({ siteUrl: SITE, getJson, state, notify }),
+    go: (at = now) =>
+      announceNewBuildsOnce({
+        siteUrl: SITE,
+        getJson,
+        state,
+        notify,
+        now: () => at,
+      }),
   };
 };
 
@@ -229,6 +274,9 @@ describe("announceNewBuildsOnce", () => {
     expect(r.notify).toHaveBeenCalledTimes(1);
     const embed = r.notify.mock.calls[0]?.[0].embeds?.[0];
     expect(embed?.url).toBe(`${SITE}/history/build/103`);
+    expect(embed?.description).toContain(
+      `New [Rifter](${SITE}/type/587) SKINs.\n\n3 changes`,
+    );
     expect(embed?.description).toContain(`[101](${SITE}/history/build/101)`);
     expect(embed?.timestamp).toBe("2026-12-04T11:00:00Z");
   });
@@ -283,11 +331,46 @@ describe("announceNewBuildsOnce", () => {
     expect(r.data.last).toBe(101);
   });
 
-  it("releases the claim when reading the history fails", async () => {
+  it("claims nothing when the newest build cannot be read", async () => {
     const r = run({ latest: 104, lastAnnounced: 100 });
     await expect(r.go()).rejects.toThrow("no build 104");
     expect(r.data.claims.has(104)).toBe(false);
     expect(r.data.last).toBe(100);
+  });
+
+  it("releases the claim when reading an earlier build fails", async () => {
+    const r = run({ latest: 103, lastAnnounced: 100 });
+    // The newest build is read first, then the one before it.
+    readIndex
+      .mockImplementationOnce((b) => Promise.resolve(indexes[b]!))
+      .mockRejectedValueOnce(new Error("boom"));
+    await expect(r.go()).rejects.toThrow("boom");
+    expect(r.data.claims.has(103)).toBe(false);
+    expect(r.data.last).toBe(100);
+  });
+
+  it("holds a fresh build with no summary, then posts its counts alone", async () => {
+    const r = run({ latest: 101, lastAnnounced: 100 });
+    expect(await r.go(RECORDED_AT + SUMMARY_WAIT_MS - 1)).toEqual({
+      action: "waiting-for-summary",
+      build: 101,
+    });
+    expect(r.notify).not.toHaveBeenCalled();
+    expect(r.data.claims.has(101)).toBe(false);
+    expect(r.data.last).toBe(100);
+
+    expect(await r.go(RECORDED_AT + SUMMARY_WAIT_MS)).toMatchObject({
+      action: "announced",
+      build: 101,
+    });
+    expect(r.notify.mock.calls[0]?.[0].embeds?.[0]?.description).toBe(
+      "1 change to the static data: 1 added.",
+    );
+  });
+
+  it("posts a fresh build at once when its summary is written", async () => {
+    const r = run({ latest: 103, lastAnnounced: 102, now: RECORDED_AT });
+    expect(await r.go()).toMatchObject({ action: "announced", build: 103 });
   });
 
   it("releases the claim when posting throws", async () => {

@@ -184,8 +184,8 @@ describe("ingest-sde-all", () => {
       order.push("completed");
       return Promise.resolve();
     });
-    send.mockImplementation(() => {
-      order.push("send");
+    send.mockImplementation((jobId) => {
+      order.push(`send ${jobId}`);
       return Promise.resolve();
     });
 
@@ -193,7 +193,7 @@ describe("ingest-sde-all", () => {
 
     // After, not before: pages the web app re-renders must see every table on
     // the new build, and pages it rendered mid-ingest must be the ones dropped.
-    expect(order).toEqual(["completed", "send"]);
+    expect(order.slice(-2)).toEqual(["completed", "send revalidate-sde-cache"]);
     expect(send).toHaveBeenCalledWith("revalidate-sde-cache", {});
   });
 
@@ -202,7 +202,59 @@ describe("ingest-sde-all", () => {
 
     await expect(ingestSde.handler(ctx())).rejects.toThrow("blew up");
 
-    expect(send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalledWith(
+      "revalidate-sde-cache",
+      expect.anything(),
+    );
+  });
+
+  it("asks for a schema check of this build's release before ingesting", async () => {
+    const order: string[] = [];
+    send.mockImplementation((jobId) => {
+      order.push(`send ${jobId}`);
+      return Promise.resolve();
+    });
+    jobHandler.mockImplementation(() => {
+      order.push("ingest");
+      return Promise.resolve({});
+    });
+
+    await ingestSde.handler(ctx());
+
+    // Pinned to the release the archive came from, not `latest`, which may
+    // already be a newer build by the time the check runs.
+    expect(send).toHaveBeenCalledWith("check-sde-schema", {
+      release: "20260731T112931Z",
+    });
+    // Before the ingest, so a schema change that breaks a job is reported
+    // even though the run then fails.
+    expect(order[0]).toBe("send check-sde-schema");
+  });
+
+  it("checks the current release when the archive has no release date", async () => {
+    loadSdeFile.mockResolvedValue({ sde: { buildNumber: BUILD_NUMBER } });
+
+    await ingestSde.handler(ctx());
+
+    expect(send).toHaveBeenCalledWith("check-sde-schema", {});
+  });
+
+  it("still ingests when the schema check cannot be enqueued", async () => {
+    const context = ctx();
+    send.mockImplementation((jobId) =>
+      jobId === "check-sde-schema"
+        ? Promise.reject(new Error("trigger.dev unavailable"))
+        : Promise.resolve(),
+    );
+
+    await expect(ingestSde.handler(context)).resolves.toMatchObject({
+      buildNumber: BUILD_NUMBER,
+    });
+    expect(recordSdeIngestCompleted).toHaveBeenCalledWith(BUILD_NUMBER);
+    expect(context.logger.warn).toHaveBeenCalledWith(
+      "Could not enqueue check-sde-schema",
+      { error: "Error: trigger.dev unavailable" },
+    );
   });
 
   it("still succeeds when the revalidation cannot be enqueued", async () => {
