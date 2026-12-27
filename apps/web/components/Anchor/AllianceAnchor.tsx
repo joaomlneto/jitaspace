@@ -6,6 +6,7 @@ import { memo } from "react";
 import { Anchor } from "@mantine/core";
 
 import { HoverPrefetchLink } from "~/components/Link";
+import { entityPath } from "~/lib/entityPath";
 
 export type AllianceNameAnchorProps = AnchorProps &
   Omit<LinkProps, "href"> &
@@ -29,7 +30,7 @@ export const AllianceAnchor = memo(
     return (
       <Anchor
         component={HoverPrefetchLink}
-        href={`/alliance/${allianceId}`}
+        href={entityPath("alliance", allianceId)}
         prefetch={prefetch}
         {...otherProps}
       >
@@ -38,4 +39,4 @@ export const AllianceAnchor = memo(
     );
   },
 );
-AllianceAnchor.displayName = "AllianceNameAnchor";
+AllianceAnchor.displayName = "AllianceAnchor";

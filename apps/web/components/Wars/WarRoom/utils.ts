@@ -1,18 +1,10 @@
+import { abbreviateIsk } from "@jitaspace/utils";
+
 import type { WarRoomWar, WarStatus } from "./types";
 
-/** Compact ISK formatter mirroring the shared <ISKAmount> component's scale. */
+/** Whole ISK abbreviated as `<ISKAmount>` does, e.g. `"48.2B"`. */
 export function formatIskCompact(amount: number): string {
-  const lookup = [
-    { value: 1e12, symbol: "T" },
-    { value: 1e9, symbol: "B" },
-    { value: 1e6, symbol: "M" },
-    { value: 1e3, symbol: "K" },
-  ];
-  const abs = Math.abs(amount);
-  const item = lookup.find((entry) => abs >= entry.value);
-  if (!item) return Math.round(amount).toString();
-  const rx = /\.0+$|(\.\d*[1-9])0+$/;
-  return (amount / item.value).toFixed(1).replace(rx, "$1") + item.symbol;
+  return abbreviateIsk(Math.round(amount), 1);
 }
 
 export function formatCompactNumber(value: number): string {
