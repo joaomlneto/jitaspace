@@ -8,7 +8,7 @@ import type { EntityCardVariant } from "@jitaspace/ui";
 import { useCharacter } from "@jitaspace/hooks";
 import { CharacterCardDisplay } from "@jitaspace/ui";
 
-import { CsmCandidateBadge } from "~/components/Badge";
+import { CsmBadge } from "~/components/Badge";
 import { failedEntity, useEntityRefs } from "./useEntityRefs";
 
 export interface CharacterCardProps {
@@ -16,8 +16,8 @@ export interface CharacterCardProps {
   variant?: EntityCardVariant;
   headerRightSection?: ReactNode;
   /**
-   * Show the "CSM 21 Candidate" badge for a candidate. Off on `/csm`, where
-   * every card is a candidate's.
+   * Show the "CSM 21" or "CSM 21 Candidate" badge. Off on `/csm`, where every
+   * card is a candidate's.
    */
   withCsmBadge?: boolean;
   /** Passed to the card frame, e.g. `withBorder={false}` to embed it. */
@@ -52,7 +52,7 @@ export const CharacterCard = memo(
         cardProps={cardProps}
         badges={
           withCsmBadge && (
-            <CsmCandidateBadge
+            <CsmBadge
               characterId={characterId}
               size="sm"
               style={{ cursor: "pointer" }}

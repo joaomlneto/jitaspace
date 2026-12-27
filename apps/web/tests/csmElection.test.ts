@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { CSM_21, isCsm21Candidate } from "~/config/csm";
+import { CSM_21, isCsm21Candidate, isCsm21Member } from "~/config/csm";
 import { newsItems } from "~/config/news";
 
 describe("CSM 21 election data", () => {
@@ -37,6 +37,13 @@ describe("CSM 21 election data", () => {
     expect(isCsm21Candidate(585213969)).toBe(true);
     expect(isCsm21Candidate(123)).toBe(false);
     expect(isCsm21Candidate(undefined)).toBe(false);
+  });
+
+  it("knows the 12 elected members from the other candidates", () => {
+    expect(CSM_21.candidates.filter(({ elected }) => elected)).toHaveLength(12);
+    expect(isCsm21Member(95762124)).toBe(true); // Zintage Enaka
+    expect(isCsm21Member(585213969)).toBe(false); // Ceema, not elected
+    expect(isCsm21Member(undefined)).toBe(false);
   });
 
   it("announces the vote on the home page for exactly the voting window", () => {

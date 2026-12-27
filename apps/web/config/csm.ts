@@ -12,6 +12,8 @@ export interface CsmCandidate {
   characterId: number;
   /** The character's name as the announcement prints it. */
   name: string;
+  /** Whether the candidate won a seat on the council. */
+  elected?: boolean;
   /** The candidate's "Short Pitch", verbatim from the official announcement. */
   pitch: string;
   /** The candidate's campaign thread in the EVE Online forums' CSM Campaigns category. */
@@ -91,6 +93,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 92571320,
     name: "Arhont Sibirskii",
+    elected: true,
     pitch:
       "I'm CEO of the \"Can I bring my Drake...\" alliance, a mid-scale and large-scale fleet commander, and an organiser of public events. I've played for over 13 years and been a streamer and game promoter for seven years. I'm active in nullsec and lowsec.",
     forumThread:
@@ -99,6 +102,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 94501696,
     name: "Arrowspeeed Bounty",
+    elected: true,
     pitch:
       "I remain an advocate for EVE as a true sandbox accommodating many ways to play and the great adventure of sorting through it all. I want to help give you those days where you see what seems an unsolvable puzzle and rejoice mightily when you conquer it.",
     forumThread:
@@ -155,6 +159,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 94271952,
     name: "Dujek Oneye",
+    elected: true,
     pitch:
       "I am active in all areas of space, an avid PVPer and active in the EVE community. On CSM19 I started several long-term projects I would like to continue. If elected, I promise to answer all messages and commit the time and effort needed so that player voices are heard.",
     forumThread:
@@ -187,6 +192,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 513341814,
     name: "hyprviper1",
+    elected: true,
     pitch:
       "My expertise revolves around null sec, diplomacy, spying, building space-castles, and understanding how small alliances work and their struggles to build up an alliance. I hope to continue the momentum from CSM 20 and carry it into CSM 21 to improve the game.",
     forumThread:
@@ -195,6 +201,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 92993073,
     name: "Itaer",
+    elected: true,
     pitch:
       "I am a current member of CSM 20, representing the small-gang, tournament, and wormhole communities. I have spent my term focusing on meaningful game improvements in quality of life, ship balance, and conflict driving features. For example, the clone bay in Jita was the result of my advocacy.",
     forumThread: "https://forums.eveonline.com/t/itaer-for-csm-21/519308",
@@ -241,6 +248,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 2116233396,
     name: "Kshal Aideron",
+    elected: true,
     pitch:
       "My expertise is in working with new players, developing communities and high sec. During CSM20, I was able to give input into Exordium and Faction Warfare from a new player perspective. I'm here to make sure new players are kept in mind and continue trying to effect change.",
     forumThread:
@@ -249,6 +257,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 2112821535,
     name: "Limited Liability",
+    elected: true,
     pitch:
       "I am a bit of an unorthodox candidate, BUT I think I have something different to offer the Council over the standard big bloc representatives. I want to advocate for reaching potential new players through videos that give them a realistic idea of what this game is REALLY about.",
     forumThread:
@@ -265,6 +274,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 1946611318,
     name: "Mike Azariah",
+    elected: true,
     pitch:
       "Mike Azariah seeks CSM 21, drawing on six prior CSM terms and years of EVE experience. He emphasizes communication, player representation, institutional memory, and helping new players through Operation Magic School Bus. He promises to listen, communicate, and keep working for EVE’s future.",
     forumThread: "https://forums.eveonline.com/t/mike-azariah-csm-21/518845",
@@ -320,6 +330,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 1417371863,
     name: "Pandoralica",
+    elected: true,
     pitch:
       "Pando (zehPando on Twitch), former CSM and a rare bridge between the largest and smallest scales of PVP. Led countless fleets for INIT and lost just as many ships solo or in a small gang. Big issues require a well-balanced perspective and Ansiblexes were just the tip of the iceberg.",
     forumThread: "https://forums.eveonline.com/t/pando-for-csm-21/518780",
@@ -406,6 +417,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 2118223938,
     name: "Sopleb",
+    elected: true,
     pitch:
       "Long time EVE player since 2007, done almost all walks of EVE life. HS hauling and mining, Incursions, Wormholes, Null-sec. Ran Goonswarm Offensive Logistics, hot dropped structures. Currently running GSF's IT Infrastructure, maintaining systems so players can focus on content.",
     forumThread:
@@ -422,6 +434,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 670489426,
     name: "Switch 4",
+    elected: true,
     pitch:
       "Low-sec pirate, FW veteran, CEO of Heretic Army, SEDIT alliance exec, and Angel Cartel FC. I’m running to continue the work done for low-sec and FW, represent Pirate FW and small/mid-scale PvP, and keep a strong voice at the table as FC enters its next era of Faction Warfare.",
     forumThread:
@@ -462,6 +475,7 @@ const CSM_21_CANDIDATES: CsmCandidate[] = [
   {
     characterId: 95762124,
     name: "Zintage Enaka",
+    elected: true,
     pitch:
       "CSM 19 and CSM 20 veteran, GSF director and nullsec FC. Focused on ship balance and general life in nullsec. I’m looking to ease the busy work needed to live in nullsec, reduce barriers to content, and bring diversity and skill back into fleet doctrines.",
     forumThread:
@@ -516,6 +530,12 @@ export const CSM_21: CsmElection = {
  */
 export const CSM_21_RED = "#c8161d";
 
+/**
+ * The gold of an elected member's badge. Takes black text at 6.1:1; white
+ * would only reach 3.5:1.
+ */
+export const CSM_21_GOLD = "#c07b19";
+
 /** The Fenris Creations Twitch channel, where the interviews were streamed. */
 export const FENRIS_CREATIONS_TWITCH = "https://www.twitch.tv/fenriscreations";
 
@@ -523,9 +543,20 @@ const CSM_21_CANDIDATE_IDS: ReadonlySet<number> = new Set(
   CSM_21_CANDIDATES.map((candidate) => candidate.characterId),
 );
 
-/** Whether the character is standing for CSM 21. */
+const CSM_21_MEMBER_IDS: ReadonlySet<number> = new Set(
+  CSM_21_CANDIDATES.filter((candidate) => candidate.elected).map(
+    (candidate) => candidate.characterId,
+  ),
+);
+
+/** Whether the character stood for CSM 21, elected or not. */
 export function isCsm21Candidate(characterId: number | undefined): boolean {
   return characterId !== undefined && CSM_21_CANDIDATE_IDS.has(characterId);
+}
+
+/** Whether the character was elected to CSM 21. */
+export function isCsm21Member(characterId: number | undefined): boolean {
+  return characterId !== undefined && CSM_21_MEMBER_IDS.has(characterId);
 }
 
 /** In-page anchor of a candidate's card on `/csm`. */
