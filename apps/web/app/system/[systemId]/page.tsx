@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 
+import { formatSecurityStatus } from "@jitaspace/utils";
+
 import type { SolarSystemSdeInfo } from "./types";
 import { PageSkeleton } from "~/components/PageSkeleton";
 import { prisma } from "~/lib/db";
@@ -26,9 +28,12 @@ export async function generateMetadata({
   if (!system) return {};
   const { securityStatus, constellation, region } = system.sde;
 
-  // EVE rounds security to one decimal everywhere it's displayed, and the
-  // rounded value is what determines high/low/null-sec rules.
-  const security = securityStatus.toFixed(1);
+  // EVE rounds security to one decimal everywhere it's displayed. Null-sec keeps
+  // its negative value here, which `formatSecurityStatus` would show as 0.0.
+  const security =
+    securityStatus > 0
+      ? formatSecurityStatus(securityStatus)
+      : securityStatus.toFixed(1);
   const inRegion = region ? ` in ${withArticle(region.name)} region` : "";
 
   return pageMetadata({

@@ -201,15 +201,19 @@ export const getPaletteTint = (
 /**
  * The background wash behind a corporation's name: a diagonal gradient through
  * a hue-only tint of each palette colour, interpolated in OKLab. A single
- * colour gives a flat tint. Undefined without a palette or a parseable surface.
+ * colour gives a flat tint. Each tint is a `light-dark()` pair, one for the
+ * surface of each colour scheme. Undefined without a palette or parseable
+ * surfaces.
  */
 export const getCorporationPaletteWash = (
   colors: readonly string[],
-  surface: string,
+  surfaces: { light: string; dark: string },
 ): string | undefined => {
-  const tints = colors
-    .map((color) => getPaletteTint(color, surface))
-    .filter((tint): tint is string => tint !== undefined);
+  const tints = colors.flatMap((color) => {
+    const light = getPaletteTint(color, surfaces.light);
+    const dark = getPaletteTint(color, surfaces.dark);
+    return light && dark ? [`light-dark(${light}, ${dark})`] : [];
+  });
   if (tints.length === 0) return undefined;
   if (tints.length === 1) return tints[0];
   const stops = tints.map(

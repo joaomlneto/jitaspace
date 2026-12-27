@@ -8,6 +8,7 @@ import { Anchor } from "@mantine/core";
 import type { ResolvableEntityCategory } from "@jitaspace/hooks";
 import { useEsiName } from "@jitaspace/hooks";
 
+import { entityPath } from "~/lib/entityPath";
 import { EveEntityAnchorDisplay } from "./EveEntityAnchorDisplay";
 
 export type EveEntityAnchorProps = Omit<AnchorProps, "component" | "href"> &
@@ -41,20 +42,20 @@ export const EveEntityAnchor = memo(
       if (!entityId || !category) return undefined;
       switch (category) {
         case "agent":
-          return `/character/${entityId}`;
+          return entityPath("character", entityId);
         case "alliance":
         case "character":
-        case "constellation":
         case "corporation":
         case "faction":
+        case "solar_system":
+          return entityPath(category, entityId);
+        case "inventory_type":
+          return entityPath("type", entityId);
+        case "constellation":
         case "region":
         case "station":
         case "structure":
           return `/${category}/${entityId}`;
-        case "inventory_type":
-          return `/type/${entityId}`;
-        case "solar_system":
-          return `/system/${entityId}`;
         default:
           return undefined;
       }
