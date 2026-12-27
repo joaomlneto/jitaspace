@@ -36,6 +36,7 @@ import {
   SystemTuneIcon,
   SystemVariationIcon,
   WindowCompareToolIcon,
+  WindowIndustryIcon,
   WindowInfoIcon,
   WindowInsuranceIcon,
   WindowNoteIcon,
@@ -52,6 +53,7 @@ import type { TypeDogmaEffectMeta, TypeDogmaMeta, TypeSdeInfo } from "./types";
 import type { ItemVariation } from "~/components/Compare/ItemVariations";
 import type { InsurancePricePeriod } from "~/lib/insurance";
 import type { NpcStats } from "~/lib/npcStats";
+import type { TypeProduction } from "~/lib/production";
 import type { TypeSynchronizer } from "~/lib/synchronizer";
 import type { NamedTypeListMatch } from "~/lib/typeLists";
 import { ContractHistoryTab } from "~/app/contracts/ContractHistoryTab";
@@ -90,10 +92,12 @@ import {
 import { TypeListMatchTable } from "~/components/TypeLists";
 import { groupByEffectCategory } from "~/lib/dogmaEffectCategory";
 import { DRONE_CATEGORY_ID } from "~/lib/npcStats";
+import { emptyTypeProduction, hasProduction } from "~/lib/production";
 import { emptyTypeSynchronizer, hasSynchronizer } from "~/lib/synchronizer";
 import { isTypeListMember } from "~/lib/typeLists";
 import { FetchedEntityHistory } from "../../history/EntityHistory";
 import { InsuranceTab } from "./InsuranceTab";
+import { ProductionTab } from "./ProductionTab";
 import { SynchronizerTab } from "./SynchronizerTab";
 import {
   DEFAULT_TYPE_PAGE_TAB,
@@ -241,6 +245,7 @@ export default function TypePage({
   npcStats = null,
   insurance = null,
   synchronizer = emptyTypeSynchronizer,
+  production = emptyTypeProduction,
 }: Readonly<{
   type: TypeSdeInfo;
   dogmaMeta: TypeDogmaMeta;
@@ -252,6 +257,8 @@ export default function TypePage({
   insurance?: InsurancePricePeriod | null;
   /** A Synchronizer rig's scaling, or the rigs a module powers. */
   synchronizer?: TypeSynchronizer;
+  /** How the item is made; for a blueprint, also what it makes. */
+  production?: TypeProduction;
 }>) {
   const { typeId, name, description, group, category, marketGroup } = type;
   const categoryId = category.id;
@@ -286,12 +293,14 @@ export default function TypePage({
     [typeLists],
   );
   const showSynchronizer = hasSynchronizer(synchronizer);
+  const showProduction = hasProduction(production);
   // Which of the conditional tabs this item renders.
   const selectedTab = resolveTypePageTab(activeTab, {
     "type-lists": typeLists.length > 0,
     combat: npcStats !== null,
     insurance: insurance !== null,
     synchronizer: showSynchronizer,
+    production: showProduction,
   });
 
   // Determine the best image variation: prefer the 3D render (ships), then a
@@ -569,6 +578,14 @@ export default function TypePage({
                 }
               >
                 Synchronizer
+              </Tabs.Tab>
+            )}
+            {showProduction && (
+              <Tabs.Tab
+                value="production"
+                leftSection={<WindowIndustryIcon size={16} alt="" />}
+              >
+                Production
               </Tabs.Tab>
             )}
             {hasVariations && (
@@ -899,6 +916,13 @@ export default function TypePage({
           {showSynchronizer && (
             <Tabs.Panel value="synchronizer" pt="lg">
               <SynchronizerTab synchronizer={synchronizer} />
+            </Tabs.Panel>
+          )}
+
+          {/* Production */}
+          {showProduction && (
+            <Tabs.Panel value="production" pt="lg">
+              <ProductionTab typeId={typeId} production={production} />
             </Tabs.Panel>
           )}
 

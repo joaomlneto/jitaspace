@@ -1,5 +1,16 @@
 import type { PiCatalog, PiSchematic } from "./catalog";
-import { schematicsByInput, schematicsByOutput } from "./catalog";
+import type { DiagramLayout } from "~/components/ProductionDiagram";
+import {
+  formatCycleTime,
+  formatList,
+  layoutDiagram,
+} from "~/components/ProductionDiagram";
+import {
+  schematicsByInput,
+  schematicsByOutput,
+  TIER_NAMES,
+  tierLabel,
+} from "./catalog";
 
 /** A planet type or a commodity: one box in the production diagram. */
 export interface PiGraphNode {
@@ -53,50 +64,46 @@ export function buildPiGraph(catalog: PiCatalog): PiGraph {
   return graph;
 }
 
-export interface PiTrace {
-  /** Everything it is made from, down to the planets. */
-  upstream: ReadonlySet<number>;
-  /** Everything it ends up in. */
-  downstream: ReadonlySet<number>;
-}
+/** Where each column of the diagram sits, by tier; the planets' key is "planets". */
+const COLUMNS: Record<string, { x: number; width: number }> = {
+  planets: { x: 0, width: 100 },
+  0: { x: 158, width: 150 },
+  1: { x: 364, width: 150 },
+  2: { x: 570, width: 202 },
+  3: { x: 842, width: 180 },
+  4: { x: 1076, width: 204 },
+};
 
-/** Follow one item's production chain both ways. */
-export function tracePiGraph(graph: PiGraph, typeId: number): PiTrace {
-  const follow = (direction: "sources" | "targets") => {
-    const reached = new Set<number>();
-    const queue = [typeId];
-    for (const id of queue) {
-      for (const next of graph.get(id)?.[direction] ?? []) {
-        if (reached.has(next)) continue;
-        reached.add(next);
-        queue.push(next);
-      }
-    }
-    return reached;
-  };
-  return { upstream: follow("sources"), downstream: follow("targets") };
+/** Lay the production graph out in columns: planets, then P0 to P4. */
+export function layoutPiGraph(graph: PiGraph): DiagramLayout<PiGraphNode> {
+  const nodes = [...graph.values()];
+  const tiers = [...new Set(nodes.map((node) => node.tier))].sort(
+    (a, b) => (a ?? -1) - (b ?? -1),
+  );
+  return layoutDiagram(
+    tiers.map((tier) => {
+      const id = String(tier ?? "planets");
+      return {
+        column: {
+          id,
+          title: tier === null ? "Planets" : tierLabel(tier),
+          subtitle: tier === null ? "Where to extract" : TIER_NAMES[tier],
+          ...(COLUMNS[id] ?? { x: 0, width: 0 }),
+        },
+        nodes: nodes.filter((node) => node.tier === tier),
+      };
+    }),
+  );
 }
-
-/** "1 h", "30 min", "2 h 30 min". */
-export function formatCycleTime(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.round((seconds % 3600) / 60);
-  if (hours > 0 && minutes > 0) return `${hours} h ${minutes} min`;
-  if (hours > 0) return `${hours} h`;
-  if (minutes > 0) return `${minutes} min`;
-  return `${seconds} s`;
-}
-
-const LIST_FORMAT = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /** One item's place in the chain, in words. */
 export function describeNode(node: PiGraphNode, graph: PiGraph): string {
   const names = (typeIds: readonly number[]) =>
-    LIST_FORMAT.format(typeIds.map((id) => graph.get(id)?.name ?? `#${id}`));
+    formatList(typeIds.map((id) => graph.get(id)?.name ?? `#${id}`));
   const { schematic } = node;
   const sentences: string[] = [];
   if (schematic) {
-    const inputs = LIST_FORMAT.format(
+    const inputs = formatList(
       schematic.inputs.map(
         ({ typeId, quantity }) => `${quantity} ${names([typeId])}`,
       ),

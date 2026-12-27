@@ -2,13 +2,29 @@
   overflow-x: auto;
 }
 
+/* A box of its own: both scrollbars stay within reach of a tall diagram. */
+.scroller[data-contained] {
+  max-height: 75vh;
+  overflow: auto;
+  padding: 0 var(--mantine-spacing-md) var(--mantine-spacing-md);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+}
+
+.scroller[data-contained] .header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--mantine-color-body);
+}
+
 /*
  * Every horizontal position is a share of this width, so the lines (an SVG
  * stretched to fit) and the boxes stay aligned at any size.
  */
 .diagram {
   position: relative;
-  min-width: 1280px;
   /* What the chain of the chosen item is drawn in, by direction. */
   --upstream: light-dark(
     var(--mantine-color-blue-7),

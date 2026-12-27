@@ -33,15 +33,15 @@ import {
   taxRatePercent,
 } from "~/components/PlanetaryInteraction/customsOffices";
 import {
-  layoutPiGraph,
-  ROW_HEIGHT,
-} from "~/components/PlanetaryInteraction/diagramLayout";
-import {
   buildPiGraph,
   describeNode,
-  formatCycleTime,
-  tracePiGraph,
+  layoutPiGraph,
 } from "~/components/PlanetaryInteraction/schematics";
+import {
+  formatCycleTime,
+  ROW_HEIGHT,
+  traceGraph,
+} from "~/components/ProductionDiagram";
 import {
   AQUEOUS_LIQUIDS,
   BARREN,
@@ -567,7 +567,7 @@ describe("schematics", () => {
   });
 
   it("follows a chain all the way both ways", () => {
-    expect(tracePiGraph(graph, WATER)).toEqual({
+    expect(traceGraph(graph, WATER)).toEqual({
       upstream: new Set([AQUEOUS_LIQUIDS, BARREN, GAS]),
       downstream: new Set([COOLANT]),
     });
@@ -588,6 +588,7 @@ describe("schematics", () => {
     [3600, "1 h"],
     [9000, "2 h 30 min"],
     [20, "20 s"],
+    [480_000, "5 d 13 h 20 min"],
   ])("formats a %p s cycle as %s", (seconds, text) => {
     expect(formatCycleTime(seconds)).toBe(text);
   });
@@ -597,7 +598,12 @@ describe("layoutPiGraph", () => {
   it("puts planets first, then one column per tier", () => {
     const { columns, height } = layoutPiGraph(buildPiGraph(CATALOG));
 
-    expect(columns.map((column) => column.tier)).toEqual([null, 0, 1, 2]);
+    expect(columns.map((column) => column.title)).toEqual([
+      "Planets",
+      "P0",
+      "P1",
+      "P2",
+    ]);
     expect(height).toBe(2 * ROW_HEIGHT);
     for (const { nodes } of columns) {
       nodes.slice(1).forEach(({ y }, index) => {

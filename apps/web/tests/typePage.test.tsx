@@ -8,6 +8,7 @@ import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 
 import type { TypeDogmaMeta, TypeSdeInfo } from "~/app/type/[typeId]/types";
 import { computeNpcStats } from "~/lib/npcStats";
+import { emptyTypeProduction } from "~/lib/production";
 
 // ---------------------------------------------------------------------------
 // next/navigation — the page client receives props directly; mock defensively.
@@ -113,6 +114,7 @@ interface TypePageProps {
     metaLevel?: number;
   }[];
   npcStats?: unknown;
+  production?: unknown;
 }
 
 /**
@@ -207,6 +209,24 @@ describe("Type page (client)", () => {
 
     // The type image-variations query — no variations (falls back to icon).
     mockUseQuery.mockReturnValue({ data: [] });
+  });
+
+  it("has a Production tab only for items something makes", () => {
+    const { unmount } = renderPage();
+    expect(screen.queryByRole("tab", { name: "Production" })).toBeNull();
+    unmount();
+
+    renderPage({
+      production: {
+        ...emptyTypeProduction,
+        compressedFrom: [1230],
+        names: { 1230: "Veldspar" },
+      },
+    });
+    clickTab(/Production/);
+    expect(
+      screen.getByRole("heading", { name: "Compressed from" }),
+    ).toBeInTheDocument();
   });
 
   it("renders the hero and overview tab with full data", () => {

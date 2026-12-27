@@ -38,6 +38,7 @@ describe("resolveTypePageTab", () => {
       "insurance",
       "type-lists",
       "synchronizer",
+      "production",
     ] as const) {
       expect(resolveTypePageTab(tab, { [tab]: false })).toBe(
         DEFAULT_TYPE_PAGE_TAB,

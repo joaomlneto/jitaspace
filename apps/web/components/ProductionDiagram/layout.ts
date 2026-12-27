@@ -1,4 +1,4 @@
-import type { PiGraph, PiGraphNode } from "./schematics";
+import type { DiagramNode } from "./graph";
 
 /** Vertical space one box takes, gap included. */
 export const ROW_HEIGHT = 34;
@@ -6,32 +6,41 @@ export const ROW_HEIGHT = 34;
 const LANE_HEIGHT = 12;
 const SWEEPS = 12;
 
+/** A column's place in the drawing and its title. */
 export interface DiagramColumn {
-  /** Null for the planets. */
-  tier: number | null;
-  nodes: { node: PiGraphNode; y: number }[];
+  id: string;
+  title: string;
+  subtitle?: string;
+  x: number;
+  width: number;
 }
+
+/** A column with its boxes, each at the height of its middle. */
+export type PlacedColumn<N, C> = C & { nodes: { node: N; y: number }[] };
 
 export interface DiagramEdge {
   from: number;
   to: number;
   /**
    * Where the line is in each column it touches, first to last. One that
-   * skips a tier has a point of its own in the columns between, so it runs
+   * skips a column has a point of its own in the ones between, so it runs
    * past their boxes rather than behind one.
    */
   points: { column: number; y: number }[];
 }
 
-export interface DiagramLayout {
-  columns: DiagramColumn[];
+export interface DiagramLayout<
+  N extends DiagramNode = DiagramNode,
+  C extends DiagramColumn = DiagramColumn,
+> {
+  columns: PlacedColumn<N, C>[];
   edges: DiagramEdge[];
   height: number;
 }
 
-/** A box, or the lane of a line passing through. */
+/** A box, or the lane of the lines from one box passing through. */
 interface Slot {
-  node: PiGraphNode | null;
+  node: DiagramNode | null;
   y: number;
 }
 
@@ -122,48 +131,55 @@ function orderColumns(start: Slot[][], segments: readonly Segment[][]) {
 }
 
 /**
- * Lay the production graph out in columns: planets, then P0 to P4.
+ * Lay a production graph out in the given columns, each item's box in the one
+ * that lists it, so that few lines cross.
  *
  * Works in rows and column numbers only, never measured sizes, so the server
- * and the browser draw the same thing and the diagram is in the static HTML.
+ * and the browser draw the same thing and the diagram can be in the HTML.
  */
-export function layoutPiGraph(graph: PiGraph): DiagramLayout {
-  const nodes = [...graph.values()].sort((a, b) =>
-    a.name.localeCompare(b.name, "en"),
+export function layoutDiagram<N extends DiagramNode, C extends DiagramColumn>(
+  columns: readonly { column: C; nodes: readonly N[] }[],
+): DiagramLayout<N, C> {
+  const placed = new Map<number, { slot: Slot; node: N; column: number }>();
+  const slots = columns.map(({ nodes }, column) =>
+    [...nodes]
+      .sort((a, b) => a.name.localeCompare(b.name, "en"))
+      .map((node) => {
+        const slot: Slot = { node, y: 0 };
+        placed.set(node.typeId, { slot, node, column });
+        return slot;
+      }),
   );
-  const tiers = [...new Set(nodes.map((node) => node.tier))].sort(
-    (a, b) => (a ?? -1) - (b ?? -1),
-  );
-  const slotOf = new Map<number, Slot>(
-    nodes.map((node) => [node.typeId, { node, y: 0 }]),
-  );
-  const slots = tiers.map((tier) =>
-    [...slotOf.values()].filter((slot) => slot.node?.tier === tier),
-  );
-  const segments: Segment[][] = tiers.slice(1).map(() => []);
+  const segments: Segment[][] = columns.slice(1).map(() => []);
 
-  const lines = nodes.flatMap((node) =>
-    node.targets.flatMap((targetId) => {
-      const target = slotOf.get(targetId);
-      const source = slotOf.get(node.typeId);
-      if (!source || !target?.node) return [];
-      const first = tiers.indexOf(node.tier);
-      const last = tiers.indexOf(target.node.tier);
-      if (last <= first) return [];
-      const path = [source];
-      for (let column = first + 1; column < last; column++) {
+  const lines = [...placed.values()].flatMap((source) => {
+    // Every line from one box shares its way past the columns in between:
+    // Tritanium goes into dozens of items, and a lane each would be a wall.
+    const trunk = [source.slot];
+    return source.node.targets.flatMap((targetId) => {
+      const target = placed.get(targetId);
+      if (!target || target.column <= source.column) return [];
+      while (trunk.length < target.column - source.column) {
         const lane: Slot = { node: null, y: 0 };
+        const left = trunk[trunk.length - 1];
+        const column = source.column + trunk.length;
         slots[column]?.push(lane);
-        path.push(lane);
+        if (left) segments[column - 1]?.push({ left, right: lane });
+        trunk.push(lane);
       }
-      path.push(target);
-      path.slice(1).forEach((right, index) => {
-        const left = path[index];
-        if (left) segments[first + index]?.push({ left, right });
-      });
-      return [{ from: node.typeId, to: targetId, first, path }];
-    }),
-  );
+      const path = [
+        ...trunk.slice(0, target.column - source.column),
+        target.slot,
+      ];
+      const last = path[path.length - 2];
+      if (last) {
+        segments[target.column - 1]?.push({ left: last, right: target.slot });
+      }
+      return [
+        { from: source.node.typeId, to: targetId, first: source.column, path },
+      ];
+    });
+  });
 
   const heightOf = (slot: Slot) => (slot.node ? ROW_HEIGHT : LANE_HEIGHT);
   const filled = (column: readonly Slot[]) =>
@@ -184,11 +200,12 @@ export function layoutPiGraph(graph: PiGraph): DiagramLayout {
 
   return {
     height,
-    columns: tiers.map((tier, index) => ({
-      tier,
-      nodes: (ordered[index] ?? []).flatMap(({ node, y }) =>
-        node ? [{ node, y }] : [],
-      ),
+    columns: columns.map(({ column }, index) => ({
+      ...column,
+      nodes: (ordered[index] ?? []).flatMap((slot) => {
+        const node = slot.node && placed.get(slot.node.typeId)?.node;
+        return node ? [{ node, y: slot.y }] : [];
+      }),
     })),
     edges: lines.map(({ from, to, first, path }) => ({
       from,
