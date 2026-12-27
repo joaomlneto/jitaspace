@@ -30,7 +30,7 @@ export interface AugmentedOffer {
   marketStats?: FuzzworkTypeMarketAggregate;
   /** What one run builds, when the reward is a blueprint. */
   blueprint?: {
-    product: MarketStack & { typeId: number; name: string };
+    product: MarketStack & { typeId: number };
     materials: (MarketStack & { typeId: number })[];
   };
 }

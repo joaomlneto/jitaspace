@@ -9,7 +9,7 @@ export interface LPStoreItemType {
   };
   /** What one run of it builds, when the item is a blueprint. */
   blueprint?: {
-    product: { typeId: number; name: string; quantity: number };
+    product: { typeId: number; quantity: number };
     materials: { typeId: number; quantity: number }[];
   };
 }

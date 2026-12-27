@@ -126,6 +126,10 @@ function quantityCell(row: AugmentedOffer) {
   return <Text ta="right">{row.quantity.toLocaleString()}</Text>;
 }
 
+function unitsLabel(units: number) {
+  return `${units.toLocaleString()} ${units === 1 ? "unit" : "units"}`;
+}
+
 function itemCell(row: AugmentedOffer) {
   return (
     <Group wrap="nowrap">
@@ -136,12 +140,13 @@ function itemCell(row: AugmentedOffer) {
           <EveEntityNameDisplay span name={row.typeName} size="sm" />
         </TypeAnchor>
         {row.blueprint && (
-          <Text size="xs" c="dimmed">
-            Builds {sellableStack(row).quantity.toLocaleString()}{" "}
-            <TypeAnchor typeId={row.blueprint.product.typeId} target="_blank">
-              {row.blueprint.product.name}
-            </TypeAnchor>
-          </Text>
+          <TypeAnchor
+            typeId={row.blueprint.product.typeId}
+            target="_blank"
+            size="xs"
+          >
+            Builds {unitsLabel(sellableStack(row).quantity)}
+          </TypeAnchor>
         )}
       </Stack>
     </Group>

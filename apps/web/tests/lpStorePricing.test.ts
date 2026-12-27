@@ -208,7 +208,6 @@ describe("LP store pricing — blueprints", () => {
       blueprint: {
         product: {
           typeId: 101,
-          name: "Product",
           quantity: 100,
           marketStats: stats(40, 50),
         },

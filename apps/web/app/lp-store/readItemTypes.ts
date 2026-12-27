@@ -24,10 +24,7 @@ export async function readLpStoreItemTypes(
           activities: {
             select: {
               products: {
-                select: {
-                  quantity: true,
-                  productType: { select: { typeId: true, name: true } },
-                },
+                select: { productTypeId: true, quantity: true },
                 where: { isDeleted: false },
               },
               materials: {
@@ -51,7 +48,7 @@ export async function readLpStoreItemTypes(
     return {
       ...type,
       blueprint: {
-        product: { ...product.productType, quantity: product.quantity },
+        product: { typeId: product.productTypeId, quantity: product.quantity },
         materials: manufacturing.materials.map((material) => ({
           typeId: material.materialTypeId,
           quantity: material.quantity,

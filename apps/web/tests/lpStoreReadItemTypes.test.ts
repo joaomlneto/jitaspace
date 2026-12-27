@@ -43,12 +43,7 @@ describe("readLpStoreItemTypes", () => {
         blueprint: {
           activities: [
             {
-              products: [
-                {
-                  quantity: 1,
-                  productType: { typeId: 15939, name: "Smartbomb" },
-                },
-              ],
+              products: [{ productTypeId: 15939, quantity: 1 }],
               materials: [{ materialTypeId: 34, quantity: 500 }],
             },
           ],
@@ -62,7 +57,7 @@ describe("readLpStoreItemTypes", () => {
         name: "Smartbomb Blueprint",
         group,
         blueprint: {
-          product: { typeId: 15939, name: "Smartbomb", quantity: 1 },
+          product: { typeId: 15939, quantity: 1 },
           materials: [{ typeId: 34, quantity: 500 }],
         },
       },

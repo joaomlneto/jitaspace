@@ -356,7 +356,7 @@ describe("LoyaltyPointsTable — blueprints", () => {
       category: { categoryId: 9, name: "Blueprint" },
     },
     blueprint: {
-      product: { typeId: 301, name: "Widget", quantity: 10 },
+      product: { typeId: 301, quantity: 10 },
       materials: [{ typeId: 34, quantity: 1 }],
     },
   };
@@ -378,7 +378,7 @@ describe("LoyaltyPointsTable — blueprints", () => {
     });
   });
 
-  it("values a blueprint by what it builds, and says what that is", () => {
+  it("values a blueprint by what it builds, and says how much that is", () => {
     wrap(
       React.createElement(LoyaltyPointsTable, {
         corporations: singleCorp,
@@ -386,8 +386,7 @@ describe("LoyaltyPointsTable — blueprints", () => {
         offers: [blueprintOffer],
       }),
     );
-    expect(screen.getByText(/Builds 50/)).toBeInTheDocument();
-    expect(screen.getByText("Widget")).toBeInTheDocument();
+    expect(screen.getByText(/Builds 50 units/)).toBeInTheDocument();
     // 50 products minus 5 materials, at 1.2M each, for 1000 LP.
     expect(screen.getByText("54000 ISK/LP")).toBeInTheDocument();
     expect(
