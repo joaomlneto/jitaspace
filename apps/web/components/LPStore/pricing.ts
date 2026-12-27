@@ -60,14 +60,6 @@ export function stackPrice(
   return price === undefined ? undefined : price * stack.quantity;
 }
 
-/** `a - b`, unknown when either is. */
-function subtract(
-  a: number | undefined,
-  b: number | undefined,
-): number | undefined {
-  return a === undefined || b === undefined ? undefined : a - b;
-}
-
 /** Halfway between two amounts, unknown when either is. */
 function midpoint(
   a: number | undefined,
@@ -137,7 +129,7 @@ export function requiredItemsSplitCost(
 }
 
 // ---------------------------------------------------------------------------
-// Profit — reward value minus the cost of the required items. "Sell" and "buy"
+// Profit — reward value minus the ISK cost and the required items. "Sell" and "buy"
 // say how the reward is sold: listed at the sell price, or straight to the buy
 // orders. The required items are bought at the sell price either way, since that
 // is what having them now costs; pricing them at buy orders assumed the player
@@ -145,27 +137,37 @@ export function requiredItemsSplitCost(
 // profitable.
 // ---------------------------------------------------------------------------
 
+function profit(
+  offer: AugmentedOffer,
+  rewardValue: number | undefined,
+): number | undefined {
+  const itemsValue = requiredItemsSellCost(offer);
+  return rewardValue === undefined || itemsValue === undefined
+    ? undefined
+    : rewardValue - offer.iskCost - itemsValue;
+}
+
 export function sellProfit(offer: AugmentedOffer): number | undefined {
-  return subtract(rewardSellValue(offer), requiredItemsSellCost(offer));
+  return profit(offer, rewardSellValue(offer));
 }
 
 export function buyProfit(offer: AugmentedOffer): number | undefined {
-  return subtract(rewardBuyValue(offer), requiredItemsSellCost(offer));
+  return profit(offer, rewardBuyValue(offer));
 }
 
 // ---------------------------------------------------------------------------
-// ISK per loyalty point — the net ISK gained (reward value minus ISK cost and
-// required items) divided by the LP spent. Unknown when a price is, and for
-// offers with no LP cost (e.g. item-exchange offers), so the column stays blank
-// instead of dividing by zero into Infinity.
+// ISK per loyalty point — the profit divided by the LP spent. Unknown when the
+// profit is, and for offers with no LP cost (e.g. item-exchange offers), so the
+// column stays blank instead of dividing by zero into Infinity.
 // ---------------------------------------------------------------------------
 
 function iskPerLp(
   offer: AugmentedOffer,
   profit: number | undefined,
 ): number | undefined {
-  if (offer.lpCost <= 0 || profit === undefined) return undefined;
-  return (profit - offer.iskCost) / offer.lpCost;
+  return offer.lpCost <= 0 || profit === undefined
+    ? undefined
+    : profit / offer.lpCost;
 }
 
 export function sellIskPerLp(offer: AugmentedOffer): number | undefined {

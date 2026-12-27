@@ -125,15 +125,15 @@ describe("LP store pricing — required items priced per-unit × quantity", () =
 });
 
 describe("LP store pricing — profit and ISK/LP", () => {
-  it("computes profit as reward stack value minus required-items cost", () => {
+  it("computes profit as reward stack value minus ISK cost and required items", () => {
     const o = offer({
       quantity: 5,
       marketStats: stats(1000, 1200),
       requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(10, 20) }],
     });
-    expect(sellProfit(o)).toBe(1200 * 5 - 20 * 2);
+    expect(sellProfit(o)).toBe(1200 * 5 - 50 - 20 * 2);
     // The items are bought from sell orders, however the reward is sold.
-    expect(buyProfit(o)).toBe(1000 * 5 - 20 * 2);
+    expect(buyProfit(o)).toBe(1000 * 5 - 50 - 20 * 2);
   });
 
   it("turns a multi-unit ammo offer profitable once quantity is applied", () => {
@@ -171,12 +171,18 @@ describe("LP store pricing — profit and ISK/LP", () => {
     expect(buyIskPerLp(o)).toBeUndefined();
   });
 
+  it("shows a loss when the ISK cost outweighs the reward", () => {
+    const o = offer({ iskCost: 2000, marketStats: stats(1000, 1200) });
+    expect(sellProfit(o)).toBe(-800);
+    expect(buyProfit(o)).toBe(-1000);
+  });
+
   it("needs no buy orders for the required items", () => {
     const o = offer({
       marketStats: stats(1000, 1200),
       requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(0, 20) }],
     });
-    expect(buyProfit(o)).toBe(1000 - 20 * 2);
+    expect(buyProfit(o)).toBe(1000 - 50 - 20 * 2);
   });
 
   it("is unknown, not a loss, when the reward has no price", () => {
