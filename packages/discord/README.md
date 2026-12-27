@@ -6,14 +6,14 @@ This package reads no environment variables. Apps build the REST client, notifie
 
 ## Pieces
 
-| Export                 | What it does                                                                                                     |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `verifyDiscordRequest` | Checks an interaction request's Ed25519 signature against the application's public key                           |
-| `handleInteraction`    | Answers `/type` and `/search` (with autocomplete) and the subscription commands; returns Discord's JSON response |
-| `createDiscordRest`    | The REST calls the bot makes: post a message, register commands. Mentions are always disabled                    |
-| `createNotifier`       | Posts a message to every channel routed to an event; never throws; drops routes to gone channels                 |
-| `NOTIFICATION_EVENTS`  | The events that can be routed (`deploy`, `incursion`, `job-failed`, `killmail-scrape`, `sde-schema-drift`)       |
-| `*Message` builders    | The embeds for each event, for `/type` and for each kind of `/search` result                                     |
+| Export                 | What it does                                                                                                            |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `verifyDiscordRequest` | Checks an interaction request's Ed25519 signature against the application's public key                                  |
+| `handleInteraction`    | Answers `/type` and `/search` (with autocomplete) and the subscription commands; returns Discord's JSON response        |
+| `createDiscordRest`    | The REST calls the bot makes: post a message, register commands. Mentions are always disabled                           |
+| `createNotifier`       | Posts a message to every channel routed to an event; never throws; drops routes to gone channels                        |
+| `NOTIFICATION_EVENTS`  | The events that can be routed (`deploy`, `incursion`, `job-failed`, `killmail-scrape`, `new-build`, `sde-schema-drift`) |
+| `*Message` builders    | The embeds for each event, for `/type` and for each kind of `/search` result                                            |
 
 Routes live in the `DiscordNotificationRoute` table, one row per (channel, event).
 
@@ -23,6 +23,7 @@ Routes live in the `DiscordNotificationRoute` table, one row per (channel, event
 - **`incursion`**: posted by the `esi-track-incursions` job (every 5 minutes) when an incursion spawns, changes state (mobilizing, withdrawing), its boss appears or leaves, it ends, or ESI lists again one it had dropped (a correction to an earlier "ended"). Influence, staging-system and infested-system changes are not posted: influence moves on most polls. An incursion first listed on the job's first poll, or after a gap of more than 30 minutes, is not announced as a spawn, as it may have been running for days. Posts go out only after the poll's transaction commits, and a Discord failure never fails the job. Each post links the constellation's page, which lists its incursions.
 - **`job-failed`**: a Trigger.dev task failed, at most once an hour per task.
 - **`killmail-scrape`**: status of the zKillboard scraper.
+- **`new-build`**: the `discord-announce-new-builds` job (every 15 minutes), when a new EVE client build reaches Tranquility. It reads the web app's public `GET /api/history` (jobs cannot reach the build-history database), posts the build's number, linked to its `/history/build/<build>` page, its one-sentence summary with links, and its change counts, and lists any other Tranquility builds that arrived since the last post in the same message. The last build posted is kept in Redis (`discord:new-build:last-announced`); the job's first run only records the newest build, so nothing old is posted. The summary is written a few minutes after a build appears, so a build without one is held until it is an hour old, then posted with its counts alone. Singularity builds are not posted, because their history pages are hidden.
 
 ## Commands
 

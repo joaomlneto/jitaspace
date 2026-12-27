@@ -551,6 +551,142 @@ export function typeMessage({
 }
 
 // ---------------------------------------------------------------------------
+// new-build
+// ---------------------------------------------------------------------------
+
+/** How many entities a build's diff added, modified and removed. */
+export interface BuildChangeSummary {
+  added: number;
+  modified: number;
+  removed: number;
+}
+
+export interface AnnouncedBuild {
+  build: number;
+  /** When the server got it (YYYY-MM-DD), when known. */
+  date: string | null;
+  /** The diff from the build before it; null when there is none. */
+  summary: BuildChangeSummary | null;
+  /**
+   * One sentence on what it changed: text with `<a href="…">` links, those to
+   * JitaSpace pages as site paths. Shown for the newest build only.
+   */
+  summaryText?: string | null;
+}
+
+export interface NewBuildMessageOptions {
+  siteUrl: string;
+  /** The server the builds reached, e.g. "tranquility". */
+  server: string;
+  /** The newest build. */
+  build: AnnouncedBuild;
+  /**
+   * Builds between the last one announced and {@link build}, newest first,
+   * when more than one arrived since the last post.
+   */
+  earlier?: AnnouncedBuild[];
+  /** When the build history recorded it (ISO 8601), when known. */
+  recordedAt?: string | null;
+}
+
+const MAX_LISTED_EARLIER_BUILDS = 10;
+
+const capitalize = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+const plural = (n: number, noun: string): string =>
+  `${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
+
+/**
+ * One line on what a build changed: "18 changes to the static data: 15 added,
+ * 3 modified". `undefined` when the history holds no diff into it.
+ */
+export const describeBuildChanges = (
+  summary: BuildChangeSummary | null,
+): string | undefined => {
+  if (!summary) return undefined;
+  const total = summary.added + summary.modified + summary.removed;
+  if (total === 0) return "No changes to the static data.";
+  const parts = (["added", "modified", "removed"] as const)
+    .filter((op) => summary[op] > 0)
+    .map((op) => `${summary[op].toLocaleString("en-US")} ${op}`);
+  return `${plural(total, "change")} to the static data: ${parts.join(", ")}.`;
+};
+
+/** A path to one of the site's entity pages, e.g. `/dogma/attribute/30`. */
+const ENTITY_PATH = /^(?:\/[a-z-]+)+\/\d+$/;
+
+/**
+ * A build's summary sentence as Discord markdown. Discord needs absolute URLs,
+ * so a link to anything but a JitaSpace page keeps only its text.
+ */
+export const summaryMarkdown = (summary: string, siteUrl: string): string =>
+  summary
+    .replace(/\s+/g, " ")
+    .trim()
+    // Alternating plain text, href, link text.
+    .split(/<a href="([^"<]*)">([^<]*)<\/a>/)
+    .map((part, i, parts) => {
+      if (i % 3 === 1) return "";
+      const href = i % 3 === 2 ? (parts[i - 1] ?? "") : "";
+      return ENTITY_PATH.test(href)
+        ? link(part, `${siteUrl}${href}`)
+        : escapeMarkdown(part);
+    })
+    .join("");
+
+export function newBuildMessage({
+  siteUrl,
+  server,
+  build,
+  earlier = [],
+  recordedAt,
+}: NewBuildMessageOptions): DiscordMessage {
+  const pageUrl = (b: number) => `${siteUrl}/history/build/${b}`;
+  const lines: string[] = [];
+  if (build.summaryText?.trim()) {
+    lines.push(summaryMarkdown(build.summaryText, siteUrl));
+  }
+  const changes = describeBuildChanges(build.summary);
+  if (changes) {
+    if (lines.length > 0) lines.push("");
+    lines.push(changes);
+  }
+  if (earlier.length > 0) {
+    const listed = earlier.slice(0, MAX_LISTED_EARLIER_BUILDS);
+    if (lines.length > 0) lines.push("");
+    lines.push(
+      `Also new since the last announcement (${plural(earlier.length, "build")}):`,
+    );
+    for (const b of listed) {
+      const detail = [b.date, describeBuildChanges(b.summary)]
+        .filter(Boolean)
+        .join(" · ");
+      lines.push(
+        `[${b.build}](${pageUrl(b.build)})${detail ? ` — ${detail}` : ""}`,
+      );
+    }
+    if (earlier.length > listed.length) {
+      lines.push(`…and ${earlier.length - listed.length} more`);
+    }
+  }
+
+  return {
+    embeds: [
+      {
+        title: `New ${capitalize(server)} build: ${build.build}`,
+        url: pageUrl(build.build),
+        ...(lines.length > 0
+          ? { description: truncate(lines.join("\n"), 4000) }
+          : {}),
+        color: Color.blue,
+        ...(recordedAt ? { timestamp: recordedAt } : {}),
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // /search
 // ---------------------------------------------------------------------------
 

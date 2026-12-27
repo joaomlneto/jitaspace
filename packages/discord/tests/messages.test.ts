@@ -5,14 +5,17 @@ import {
   allianceMessage,
   constellationMessage,
   deployMessage,
+  describeBuildChanges,
   factionMessage,
   incursionMessage,
   jobFailedMessage,
   killmailScrapeMessage,
+  newBuildMessage,
   regionMessage,
   sdeSchemaDriftMessage,
   solarSystemMessage,
   stationMessage,
+  summaryMarkdown,
   truncate,
   typeMessage,
 } from "../messages";
@@ -151,6 +154,163 @@ describe("truncate", () => {
   it("leaves short text alone and marks a cut", () => {
     expect(truncate("abc", 5)).toBe("abc");
     expect(truncate("abcdefgh", 5)).toBe("abcd…");
+  });
+});
+
+describe("newBuildMessage", () => {
+  const SITE = "https://www.jita.space";
+
+  it("links the build's history page and summarises its diff", () => {
+    const embed = newBuildMessage({
+      siteUrl: SITE,
+      server: "tranquility",
+      build: {
+        build: 3857798,
+        date: "2026-12-17",
+        summary: { added: 15, modified: 3, removed: 0 },
+      },
+      recordedAt: "2026-12-17T11:22:25.921Z",
+    }).embeds?.[0];
+    expect(embed?.title).toBe("New Tranquility build: 3857798");
+    expect(embed?.url).toBe(`${SITE}/history/build/3857798`);
+    expect(embed?.description).toBe(
+      "18 changes to the static data: 15 added, 3 modified.",
+    );
+    expect(embed?.fields).toBeUndefined();
+    expect(embed?.timestamp).toBe("2026-12-17T11:22:25.921Z");
+  });
+
+  it("puts the summary sentence first, linked, with the counts under it", () => {
+    const embed = newBuildMessage({
+      siteUrl: SITE,
+      server: "tranquility",
+      build: {
+        build: 3857798,
+        date: null,
+        summary: { added: 15, modified: 3, removed: 0 },
+        summaryText:
+          'New SKINs arrive for the <a href="/type/99634">Squall</a>, and <a href="/dungeon/9028">Volatile Ice Fields</a> get new layouts.',
+      },
+    }).embeds?.[0];
+    expect(embed?.description).toBe(
+      `New SKINs arrive for the [Squall](${SITE}/type/99634), and [Volatile Ice Fields](${SITE}/dungeon/9028) get new layouts.\n\n18 changes to the static data: 15 added, 3 modified.`,
+    );
+  });
+
+  it.each([null, undefined, "  "])(
+    "shows the counts alone when the summary is %p",
+    (summaryText) => {
+      const embed = newBuildMessage({
+        siteUrl: SITE,
+        server: "tranquility",
+        build: {
+          build: 9,
+          date: null,
+          summary: { added: 1, modified: 0, removed: 0 },
+          summaryText,
+        },
+      }).embeds?.[0];
+      expect(embed?.description).toBe("1 change to the static data: 1 added.");
+    },
+  );
+
+  it("lists the earlier builds that arrived since the last post", () => {
+    const description =
+      newBuildMessage({
+        siteUrl: SITE,
+        server: "tranquility",
+        build: { build: 3, date: null, summary: null },
+        earlier: [
+          { build: 2, date: "2026-12-02", summary: null },
+          {
+            build: 1,
+            date: null,
+            summary: { added: 0, modified: 0, removed: 1 },
+          },
+        ],
+      }).embeds?.[0]?.description ?? "";
+    expect(description).toContain(
+      "Also new since the last announcement (2 builds):",
+    );
+    expect(description).toContain(`[2](${SITE}/history/build/2) — 2026-12-02`);
+    expect(description).toContain(
+      `[1](${SITE}/history/build/1) — 1 change to the static data: 1 removed.`,
+    );
+  });
+
+  it("leaves out what it does not know", () => {
+    const embed = newBuildMessage({
+      siteUrl: SITE,
+      server: "tranquility",
+      build: { build: 9, date: null, summary: null },
+    }).embeds?.[0];
+    expect(embed?.title).toBe("New Tranquility build: 9");
+    expect(embed?.url).toBe(`${SITE}/history/build/9`);
+    expect(embed).not.toHaveProperty("description");
+    expect(embed?.timestamp).toBeUndefined();
+  });
+});
+
+describe("summaryMarkdown", () => {
+  const SITE = "https://www.jita.space";
+
+  it.each([
+    "/type/587",
+    "/corporation/1000125",
+    "/region/10000002",
+    "/constellation/20000020",
+    "/system/30000142",
+    "/faction/500001",
+    "/category/6",
+    "/group/25",
+    "/dogma/attribute/30",
+    "/dogma/effect/11",
+    "/dungeon/9028",
+    "/mission/1",
+  ])("links %s", (path) => {
+    expect(summaryMarkdown(`<a href="${path}">It</a> changed.`, SITE)).toBe(
+      `[It](${SITE}${path}) changed.`,
+    );
+  });
+
+  it.each([
+    "showinfo:9999//1",
+    "https://example.com/type/587",
+    "//example.com/1",
+    "/type/",
+    "/type/1) [x](https://example.com",
+    "",
+  ])("keeps only the name of a link to %p", (href) => {
+    expect(summaryMarkdown(`The <a href="${href}">Rifter</a>.`, SITE)).toBe(
+      "The Rifter.",
+    );
+  });
+
+  it("stays fast on a long run of unclosed links", () => {
+    const text = '<a href="">a'.repeat(20_000);
+    const start = performance.now();
+    summaryMarkdown(text, SITE);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("escapes markdown in names and text", () => {
+    expect(
+      summaryMarkdown('*New* <a href="/type/1">SKIN [Limited]_x</a>', SITE),
+    ).toBe(`\\*New\\* [SKIN \\[Limited\\]\\_x](${SITE}/type/1)`);
+  });
+});
+
+describe("describeBuildChanges", () => {
+  it("says so when a build changed no static data", () => {
+    expect(describeBuildChanges({ added: 0, modified: 0, removed: 0 })).toBe(
+      "No changes to the static data.",
+    );
+  });
+
+  it("groups digits and pluralises", () => {
+    expect(describeBuildChanges({ added: 1234, modified: 1, removed: 0 })).toBe(
+      "1,235 changes to the static data: 1,234 added, 1 modified.",
+    );
   });
 });
 

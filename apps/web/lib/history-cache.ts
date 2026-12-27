@@ -19,6 +19,7 @@ import {
   BUILD_PLACEMENT_SELECT,
   buildPlacement,
 } from "~/lib/history-build-placement";
+import { readBuildSummary } from "~/lib/history-diff";
 import { readEntityNames } from "~/lib/history-entity-names";
 import { historyTable } from "~/lib/history-sql";
 
@@ -181,11 +182,7 @@ export async function getCachedBuildSummary(
 ): Promise<string | null> {
   "use cache: remote";
 
-  const diff = await buildsDb.buildDiff.findUnique({
-    where: { toBuild: build },
-    select: { summary: true },
-  });
-  const summary = diff?.summary?.trim() ? diff.summary : null;
+  const summary = await readBuildSummary(build);
   cacheLife(summary ? "days" : "hours");
   return summary;
 }
