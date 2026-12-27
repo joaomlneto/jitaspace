@@ -200,6 +200,19 @@ describe("ProductionTab", () => {
     expect(screen.getByText(/900 ×/)).toBeInTheDocument();
   });
 
+  it("draws no chain for an item that is its own only material", () => {
+    const SILO = 14343;
+    show(SILO, {
+      ...emptyTypeProduction,
+      recipes: { [SILO]: recipe([[SILO, 1]], { time: 18_000 }) },
+      names: { [SILO]: "Silo" },
+    });
+    expect(screen.getByRole("link", { name: "Silo" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Production chain" }),
+    ).toBeNull();
+  });
+
   it("draws the chain, and follows the chosen item through it", () => {
     show(WOLF, wolf);
     const step = (name: string) =>
@@ -332,14 +345,22 @@ describe("ProductionTab", () => {
         { ...source, typeId: 1, volume: 16, quantity: 48_000 },
         { ...source, typeId: 2, volume: 0.1 },
         { ...source, typeId: 3, volume: null },
+        { ...source, typeId: 4, volume: 1000, quantity: 1, portionSize: 1 },
       ],
-      names: { 1: "Spodumain", 2: "Veldspar", 3: "Unknown Rock" },
+      names: {
+        1: "Spodumain",
+        2: "Veldspar",
+        3: "Unknown Rock",
+        4: "Blue Ice",
+      },
     });
     const rows = screen.getAllByRole("row").map((row) => row.textContent);
     const find = (name: string) =>
       rows.findIndex((text) => text.includes(name));
     expect(rows[find("Veldspar")]).toContain("400 from 100");
     expect(rows[find("Veldspar")]).toContain("40");
+    // A tiny yield is still a yield.
+    expect(rows[find("Blue Ice")]).toContain("0.001");
     expect(find("Veldspar")).toBeLessThan(find("Spodumain"));
     expect(find("Spodumain")).toBeLessThan(find("Unknown Rock"));
   });

@@ -37,14 +37,15 @@ export function traceGraph(graph: DiagramGraph, typeId: number): DiagramTrace {
   return { upstream: follow("sources"), downstream: follow("targets") };
 }
 
-/** "20 s", "30 min", "2 h 30 min", "5 d 13 h 20 min". */
+/** "20 s", "2 min 30 s", "2 h 30 min", "5 d 13 h 20 min". */
 export function formatCycleTime(seconds: number): string {
   if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.round(seconds / 60);
+  const minutes = Math.floor(seconds / 60);
   return [
     [Math.floor(minutes / 1440), "d"],
     [Math.floor(minutes / 60) % 24, "h"],
     [minutes % 60, "min"],
+    [seconds % 60, "s"],
   ]
     .filter(([amount]) => amount !== 0)
     .map(([amount, unit]) => `${amount} ${unit}`)

@@ -164,8 +164,8 @@ export function buildProductionChain(
   add(typeId);
 
   // Every item sits one step before the first thing that needs it. An item is
-  // marked before its uses are followed, so a loop in the data (none exists)
-  // could not go round for ever.
+  // marked before its uses are followed, so a loop cannot go round for ever:
+  // some old starbase structures, such as the Silo, are made from themselves.
   const placed = new Set([typeId]);
   const place = (node: ChainNode): number => {
     if (placed.has(node.typeId)) return node.stepsLeft;

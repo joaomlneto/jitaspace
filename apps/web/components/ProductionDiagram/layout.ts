@@ -161,7 +161,7 @@ export function layoutDiagram<N extends DiagramNode, C extends DiagramColumn>(
       if (!target || target.column <= source.column) return [];
       while (trunk.length < target.column - source.column) {
         const lane: Slot = { node: null, y: 0 };
-        const left = trunk[trunk.length - 1];
+        const left = trunk.at(-1);
         const column = source.column + trunk.length;
         slots[column]?.push(lane);
         if (left) segments[column - 1]?.push({ left, right: lane });
@@ -171,7 +171,7 @@ export function layoutDiagram<N extends DiagramNode, C extends DiagramColumn>(
         ...trunk.slice(0, target.column - source.column),
         target.slot,
       ];
-      const last = path[path.length - 2];
+      const last = path.at(-2);
       if (last) {
         segments[target.column - 1]?.push({ left: last, right: target.slot });
       }

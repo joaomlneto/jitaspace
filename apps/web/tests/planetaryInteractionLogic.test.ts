@@ -588,6 +588,8 @@ describe("schematics", () => {
     [3600, "1 h"],
     [9000, "2 h 30 min"],
     [20, "20 s"],
+    [75, "1 min 15 s"],
+    [150, "2 min 30 s"],
     [480_000, "5 d 13 h 20 min"],
   ])("formats a %p s cycle as %s", (seconds, text) => {
     expect(formatCycleTime(seconds)).toBe(text);

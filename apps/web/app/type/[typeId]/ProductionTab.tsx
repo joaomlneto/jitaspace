@@ -326,10 +326,17 @@ const REPROCESSING_COLUMNS: DataTableColumn<ReprocessingRow>[] = [
     accessor: (row) => perCubicMetre(row),
     sortable: true,
     align: "right",
-    cell: (row) =>
-      perCubicMetre(row)?.toLocaleString("en-US", {
-        maximumFractionDigits: 2,
-      }) ?? "—",
+    cell: (row) => {
+      const amount = perCubicMetre(row);
+      if (amount === null) return "—";
+      // Some moon materials yield a few thousandths, which must not read as 0.
+      return amount.toLocaleString(
+        "en-US",
+        amount < 1
+          ? { maximumSignificantDigits: 2 }
+          : { maximumFractionDigits: 2 },
+      );
+    },
   },
 ];
 
@@ -411,6 +418,9 @@ export function ProductionTab({
 }: Readonly<{ typeId: number; production: TypeProduction }>) {
   const { recipes, activities, inventions, mutation, names } = production;
   const recipe = recipes[typeId];
+  // The Silo is its own only material, and the Apotheosis needs none: a chart
+  // of one box says nothing.
+  const hasChain = recipe?.inputs.some((input) => input.typeId !== typeId);
 
   return (
     <Stack gap="xl">
@@ -423,7 +433,7 @@ export function ProductionTab({
         </Section>
       )}
 
-      {recipe && (
+      {hasChain && (
         <Section icon={WindowIndustryIcon} title="Production chain">
           <ProductionChain typeId={typeId} production={production} />
         </Section>
