@@ -141,6 +141,15 @@ describe("db-builds schema ↔ history reader contract", () => {
     expect(field("Collection", "name")).toEqual(scalar("String"));
   });
 
+  it("getCachedBuildSummary dependencies", () => {
+    // findUnique({ where: { toBuild } }) needs the one-incoming-diff index.
+    expect(schema).toMatch(
+      /model BuildDiff \{[\s\S]*?@@unique\(\[toBuild\]\)[\s\S]*?\}/,
+    );
+    expect(field("BuildDiff", "toBuild")).toEqual(scalar("Int"));
+    expect(field("BuildDiff", "summary")).toEqual(scalar("String", true));
+  });
+
   it("getCachedBuildPage dependencies", () => {
     // scope gate
     expect(field("Build", "buildNumber")).toEqual(scalar("Int"));

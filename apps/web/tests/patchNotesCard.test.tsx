@@ -40,11 +40,13 @@ const build = (
 function renderCarousel(
   latest: LatestChangedBuild | null,
   items: NewsItem[] = [],
+  summary?: string | null,
 ) {
   return render(
     <MantineProvider>
       <PatchNotesNewsCarousel
         latest={latest}
+        summary={summary}
         items={items}
         storageKey={NEWS_KEY}
         patchNotesStorageKey={PATCH_KEY}
@@ -111,6 +113,19 @@ describe("patchNotesNewsItem", () => {
     );
   });
 
+  it("uses the build's summary as its text when it has one", () => {
+    const item = patchNotesNewsItem(
+      build(),
+      'New <a href="showinfo:587">Rifter</a> SKINs.',
+    );
+    expect(item.message).toBe('New <a href="showinfo:587">Rifter</a> SKINs.');
+    expect(item.eveHtml).toBe(true);
+
+    const fallback = patchNotesNewsItem(build(), null);
+    expect(fallback.message).toMatch(/^12,345 changes /);
+    expect(fallback).not.toHaveProperty("eveHtml");
+  });
+
   it("omits the date badge when the build has none", () => {
     expect(patchNotesNewsItem(build({ date: null }))).not.toHaveProperty(
       "date",
@@ -141,6 +156,14 @@ describe("PatchNotesNewsCarousel", () => {
       "href",
       "/history/build/3376632",
     );
+  });
+
+  it("shows the build's summary on the card, its links pointing at our pages", async () => {
+    renderCarousel(build(), [], 'New <a href="showinfo:587">Rifter</a> SKINs.');
+
+    const link = await screen.findByRole("link", { name: "Rifter" });
+    expect(link).toHaveAttribute("href", "/type/587");
+    expect(screen.queryByText(/12,345 changes/)).not.toBeInTheDocument();
   });
 
   it("renders no patch-notes card when there is no recorded diff", async () => {

@@ -6,7 +6,9 @@ import { Badge, Box, Button, CloseButton, Stack, Text } from "@mantine/core";
 import { SystemOpenWindowIcon } from "@jitaspace/eve-icons";
 
 import type { NewsItem } from "~/config/news";
+import { MailMessageViewer } from "~/components/EveMail";
 import { formatNewsDate } from "./formatNewsDate";
+import classes from "./NewsBannerCard.module.css";
 
 export interface NewsBannerCardProps {
   item: NewsItem;
@@ -138,9 +140,21 @@ export function NewsBannerCard({
             {formatNewsDate(item.date)}
           </Badge>
         )}
-        <Text c="gray.3" size="sm" lineClamp={2}>
-          {item.message}
-        </Text>
+        {item.eveHtml ? (
+          <Text
+            c="gray.3"
+            size="sm"
+            lineClamp={2}
+            component="div"
+            className={classes.eveHtml}
+          >
+            <MailMessageViewer content={item.message} />
+          </Text>
+        ) : (
+          <Text c="gray.3" size="sm" lineClamp={2}>
+            {item.message}
+          </Text>
+        )}
 
         {item.link &&
           (item.link.external ? (
