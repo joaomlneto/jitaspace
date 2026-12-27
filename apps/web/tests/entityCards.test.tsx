@@ -262,14 +262,24 @@ describe("CharacterCard", () => {
   });
 
   it("badges a CSM 21 candidate, linking to their card on /csm", () => {
-    // Ceema (KarmaFleet), standing for CSM 21.
+    // Ceema (KarmaFleet), who stood for CSM 21 and was not elected.
     renderWithMantine(<CharacterCard characterId={585213969} />);
     expect(
       screen.getByRole("link", { name: "CSM 21 Candidate" }),
     ).toHaveAttribute("href", "/csm#candidate-585213969");
   });
 
-  it("does not badge a character who is not standing", () => {
+  it("badges an elected CSM 21 member as a member, not a candidate", () => {
+    // Zintage Enaka.
+    renderWithMantine(<CharacterCard characterId={95762124} />);
+    expect(screen.getByRole("link", { name: "CSM 21" })).toHaveAttribute(
+      "href",
+      "/csm#candidate-95762124",
+    );
+    expect(screen.queryByText("CSM 21 Candidate")).not.toBeInTheDocument();
+  });
+
+  it("does not badge a character who did not stand", () => {
     renderWithMantine(<CharacterCard characterId={123} />);
     expect(screen.queryByText("CSM 21 Candidate")).not.toBeInTheDocument();
   });
