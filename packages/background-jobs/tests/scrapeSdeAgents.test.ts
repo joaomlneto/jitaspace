@@ -57,6 +57,13 @@ jest.mock("../helpers/loadSdeFile", () => ({
 jest.mock("../helpers/createCorpAndItsRefs.ts", () => ({
   createCorpAndItsRefRecords: () => Promise.resolve(undefined),
 }));
+jest.mock("../helpers/references", () => ({
+  writeWithReferences: (
+    _table: string,
+    rows: unknown[],
+    write: (rows: unknown[], isSecondWrite: boolean) => unknown,
+  ) => write(rows, false),
+}));
 jest.mock("../helpers/mergeEntriesIntoCharactersTable", () => ({
   mergeEsiEntriesIntoCharactersTable: (entries: unknown[]) =>
     Promise.resolve({

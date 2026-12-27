@@ -33,6 +33,7 @@ export const ingestSdeSkinrComponentCategories = defineJob<
   singleton: true,
   maxDurationSeconds: 1800,
   id: "ingest-sde-skinr-component-categories",
+  fills: "SkinrComponentCategory",
   name: "Ingest SDE SKINR Component Categories",
   description:
     "Download the SDE and ingest skinrComponentCategories.yaml into the SkinrComponentCategory table.",
@@ -64,6 +65,7 @@ export const ingestSdeSkinrComponentRarities = defineJob<
   singleton: true,
   maxDurationSeconds: 1800,
   id: "ingest-sde-skinr-component-rarities",
+  fills: "SkinrComponentRarity",
   name: "Ingest SDE SKINR Component Rarities",
   description:
     "Download the SDE and ingest skinrComponentRarities.yaml into the SkinrComponentRarity table.",
@@ -154,6 +156,7 @@ export const ingestSdeSkinrComponents = defineJob<
   singleton: true,
   maxDurationSeconds: 1800,
   id: "ingest-sde-skinr-components",
+  fills: "SkinrComponent",
   name: "Ingest SDE SKINR Components",
   description:
     "Download the SDE and ingest skinrComponents.yaml into the SkinrComponent and SkinrComponentType tables.",
@@ -234,6 +237,7 @@ export const ingestSdeSkinrSlotCategories = defineJob<
   singleton: true,
   maxDurationSeconds: 1800,
   id: "ingest-sde-skinr-slot-categories",
+  fills: "SkinrSlotCategory",
   name: "Ingest SDE SKINR Slot Categories",
   description:
     "Download the SDE and ingest skinrSlotCategories.yaml into the SkinrSlotCategory table.",
@@ -294,6 +298,7 @@ export const ingestSdeSkinrSlots = defineJob<
   singleton: true,
   maxDurationSeconds: 1800,
   id: "ingest-sde-skinr-slots",
+  fills: "SkinrSlot",
   name: "Ingest SDE SKINR Slots",
   description:
     "Download the SDE and ingest skinrSlots.yaml into the SkinrSlot and SkinrSlotAllowedCategory tables.",
@@ -362,6 +367,7 @@ export const ingestSdeSkinrSlotConfigurations = defineJob<
   singleton: true,
   maxDurationSeconds: 1800,
   id: "ingest-sde-skinr-slot-configurations",
+  fills: "SkinrSlotConfiguration",
   name: "Ingest SDE SKINR Slot Configurations",
   description:
     "Download the SDE and ingest skinrSlotConfigurations.yaml into the SkinrSlotConfiguration, SkinrSlotConfigurationSlot and SkinrSlotConfigurationShip tables.",

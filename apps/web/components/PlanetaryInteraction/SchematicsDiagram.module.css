@@ -1,0 +1,174 @@
+.scroller {
+  overflow-x: auto;
+}
+
+/*
+ * Every horizontal position is a share of this width, so the lines (an SVG
+ * stretched to fit) and the boxes stay aligned at any size.
+ */
+.diagram {
+  position: relative;
+  min-width: 1280px;
+  /* What the chain of the chosen item is drawn in, by direction. */
+  --upstream: light-dark(
+    var(--mantine-color-blue-7),
+    var(--mantine-color-blue-4)
+  );
+  --downstream: light-dark(
+    var(--mantine-color-orange-8),
+    var(--mantine-color-orange-4)
+  );
+}
+
+.header {
+  position: relative;
+  height: 48px;
+}
+
+.columnTitle {
+  position: absolute;
+  bottom: 8px;
+}
+
+.body {
+  position: relative;
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.line {
+  fill: none;
+  stroke: var(--mantine-color-dimmed);
+  stroke-width: 1;
+  stroke-opacity: 0.45;
+  vector-effect: non-scaling-stroke;
+}
+
+.lines[data-faded] .line {
+  stroke-opacity: 0.12;
+}
+
+.tracedLine {
+  fill: none;
+  stroke-width: 1.25;
+  stroke-opacity: 0.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.tracedLine[data-direct] {
+  stroke-width: 2.5;
+  stroke-opacity: 1;
+}
+
+.tracedLine[data-direction="upstream"] {
+  stroke: var(--upstream);
+}
+
+.tracedLine[data-direction="downstream"] {
+  stroke: var(--downstream);
+}
+
+.column {
+  position: absolute;
+  inset-block: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  position: absolute;
+  inset-inline: 0;
+  transform: translateY(-50%);
+  /* Clear of the site header, and of the details panel, when scrolled to. */
+  scroll-margin-block: calc(var(--app-shell-header-height, 60px) + 16px) 260px;
+}
+
+.node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding-inline: 5px 8px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.2;
+  text-align: start;
+}
+
+.node:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+/* Faded by colour, not opacity: a see-through box would show the lines behind. */
+.node[data-state="faded"] {
+  color: var(--mantine-color-dimmed);
+  border-color: transparent;
+}
+
+.node[data-state="faded"] .icon {
+  opacity: 0.35;
+}
+
+.node[data-state="upstream"] {
+  border-color: var(--upstream);
+}
+
+.node[data-state="downstream"] {
+  border-color: var(--downstream);
+}
+
+.node[data-state="match"] {
+  border-color: var(--mantine-color-text);
+}
+
+.node[data-state="active"] {
+  border-color: var(--mantine-color-text);
+  box-shadow: 0 0 0 1px var(--mantine-color-text);
+  font-weight: 700;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key {
+  display: inline-block;
+  width: 20px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.key[data-direction="upstream"] {
+  background: light-dark(
+    var(--mantine-color-blue-7),
+    var(--mantine-color-blue-4)
+  );
+}
+
+.key[data-direction="downstream"] {
+  background: light-dark(
+    var(--mantine-color-orange-8),
+    var(--mantine-color-orange-4)
+  );
+}
+
+/* Kept in view while the diagram, taller than most screens, is scrolled. */
+.details {
+  position: sticky;
+  bottom: calc(var(--app-shell-footer-offset, 0px) + var(--mantine-spacing-md));
+  z-index: 2;
+  max-height: 45vh;
+  overflow-y: auto;
+}

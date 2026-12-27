@@ -40,6 +40,7 @@ export const ingestSdeIndustryActivities = defineJob<
   IngestSdeIndustryActivitiesEventPayload["data"]
 >({
   id: "ingest-sde-industry-activities",
+  fills: "IndustryActivity",
   name: "Ingest SDE Industry Activities",
   description:
     "Download the SDE and ingest industryActivities.yaml into the IndustryActivity table.",
@@ -74,6 +75,7 @@ export const ingestSdeIndustryTargetFilters = defineJob<
   IngestSdeIndustryTargetFiltersEventPayload["data"]
 >({
   id: "ingest-sde-industry-target-filters",
+  fills: "IndustryTargetFilter",
   name: "Ingest SDE Industry Target Filters",
   description:
     "Download the SDE and ingest industryTargetFilters.yaml into the IndustryTargetFilter tables.",
@@ -154,6 +156,7 @@ export const ingestSdeIndustryAssemblyLines = defineJob<
   IngestSdeIndustryAssemblyLinesEventPayload["data"]
 >({
   id: "ingest-sde-industry-assembly-lines",
+  fills: "IndustryAssemblyLine",
   name: "Ingest SDE Industry Assembly Lines",
   description:
     "Download the SDE and ingest industryAssemblyLines.yaml into the IndustryAssemblyLine tables.",

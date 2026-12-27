@@ -11,6 +11,7 @@ export const ingestSdeArchetypes = defineJob<
   IngestSdeArchetypesEventPayload["data"]
 >({
   id: "ingest-sde-archetypes",
+  fills: "Archetype",
   name: "Ingest SDE Archetypes",
   description:
     "Download the SDE and ingest archetypes.yaml into the Archetype table.",

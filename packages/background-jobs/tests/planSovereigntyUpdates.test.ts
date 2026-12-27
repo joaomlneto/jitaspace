@@ -105,6 +105,7 @@ describe("planSovereigntyUpdates", () => {
       dbSystems: [row(allianceClaim(1, 10))],
       knownSolarSystemIds: known(1),
       knownAllianceIds: known(10),
+      knownCorporationIds: known(98599770),
       knownFactionIds: known(),
     });
 
@@ -126,6 +127,7 @@ describe("planSovereigntyUpdates", () => {
       dbSystems: [row(allianceClaim(1, 10)), row(allianceClaim(2, 10))],
       knownSolarSystemIds: known(1, 2),
       knownAllianceIds: known(10),
+      knownCorporationIds: known(98599770),
       knownFactionIds: known(),
     });
 
@@ -147,6 +149,7 @@ describe("planSovereigntyUpdates", () => {
       ],
       knownSolarSystemIds: known(1, 2, 3),
       knownAllianceIds: known(20, 30),
+      knownCorporationIds: known(98599770),
       knownFactionIds: known(),
     });
 
@@ -169,6 +172,7 @@ describe("planSovereigntyUpdates", () => {
       dbSystems: [],
       knownSolarSystemIds: known(1, 2),
       knownAllianceIds: known(),
+      knownCorporationIds: known(98599770),
       knownFactionIds: known(500007),
     });
 
@@ -176,19 +180,22 @@ describe("planSovereigntyUpdates", () => {
     expect(plan.skipped.map((r) => r.solarSystemId)).toEqual([2]);
   });
 
-  it("skips claims on unknown systems or by unknown alliances, and keeps their rows", () => {
+  it("skips claims on unknown systems or by unknown holders, and keeps their rows", () => {
     const plan = planSovereigntyUpdates({
       esiSystems: [
         row(allianceClaim(1, 10)), // system not in our SDE tables
         row(allianceClaim(2, 99)), // alliance not in the Alliance table
+        // corporation not in the Corporation table
+        { ...row(allianceClaim(3, 10)), corporationId: 98 },
       ],
       dbSystems: [row(allianceClaim(2, 10))],
-      knownSolarSystemIds: known(2),
+      knownSolarSystemIds: known(2, 3),
       knownAllianceIds: known(10),
+      knownCorporationIds: known(98599770),
       knownFactionIds: known(),
     });
 
-    expect(plan.skipped.map((r) => r.solarSystemId)).toEqual([1, 2]);
+    expect(plan.skipped.map((r) => r.solarSystemId)).toEqual([1, 2, 3]);
     expect(plan.created).toEqual([]);
     expect(plan.changed).toEqual([]);
     // still listed by ESI, so not removed

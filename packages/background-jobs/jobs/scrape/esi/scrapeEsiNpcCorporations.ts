@@ -77,8 +77,7 @@ export const scrapeEsiNpcCorporations = defineJob<
     );
 
     // NPC corporations this run is about to create. ingest-sde-npc-corporations
-    // only fills the SDE-owned columns (faction included) of rows that already
-    // exist, and ingest-sde-all runs only when CCP publishes a new SDE build, so
+    // fills their SDE-owned columns (faction included), and ingest-sde-all runs only when CCP publishes a new SDE build, so
     // without a nudge a new corporation would wait for the next build.
     const knownCorporationIds = new Set(
       await prisma.corporation

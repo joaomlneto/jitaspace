@@ -11,6 +11,7 @@ export const ingestSdeDogmaUnits = defineJob<
   IngestSdeDogmaUnitsEventPayload["data"]
 >({
   id: "ingest-sde-dogma-units",
+  fills: "DogmaUnit",
   name: "Ingest SDE Dogma Units",
   description:
     "Download the SDE and ingest dogmaUnits.yaml into the DogmaUnit table.",

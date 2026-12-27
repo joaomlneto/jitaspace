@@ -31,6 +31,7 @@ export const ingestSdeMilitaryCampaigns = defineJob<
   IngestSdeMilitaryCampaignsEventPayload["data"]
 >({
   id: "ingest-sde-military-campaigns",
+  fills: "MilitaryCampaign",
   name: "Ingest SDE Military Campaigns",
   description:
     "Download the SDE and ingest militaryCampaigns.yaml into the MilitaryCampaign and MilitaryCampaignAnnotation tables.",
@@ -99,6 +100,7 @@ export const ingestSdeMilitaryCampaignObjectives = defineJob<
   IngestSdeMilitaryCampaignsEventPayload["data"]
 >({
   id: "ingest-sde-military-campaign-objectives",
+  fills: "MilitaryCampaignObjective",
   name: "Ingest SDE Military Campaign Objectives",
   description:
     "Download the SDE and ingest militaryCampaignObjectives.yaml into the MilitaryCampaignObjective, ...Tag, ...Parameter and ...ParameterValue tables.",

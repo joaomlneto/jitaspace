@@ -34,6 +34,7 @@ export const ingestSdeEpicArcs = defineJob<
   IngestSdeEpicArcsEventPayload["data"]
 >({
   id: "ingest-sde-epic-arcs",
+  fills: "EpicArc",
   name: "Ingest SDE Epic Arcs",
   description:
     "Download the SDE and ingest epicArcs.yaml into the EpicArc, EpicArcMission and EpicArcMissionNext tables.",

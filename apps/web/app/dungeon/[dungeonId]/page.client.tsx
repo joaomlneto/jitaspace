@@ -64,6 +64,7 @@ import {
   TypeRefLabel,
 } from "~/components/Missions";
 import { dungeonDisplayName, MISSION_KIND_LABELS } from "~/lib/missions";
+import { useStoredDungeonNames } from "../../dungeons/useStoredDungeonNames";
 import { FetchedEntityHistory } from "../../history/EntityHistory";
 import {
   DEFAULT_DUNGEON_PAGE_TAB,
@@ -520,8 +521,10 @@ function DungeonReferencesAlert({
       icon={<WindowInfoIcon size={20} alt="" />}
     >
       The Static Data Export does not describe this dungeon — it is known only
-      because {reasons.join(", and ")}. Its name, layout and description live
-      only in the game client.
+      because {reasons.join(", and ")}.{" "}
+      {dungeon.name === null
+        ? "Its name, layout and description live only in the game client."
+        : "Its name is read from the game client, where its layout and description live."}
     </Alert>
   );
 }
@@ -620,8 +623,14 @@ function DungeonOverview({ dungeon }: Readonly<{ dungeon: DungeonDetail }>) {
 }
 
 export default function DungeonPage({
-  dungeon,
+  dungeon: sdeDungeon,
 }: Readonly<{ dungeon: DungeonDetail }>) {
+  // Most mission pockets are named only in the game client.
+  const storedNames = useStoredDungeonNames(sdeDungeon.name === null);
+  const dungeon: DungeonDetail = {
+    ...sdeDungeon,
+    name: sdeDungeon.name ?? storedNames?.[sdeDungeon.dungeonId] ?? null,
+  };
   const [activeTab, setActiveTab] = useQueryState(
     "tab",
     parseAsStringLiteral(DUNGEON_PAGE_TABS)

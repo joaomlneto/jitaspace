@@ -65,6 +65,13 @@ jest.mock("../helpers", () => ({
   optionalSdeDate: sdeFields.optionalSdeDate,
   requiredNumber: sdeFields.requiredNumber,
 }));
+jest.mock("../helpers/references", () => ({
+  writeWithReferences: (
+    _table: string,
+    rows: unknown[],
+    write: (rows: unknown[], isSecondWrite: boolean) => unknown,
+  ) => write(rows, false),
+}));
 jest.mock("../helpers/createCorpAndItsRefs.ts", () => ({
   createCorpAndItsRefRecords,
 }));

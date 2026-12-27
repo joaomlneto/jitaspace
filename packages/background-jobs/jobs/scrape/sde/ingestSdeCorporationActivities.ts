@@ -11,6 +11,7 @@ export const ingestSdeCorporationActivities = defineJob<
   IngestSdeCorporationActivitiesEventPayload["data"]
 >({
   id: "ingest-sde-corporation-activities",
+  fills: "CorporationActivity",
   name: "Ingest SDE Corporation Activities",
   description:
     "Download the SDE and ingest corporationActivities.yaml into the CorporationActivity table.",

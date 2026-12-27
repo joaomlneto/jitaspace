@@ -35,6 +35,7 @@ export const ingestSdeShipTreeElements = defineJob<
   IngestSdeShipTreeEventPayload["data"]
 >({
   id: "ingest-sde-ship-tree-elements",
+  fills: "ShipTreeElement",
   name: "Ingest SDE Ship Tree Elements",
   description:
     "Download the SDE and ingest shipTreeElements.yaml into the ShipTreeElement table.",
@@ -67,6 +68,7 @@ export const ingestSdeShipTreeFactions = defineJob<
   IngestSdeShipTreeEventPayload["data"]
 >({
   id: "ingest-sde-ship-tree-factions",
+  fills: "ShipTreeFaction",
   name: "Ingest SDE Ship Tree Factions",
   description:
     "Download the SDE and ingest shipTreeFactions.yaml into the ShipTreeFaction and ShipTreeFactionElement tables.",
@@ -127,6 +129,7 @@ export const ingestSdeShipTreeGroups = defineJob<
   IngestSdeShipTreeEventPayload["data"]
 >({
   id: "ingest-sde-ship-tree-groups",
+  fills: "ShipTreeGroup",
   name: "Ingest SDE Ship Tree Groups",
   description:
     "Download the SDE and ingest shipTreeGroups.yaml into the ShipTreeGroup, ShipTreeGroupElement and ShipTreeGroupPreReqSkill tables.",

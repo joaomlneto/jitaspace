@@ -5,6 +5,10 @@ import type { InsurancePriceSource } from "@jitaspace/db";
 import type { InsurancePriceValues } from "./planInsurancePriceUpdates.ts";
 import { prisma } from "../db";
 import { planInsurancePriceUpdates } from "./planInsurancePriceUpdates.ts";
+import {
+  createPlaceholderTypes,
+  ensureStaticRows,
+} from "./staticReferences.ts";
 
 export interface InsurancePriceObservation {
   observedAt: Date;
@@ -70,10 +74,16 @@ export function isWriteConflict(error: unknown): boolean {
  * The hourly job and a backfill both rewrite the current rows when prices
  * change, so a run that overlaps the other can be aborted as a write conflict.
  * That is retried here, rather than failing a backfill's whole attempt.
+ *
+ * Types we do not have yet are created first: from the SDE or, if it does not
+ * have them either, as placeholders, so every price is recorded as listed.
  */
 export async function recordInsurancePriceSnapshot(
   observation: InsurancePriceObservation,
 ): Promise<InsurancePriceRecordResult> {
+  await createPlaceholderTypes(
+    await ensureStaticRows("Type", observation.prices.keys()),
+  );
   for (let attempt = 1; ; attempt++) {
     try {
       return await recordOnce(observation); // NOSONAR: a retry needs the previous attempt to have failed

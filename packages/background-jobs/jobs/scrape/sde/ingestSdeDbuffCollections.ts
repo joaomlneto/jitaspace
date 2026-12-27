@@ -38,6 +38,7 @@ export const ingestSdeDbuffCollections = defineJob<
   IngestSdeDbuffCollectionsEventPayload["data"]
 >({
   id: "ingest-sde-dbuff-collections",
+  fills: "DbuffCollection",
   name: "Ingest SDE Dbuff Collections",
   description:
     "Download the SDE and ingest dbuffCollections.yaml into the DbuffCollection and DbuffModifier tables.",

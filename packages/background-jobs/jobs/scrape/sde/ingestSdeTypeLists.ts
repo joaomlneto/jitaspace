@@ -39,6 +39,7 @@ export const ingestSdeTypeLists = defineJob<
   IngestSdeTypeListsEventPayload["data"]
 >({
   id: "ingest-sde-type-lists",
+  fills: "TypeList",
   name: "Ingest SDE Type Lists",
   description:
     "Download the SDE and ingest typeLists.yaml into the TypeList and TypeListEntry tables.",

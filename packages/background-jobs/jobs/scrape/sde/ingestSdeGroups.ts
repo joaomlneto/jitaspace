@@ -1,14 +1,6 @@
-import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
-import {
-  enString,
-  ingestSdeTable,
-  optionalBoolean,
-  optionalNumber,
-  requiredBoolean,
-  requiredNumber,
-} from "../../../helpers";
+import { ingestSdeTable, toGroupRow } from "../../../helpers";
 
 export interface IngestSdeGroupsEventPayload {
   data: Record<string, never>;
@@ -16,6 +8,7 @@ export interface IngestSdeGroupsEventPayload {
 
 export const ingestSdeGroups = defineJob<IngestSdeGroupsEventPayload["data"]>({
   id: "ingest-sde-groups",
+  fills: "Group",
   name: "Ingest SDE Groups",
   description: "Download the SDE and ingest groups.yaml into the Group table.",
   trigger: { type: "event" },
@@ -27,18 +20,7 @@ export const ingestSdeGroups = defineJob<IngestSdeGroupsEventPayload["data"]>({
       filename: "groups.yaml",
       idField: "groupId",
       delegate: prisma.group,
-      toRow: (record, id): Prisma.GroupCreateManyInput => ({
-        groupId: id,
-        categoryId: requiredNumber(record.categoryID),
-        name: enString(record.name) ?? "",
-        published: requiredBoolean(record.published),
-        anchorable: optionalBoolean(record.anchorable),
-        anchored: optionalBoolean(record.anchored),
-        fittableNonSingleton: optionalBoolean(record.fittableNonSingleton),
-        useBasePrice: optionalBoolean(record.useBasePrice),
-        iconId: optionalNumber(record.iconID),
-        isDeleted: false,
-      }),
+      toRow: toGroupRow,
     });
     return { stats: { groups }, elapsed: performance.now() - start };
   },

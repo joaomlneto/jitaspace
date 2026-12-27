@@ -3,6 +3,12 @@ generator client {
   output   = "generated"
 }
 
+/// Every table's primary and foreign keys, for the ingests' fan-out.
+generator references {
+  provider = "node prisma/generateReferences.ts"
+  output   = "references.ts"
+}
+
 datasource db {
   provider = "postgresql"
 }
@@ -13,41 +19,44 @@ enum CharacterGender {
 }
 
 model Character {
-  characterId           Int                              @id
-  birthday              DateTime
-  bloodline             Bloodline                        @relation("CharacterBloodline", fields: [bloodlineId], references: [bloodlineId])
-  bloodlineId           Int
-  corporation           Corporation                      @relation("CharacterCorporation", fields: [corporationId], references: [corporationId])
-  corporationId         Int
-  description           String?
-  faction               Faction?                         @relation("CharacterFaction", fields: [factionId], references: [factionId])
-  factionId             Int?
-  gender                CharacterGender
-  name                  String
-  race                  Race                             @relation("CharacterRace", fields: [raceId], references: [raceId])
-  raceId                Int
-  securityStatus        Float?
-  title                 String?
-  CorporationCeo        Corporation[]                    @relation("corporationCeo")
-  createdCorporations   Corporation[]                    @relation("corporationCreator")
+  characterId                 Int                              @id
+  birthday                    DateTime
+  bloodline                   Bloodline                        @relation("CharacterBloodline", fields: [bloodlineId], references: [bloodlineId])
+  bloodlineId                 Int
+  corporation                 Corporation                      @relation("CharacterCorporation", fields: [corporationId], references: [corporationId])
+  corporationId               Int
+  description                 String?
+  faction                     Faction?                         @relation("CharacterFaction", fields: [factionId], references: [factionId])
+  factionId                   Int?
+  gender                      CharacterGender
+  name                        String
+  race                        Race                             @relation("CharacterRace", fields: [raceId], references: [raceId])
+  raceId                      Int
+  securityStatus              Float?
+  title                       String?
+  CorporationCeo              Corporation[]                    @relation("corporationCeo")
+  createdCorporations         Corporation[]                    @relation("corporationCreator")
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  npcSkills             NpcCharacterSkill[]
+  npcSkills                   NpcCharacterSkill[]
   /// The third tier of race/bloodline/ancestry (npcCharacters.yaml `ancestryID`).
-  ancestryId            Int?
+  ancestryId                  Int?
+  ancestry                    Ancestry?                        @relation("CharacterAncestry", fields: [ancestryId], references: [ancestryId])
   /// Whether the character name is globally unique (npcCharacters.yaml `uniqueName`).
-  isUnique              Boolean?
-  issuedContracts       Contract[]                       @relation("CharacterContractIssuer")
-  createdAt             DateTime                         @default(now())
-  updatedAt             DateTime                         @updatedAt()
-  isDeleted             Boolean                          @default(false)
-  Agent                 Agent?                           @relation("AgentCharacter")
-  researchAgents        ResearchAgent[]                  @relation("ResearchAgentCharacter")
-  corporationMembership CharacterCorporationMembership[] @relation("CharacterCorporationMembershipEntry")
-  killmailVictims       KillmailVictim[]                 @relation("KillmailVictimCharacter")
-  killmailAttackers     KillmailAttacker[]               @relation("KillmailAttackerCharacter")
-  createdDynamicItems   DynamicItem[]                    @relation("DynamicItemCreator")
+  isUnique                    Boolean?
+  issuedContracts             Contract[]                       @relation("CharacterContractIssuer")
+  createdAt                   DateTime                         @default(now())
+  updatedAt                   DateTime                         @updatedAt()
+  isDeleted                   Boolean                          @default(false)
+  Agent                       Agent?                           @relation("AgentCharacter")
+  researchAgents              ResearchAgent[]                  @relation("ResearchAgentCharacter")
+  corporationMembership       CharacterCorporationMembership[] @relation("CharacterCorporationMembershipEntry")
+  killmailVictims             KillmailVictim[]                 @relation("KillmailVictimCharacter")
+  killmailAttackers           KillmailAttacker[]               @relation("KillmailAttackerCharacter")
+  createdDynamicItems         DynamicItem[]                    @relation("DynamicItemCreator")
+  militaryCampaignObjectives  MilitaryCampaignObjective[]      @relation("MilitaryCampaignObjectivePresentingCharacter")
+  npcCorporationDivisionSlots NpcCorporationDivisionSlot[]     @relation("NpcCorporationDivisionSlotLeader")
 
   @@index([bloodlineId])
   @@index([corporationId])
@@ -117,144 +126,209 @@ model MarketGroup {
 }
 
 model Category {
-  categoryId Int      @id
-  groups     Group[]
-  name       String
-  published  Boolean
+  categoryId                            Int                                   @id
+  groups                                Group[]
+  name                                  String
+  published                             Boolean
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   /// The category's icon (categories.yaml `iconID`).
-  iconId     Int?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt()
-  isDeleted  Boolean  @default(false)
+  iconId                                Int?
+  icon                                  Icon?                                 @relation("CategoryIcon", fields: [iconId], references: [iconId])
+  createdAt                             DateTime                              @default(now())
+  updatedAt                             DateTime                              @updatedAt()
+  isDeleted                             Boolean                               @default(false)
+  solarSystemDisallowedAnchorCategories SolarSystemDisallowedAnchorCategory[] @relation("SolarSystemDisallowedAnchorCategoryCategory")
+  industryAssemblyLineCategories        IndustryAssemblyLineCategory[]        @relation("IndustryAssemblyLineCategoryCategory")
+  industryTargetFilterCategories        IndustryTargetFilterCategory[]        @relation("IndustryTargetFilterCategoryCategory")
 
   @@index([name])
 }
 
 model Group {
-  groupId              Int                   @id
-  category             Category              @relation(fields: [categoryId], references: [categoryId])
-  categoryId           Int
-  name                 String
-  published            Boolean
-  types                Type[]
+  groupId                           Int                                @id
+  category                          Category                           @relation(fields: [categoryId], references: [categoryId])
+  categoryId                        Int
+  name                              String
+  published                         Boolean
+  types                             Type[]
   // SDE-only columns, owned by ingestSdeGroups.
-  anchorable           Boolean?
-  anchored             Boolean?
-  fittableNonSingleton Boolean?
-  useBasePrice         Boolean?
+  anchorable                        Boolean?
+  anchored                          Boolean?
+  fittableNonSingleton              Boolean?
+  useBasePrice                      Boolean?
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   /// The group's icon (groups.yaml `iconID`).
-  iconId               Int?
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt()
-  isDeleted            Boolean               @default(false)
-  DogmaEffectModifier  DogmaEffectModifier[] @relation("DogmaEffectModifierGroup")
+  iconId                            Int?
+  icon                              Icon?                              @relation("GroupIcon", fields: [iconId], references: [iconId])
+  createdAt                         DateTime                           @default(now())
+  updatedAt                         DateTime                           @updatedAt()
+  isDeleted                         Boolean                            @default(false)
+  DogmaEffectModifier               DogmaEffectModifier[]              @relation("DogmaEffectModifierGroup")
+  certificates                      Certificate[]                      @relation("CertificateGroup")
+  dbuffModifiers                    DbuffModifier[]                    @relation("DbuffModifierGroup")
+  solarSystemDisallowedAnchorGroups SolarSystemDisallowedAnchorGroup[] @relation("SolarSystemDisallowedAnchorGroupGroup")
+  industryAssemblyLineGroups        IndustryAssemblyLineGroup[]        @relation("IndustryAssemblyLineGroupGroup")
+  industryTargetFilterGroups        IndustryTargetFilterGroup[]        @relation("IndustryTargetFilterGroupGroup")
 
   @@index([categoryId])
 }
 
 model Type {
-  typeId                          Int                             @id
-  capacity                        Float?
-  description                     String
-  dogmaEffects                    DogmaEffect[]
-  graphic                         Graphic?                        @relation(fields: [graphicId], references: [graphicId])
-  graphicId                       Int?
-  group                           Group                           @relation(fields: [groupId], references: [groupId])
-  groupId                         Int
-  icon                            Icon?                           @relation(fields: [iconId], references: [iconId])
-  iconId                          Int?
-  marketGroup                     MarketGroup?                    @relation(fields: [marketGroupId], references: [marketGroupId])
-  marketGroupId                   Int?
-  mass                            Float?
-  name                            String
-  packagedVolume                  Float?
-  portionSize                     Int?
-  published                       Boolean
-  radius                          Float?
-  stations                        Station[]
-  volume                          Float?
+  typeId                                       Int                                @id
+  capacity                                     Float?
+  description                                  String
+  dogmaEffects                                 DogmaEffect[]
+  graphic                                      Graphic?                           @relation(fields: [graphicId], references: [graphicId])
+  graphicId                                    Int?
+  group                                        Group                              @relation(fields: [groupId], references: [groupId])
+  groupId                                      Int
+  icon                                         Icon?                              @relation(fields: [iconId], references: [iconId])
+  iconId                                       Int?
+  marketGroup                                  MarketGroup?                       @relation(fields: [marketGroupId], references: [marketGroupId])
+  marketGroupId                                Int?
+  mass                                         Float?
+  name                                         String
+  packagedVolume                               Float?
+  portionSize                                  Int?
+  published                                    Boolean
+  radius                                       Float?
+  stations                                     Station[]
+  volume                                       Float?
   // SDE-only columns, owned by ingestSdeTypes — ESI's /universe/types/ does not
   // expose any of these, so the ESI type scraper excludes them from its diff.
-  basePrice                       Float?
-  metaLevel                       Int?
-  techLevel                       Int?
-  soundId                         Int?
+  basePrice                                    Float?
+  metaLevel                                    Int?
+  techLevel                                    Int?
+  soundId                                      Int?
   /// The base type a variant derives from (types.yaml `variationParentTypeID`) —
-  /// e.g. a T2 or faction module points at its T1 hull. A plain id rather than a
-  /// self-relation: the ingest writes every type in one chunked createMany, so a
-  /// self-FK could reference a row not yet inserted.
-  variationParentTypeId           Int?
-  shipTreeGroup                   ShipTreeGroup?                  @relation(fields: [shipTreeGroupId], references: [shipTreeGroupId])
-  shipTreeGroupId                 Int?
+  /// e.g. a T2 or faction module points at its T1 hull. The ingest writes it in a
+  /// second pass, once every type is in.
+  variationParentTypeId                        Int?
+  variationParentType                          Type?                              @relation("TypeVariationParentType", fields: [variationParentTypeId], references: [typeId])
+  shipTreeGroup                                ShipTreeGroup?                     @relation(fields: [shipTreeGroupId], references: [shipTreeGroupId])
+  shipTreeGroupId                              Int?
   // This Type's Dogma Attributes
-  attributes                      TypeAttribute[]
+  attributes                                   TypeAttribute[]
   // This Type's Dogma Effects
-  effects                         TypeEffect[]
+  effects                                      TypeEffect[]
   // Bloodlines that use this type as a Corvette
-  bloodlines                      Bloodline[]                     @relation("BloodlineShipType")
+  bloodlines                                   Bloodline[]                        @relation("BloodlineShipType")
   // Races that use this type as their starter ship
-  races                           Race[]                          @relation("RaceShipType")
+  races                                        Race[]                             @relation("RaceShipType")
   // Planets that are of this type
-  Planet                          Planet[]                        @relation("PlanetType")
+  Planet                                       Planet[]                           @relation("PlanetType")
   // Stars that are of this type
-  Star                            Star[]                          @relation("StarType")
+  Star                                         Star[]                             @relation("StarType")
   // List of LP store offers where one can get this item
-  loyaltyStoreOffers              LoyaltyStoreOffer[]
+  loyaltyStoreOffers                           LoyaltyStoreOffer[]
   // List of LP store offers that require this item
-  loyaltyStoreOffersRequiredItems LoyaltyStoreOfferRequiredItem[] @relation("LoyaltyStoreOfferRequiredItem")
+  loyaltyStoreOffersRequiredItems              LoyaltyStoreOfferRequiredItem[]    @relation("LoyaltyStoreOfferRequiredItem")
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  contractItems                   ContractItem[]                  @relation("ContractItemType")
-  marketHistory                   MarketHistory[]
-  createdAt                       DateTime                        @default(now())
+  contractItems                                ContractItem[]                     @relation("ContractItemType")
+  marketHistory                                MarketHistory[]
+  createdAt                                    DateTime                           @default(now())
   // When was this record last updated
-  updatedAt                       DateTime                        @updatedAt()
+  updatedAt                                    DateTime                           @updatedAt()
   // Was this item deleted
   /// The race a hull, skill or apparel item belongs to (types.yaml `raceID`).
-  raceId                          Int?
+  raceId                                       Int?
+  race                                         Race?                              @relation("TypeRace", fields: [raceId], references: [raceId])
   /// Tech I/II/III, Storyline, Faction, Officer, Deadspace, Abyssal …
-  /// (types.yaml `metaGroupID`). A plain id: MetaGroup is ingested separately.
-  metaGroupId                     Int?
+  /// (types.yaml `metaGroupID`).
+  metaGroupId                                  Int?
+  metaGroup                                    MetaGroup?                         @relation("TypeMetaGroup", fields: [metaGroupId], references: [metaGroupId])
   /// Whether an assembled item can be repackaged (types.yaml `isRepackable`).
   /// CCP only ever serializes this as true, never false.
-  isRepackable                    Boolean?
+  isRepackable                                 Boolean?
   /// Whether this is a mutated ("Abyssal") module — a type a mutaplasmid
   /// produces (types.yaml `isDynamicType`). The set is exactly the
   /// `resultingType`s in dynamicItemAttributes.yaml. Like `isRepackable`, CCP
   /// only ever serializes it as true, never false.
-  isDynamicType                   Boolean?
+  isDynamicType                                Boolean?
   /// The faction a faction/pirate item belongs to (types.yaml `factionID`).
   /// FK-guarded on ingest: 59 of the 1,376 values name a faction the SDE's own
   /// factions.yaml does not contain, and those land null.
-  factionId                       Int?
-  isDeleted                       Boolean                         @default(false)
-  Stargate                        Stargate[]                      @relation("StargateType")
-  AgentInSpace                    AgentInSpace[]                  @relation("AgentInSpaceType")
-  ResearchAgentSkills             ResearchAgentSkills[]           @relation("ResearchAgentSkillType")
-  killmailAttackerShips           KillmailAttacker[]              @relation("KillmailAttackerShipType")
-  killmailVictims                 KillmailVictim[]                @relation("KillmailVictimShipType")
-  killmailAttackerWeapons         KillmailAttacker[]              @relation("KillmailAttackerWeaponType")
-  killmailVictimItems             KillmailVictimItems[]           @relation("KillmailVictimItemType")
-  blueprint                       Blueprint?                      @relation("BlueprintType")
-  blueprintMaterials              BlueprintMaterial[]             @relation("BlueprintMaterials")
-  blueprintProducts               BlueprintProduct[]              @relation("BlueprintProducts")
-  blueprintSkills                 BlueprintSkill[]                @relation("BlueprintSkills")
-  typeMaterials                   TypeMaterial[]                  @relation("TypeMaterialType")
-  usedAsMaterialIn                TypeMaterial[]                  @relation("TypeMaterialMaterial")
-  contrabandTypes                 ContrabandType[]
-  certificateSkills               CertificateSkill[]
-  certificateRecommendations      CertificateRecommendation[]
-  masteries                       Mastery[]
-  skinTypes                       SkinType[]
-  dynamicItemsAsSource            DynamicItem[]                   @relation("DynamicItemSourceType")
-  dynamicItemsAsMutator           DynamicItem[]                   @relation("DynamicItemMutatorType")
+  factionId                                    Int?
+  faction                                      Faction?                           @relation("TypeFaction", fields: [factionId], references: [factionId])
+  isDeleted                                    Boolean                            @default(false)
+  Stargate                                     Stargate[]                         @relation("StargateType")
+  AgentInSpace                                 AgentInSpace[]                     @relation("AgentInSpaceType")
+  ResearchAgentSkills                          ResearchAgentSkills[]              @relation("ResearchAgentSkillType")
+  killmailAttackerShips                        KillmailAttacker[]                 @relation("KillmailAttackerShipType")
+  killmailVictims                              KillmailVictim[]                   @relation("KillmailVictimShipType")
+  killmailAttackerWeapons                      KillmailAttacker[]                 @relation("KillmailAttackerWeaponType")
+  killmailVictimItems                          KillmailVictimItems[]              @relation("KillmailVictimItemType")
+  blueprint                                    Blueprint?                         @relation("BlueprintType")
+  blueprintMaterials                           BlueprintMaterial[]                @relation("BlueprintMaterials")
+  blueprintProducts                            BlueprintProduct[]                 @relation("BlueprintProducts")
+  blueprintSkills                              BlueprintSkill[]                   @relation("BlueprintSkills")
+  typeMaterials                                TypeMaterial[]                     @relation("TypeMaterialType")
+  usedAsMaterialIn                             TypeMaterial[]                     @relation("TypeMaterialMaterial")
+  contrabandTypes                              ContrabandType[]
+  certificateSkills                            CertificateSkill[]
+  certificateRecommendations                   CertificateRecommendation[]
+  masteries                                    Mastery[]
+  skinTypes                                    SkinType[]
+  dynamicItemsAsSource                         DynamicItem[]                      @relation("DynamicItemSourceType")
+  dynamicItemsAsMutator                        DynamicItem[]                      @relation("DynamicItemMutatorType")
+  typesAsVariationParentType                   Type[]                             @relation("TypeVariationParentType")
+  dogmaEffectModifiers                         DogmaEffectModifier[]              @relation("DogmaEffectModifierSkillType")
+  moons                                        Moon[]                             @relation("MoonType")
+  asteroidBelts                                AsteroidBelt[]                     @relation("AsteroidBeltType")
+  insurancePrices                              InsurancePrice[]                   @relation("InsurancePriceType")
+  compressibleTypeAsType                       CompressibleType?                  @relation("CompressibleTypeType")
+  compressibleTypesAsCompressedType            CompressibleType[]                 @relation("CompressibleTypeCompressedType")
+  mapSecondarySunsAsType                       MapSecondarySun[]                  @relation("MapSecondarySunType")
+  mapSecondarySunsAsEffectBeaconType           MapSecondarySun[]                  @relation("MapSecondarySunEffectBeaconType")
+  sovereigntyUpgradeAsType                     SovereigntyUpgrade?                @relation("SovereigntyUpgradeType")
+  sovereigntyUpgradesAsFuelType                SovereigntyUpgrade[]               @relation("SovereigntyUpgradeFuelType")
+  planetResources                              PlanetResource[]                   @relation("PlanetResourceReagentType")
+  typeBonus                                    TypeBonus?                         @relation("TypeBonusType")
+  controlTowerResourcesAsControlTowerType      ControlTowerResource[]             @relation("ControlTowerResourceControlTowerType")
+  controlTowerResourcesAsResourceType          ControlTowerResource[]             @relation("ControlTowerResourceResourceType")
+  dynamicItemAttribute                         DynamicItemAttribute?              @relation("DynamicItemAttributeMutaplasmidType")
+  dynamicItemAttributeMappingsAsResultingType  DynamicItemAttributeMapping[]      @relation("DynamicItemAttributeMappingResultingType")
+  dynamicItemAttributeMappingsAsApplicableType DynamicItemAttributeMapping[]      @relation("DynamicItemAttributeMappingApplicableType")
+  dbuffModifiers                               DbuffModifier[]                    @relation("DbuffModifierSkillType")
+  planetSchematicTypes                         PlanetSchematicType[]              @relation("PlanetSchematicTypeType")
+  planetSchematicPins                          PlanetSchematicPin[]               @relation("PlanetSchematicPinPinType")
+  cloneGradeSkills                             CloneGradeSkill[]                  @relation("CloneGradeSkillSkillType")
+  stationOperationStationTypes                 StationOperationStationType[]      @relation("StationOperationStationTypeStationType")
+  missionsAsInitialAgentGiftType               Mission[]                          @relation("MissionInitialAgentGiftType")
+  missionsAsKillObjectiveType                  Mission[]                          @relation("MissionKillObjectiveType")
+  missionsAsKillDropItemInMissionContainerType Mission[]                          @relation("MissionKillDropItemInMissionContainerType")
+  missionsAsCourierObjectiveType               Mission[]                          @relation("MissionCourierObjectiveType")
+  missionsAsRewardType                         Mission[]                          @relation("MissionRewardType")
+  missionsAsBonusRewardType                    Mission[]                          @relation("MissionBonusRewardType")
+  shipTreeGroupPreReqSkills                    ShipTreeGroupPreReqSkill[]         @relation("ShipTreeGroupPreReqSkillSkillType")
+  typeElements                                 TypeElement[]                      @relation("TypeElementType")
+  skinrComponents                              SkinrComponent[]                   @relation("SkinrComponentSequenceBinderItemType")
+  skinrComponentTypes                          SkinrComponentType[]               @relation("SkinrComponentTypeType")
+  skinrSlotConfigurationShips                  SkinrSlotConfigurationShip[]       @relation("SkinrSlotConfigurationShipType")
+  npcCorporationTrades                         NpcCorporationTrade[]              @relation("NpcCorporationTradeType")
+  expertSystem                                 ExpertSystem?                      @relation("ExpertSystemType")
+  expertSystemSkills                           ExpertSystemSkill[]                @relation("ExpertSystemSkillSkillType")
+  expertSystemShips                            ExpertSystemShip[]                 @relation("ExpertSystemShipShipType")
+  typeFighterAbilities                         TypeFighterAbility[]               @relation("TypeFighterAbilityType")
+  industryInstallationAssemblyLines            IndustryInstallationAssemblyLine[] @relation("IndustryInstallationAssemblyLineType")
+  industryModifierSources                      IndustryModifierSource[]           @relation("IndustryModifierSourceType")
+  linkWithShip                                 LinkWithShip?                      @relation("LinkWithShipType")
+  metenoxMoonDrill                             MetenoxMoonDrill?                  @relation("MetenoxMoonDrillType")
+  proximityTrap                                ProximityTrap?                     @relation("ProximityTrapType")
+  appliedProximityEffect                       AppliedProximityEffect?            @relation("AppliedProximityEffectType")
+  skillPlanSkills                              SkillPlanSkill[]                   @relation("SkillPlanSkillSkillType")
+  skillPlanMilestones                          SkillPlanMilestone[]               @relation("SkillPlanMilestoneType")
+  systemDbuffEmitter                           SystemDbuffEmitter?                @relation("SystemDbuffEmitterType")
+  systemWideEffectAsType                       SystemWideEffect?                  @relation("SystemWideEffectType")
+  systemWideEffectsAsEnvironmentType           SystemWideEffect[]                 @relation("SystemWideEffectEnvironmentType")
+  raceSkills                                   RaceSkill[]                        @relation("RaceSkillSkillType")
+  npcCharacterSkills                           NpcCharacterSkill[]                @relation("NpcCharacterSkillType")
 
   /// Covering index for the market-tree sidebar, which reads every type that
   /// belongs to a market group. `name` is in the key on purpose: with a bare
@@ -352,62 +426,71 @@ model Graphic {
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt()
   isDeleted        Boolean             @default(false)
+  fighterAbilities FighterAbility[]    @relation("FighterAbilityTurretGraphic")
 }
 
 model DogmaAttribute {
-  attributeId                  Int                         @id
-  defaultValue                 Float?
-  description                  String?
-  displayName                  String?
-  highIsGood                   Boolean?
-  iconId                       Int?
-  name                         String?
-  published                    Boolean?
-  stackable                    Boolean?
-  unitId                       Int?
+  attributeId                                  Int                         @id
+  defaultValue                                 Float?
+  description                                  String?
+  displayName                                  String?
+  highIsGood                                   Boolean?
+  iconId                                       Int?
+  name                                         String?
+  published                                    Boolean?
+  stackable                                    Boolean?
+  unitId                                       Int?
   // SDE-only columns, owned by ingestSdeDogmaAttributes.
-  dataType                     Int?
-  displayWhenZero              Boolean?
-  tooltipTitle                 String?
-  tooltipDescription           String?
-  // These three reference other DogmaAttribute rows. They are plain ids rather
-  // than self-relations: the ingest writes all attributes in one chunked
-  // createMany, so a self-FK could point at a row not yet inserted.
-  maxAttributeId               Int?
-  minAttributeId               Int?
-  chargeRechargeTimeId         Int?
+  dataType                                     Int?
+  displayWhenZero                              Boolean?
+  tooltipTitle                                 String?
+  tooltipDescription                           String?
+  // These three reference other DogmaAttribute rows. The ingest writes them in a
+  // second pass, once every attribute is in.
+  maxAttributeId                               Int?
+  maxAttribute                                 DogmaAttribute?             @relation("DogmaAttributeMaxAttribute", fields: [maxAttributeId], references: [attributeId])
+  minAttributeId                               Int?
+  minAttribute                                 DogmaAttribute?             @relation("DogmaAttributeMinAttribute", fields: [minAttributeId], references: [attributeId])
+  chargeRechargeTimeId                         Int?
+  chargeRechargeTimeAttribute                  DogmaAttribute?             @relation("DogmaAttributeChargeRechargeTimeAttribute", fields: [chargeRechargeTimeId], references: [attributeId])
   // The attribute's grouping on the type page. SDE-only: ESI's dogma attribute
   // endpoint exposes no category.
-  attributeCategory            DogmaAttributeCategory?     @relation(fields: [attributeCategoryId], references: [attributeCategoryId])
-  attributeCategoryId          Int?
-  Icon                         Icon?                       @relation(fields: [iconId], references: [iconId])
-  DogmaUnit                    DogmaUnit?                  @relation(fields: [unitId], references: [unitId])
+  attributeCategory                            DogmaAttributeCategory?     @relation(fields: [attributeCategoryId], references: [attributeCategoryId])
+  attributeCategoryId                          Int?
+  Icon                                         Icon?                       @relation(fields: [iconId], references: [iconId])
+  DogmaUnit                                    DogmaUnit?                  @relation(fields: [unitId], references: [unitId])
   /// Not from CCP: a plain-language description written by us (AI-generated
   /// for now), shown as the attribute's main description next to CCP's own
   /// tooltip and note. EVE HTML: text plus links. No ingest writes it —
   /// ingestSdeTable and the ESI scraper only write the columns they produce.
   /// Written by packages/background-jobs/scripts/describe-dogma-attributes.ts.
-  customDescription            String?
+  customDescription                            String?
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  createdAt                    DateTime                    @default(now())
-  updatedAt                    DateTime                    @updatedAt()
-  isDeleted                    Boolean                     @default(false)
-  TypeAttributes               TypeAttribute[]
-  DischargeAttribute           DogmaEffect[]               @relation("DischargeAttribute")
-  DurationAttribute            DogmaEffect[]               @relation("DurationAttribute")
-  FalloffAttribute             DogmaEffect[]               @relation("FalloffAttribute")
-  RangeAttribute               DogmaEffect[]               @relation("RangeAttribute")
-  TrackingSpeedAttribute       DogmaEffect[]               @relation("TrackingSpeedAttribute")
-  DogmaEffectsModified         DogmaEffectModifier[]       @relation("DogmaEffectsModified")
-  DogmaEffectsModifying        DogmaEffectModifier[]       @relation("DogmaEffectsModifying")
+  createdAt                                    DateTime                    @default(now())
+  updatedAt                                    DateTime                    @updatedAt()
+  isDeleted                                    Boolean                     @default(false)
+  TypeAttributes                               TypeAttribute[]
+  DischargeAttribute                           DogmaEffect[]               @relation("DischargeAttribute")
+  DurationAttribute                            DogmaEffect[]               @relation("DurationAttribute")
+  FalloffAttribute                             DogmaEffect[]               @relation("FalloffAttribute")
+  RangeAttribute                               DogmaEffect[]               @relation("RangeAttribute")
+  TrackingSpeedAttribute                       DogmaEffect[]               @relation("TrackingSpeedAttribute")
+  DogmaEffectsModified                         DogmaEffectModifier[]       @relation("DogmaEffectsModified")
+  DogmaEffectsModifying                        DogmaEffectModifier[]       @relation("DogmaEffectsModifying")
   // Back-relations for the SDE-only attribute references on DogmaEffect.
-  ResistanceAttribute          DogmaEffect[]               @relation("ResistanceAttribute")
-  NpcActivationChanceAttribute DogmaEffect[]               @relation("NpcActivationChanceAttribute")
-  FittingUsageChanceAttribute  DogmaEffect[]               @relation("FittingUsageChanceAttribute")
-  NpcUsageChanceAttribute      DogmaEffect[]               @relation("NpcUsageChanceAttribute")
-  dynamicItemValues            DynamicItemDogmaAttribute[] @relation("DynamicItemDogmaAttribute")
+  ResistanceAttribute                          DogmaEffect[]               @relation("ResistanceAttribute")
+  NpcActivationChanceAttribute                 DogmaEffect[]               @relation("NpcActivationChanceAttribute")
+  FittingUsageChanceAttribute                  DogmaEffect[]               @relation("FittingUsageChanceAttribute")
+  NpcUsageChanceAttribute                      DogmaEffect[]               @relation("NpcUsageChanceAttribute")
+  dynamicItemValues                            DynamicItemDogmaAttribute[] @relation("DynamicItemDogmaAttribute")
+  dogmaAttributesAsMaxAttribute                DogmaAttribute[]            @relation("DogmaAttributeMaxAttribute")
+  dogmaAttributesAsMinAttribute                DogmaAttribute[]            @relation("DogmaAttributeMinAttribute")
+  dogmaAttributesAsChargeRechargeTimeAttribute DogmaAttribute[]            @relation("DogmaAttributeChargeRechargeTimeAttribute")
+  dynamicItemAttributeRanges                   DynamicItemAttributeRange[] @relation("DynamicItemAttributeRangeAttribute")
+  dbuffModifiers                               DbuffModifier[]             @relation("DbuffModifierDogmaAttribute")
+  industryModifierSources                      IndustryModifierSource[]    @relation("IndustryModifierSourceDogmaAttribute")
 
   @@index([unitId])
   @@index([iconId])
@@ -541,6 +624,7 @@ model DogmaEffectModifier {
   group                Group?          @relation("DogmaEffectModifierGroup", fields: [groupId], references: [groupId])
   groupId              Int?
   skillTypeId          Int?
+  skillType            Type?           @relation("DogmaEffectModifierSkillType", fields: [skillTypeId], references: [typeId])
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
@@ -555,34 +639,48 @@ model DogmaEffectModifier {
 }
 
 model DogmaUnit {
-  unitId      Int              @id
-  name        String
-  displayName String?
-  description String?
-  attributes  DogmaAttribute[]
+  unitId         Int              @id
+  name           String
+  displayName    String?
+  description    String?
+  attributes     DogmaAttribute[]
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt()
-  isDeleted   Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt()
+  isDeleted      Boolean          @default(false)
+  typeBonusLines TypeBonusLine[]  @relation("TypeBonusLineUnit")
 }
 
 model Icon {
-  iconId       Int              @id
-  description  String?
-  iconFile     String
+  iconId              Int                  @id
+  description         String?
+  iconFile            String
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt()
-  isDeleted    Boolean          @default(false)
-  attributes   DogmaAttribute[]
-  types        Type[]
-  effects      DogmaEffect[]
-  ancestries   Ancestry[]       @relation("AncestryIcon")
-  marketGroups MarketGroup[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt()
+  isDeleted           Boolean              @default(false)
+  attributes          DogmaAttribute[]
+  types               Type[]
+  effects             DogmaEffect[]
+  ancestries          Ancestry[]           @relation("AncestryIcon")
+  marketGroups        MarketGroup[]
+  categories          Category[]           @relation("CategoryIcon")
+  groups              Group[]              @relation("GroupIcon")
+  factions            Faction[]            @relation("FactionIcon")
+  corporations        Corporation[]        @relation("CorporationIcon")
+  races               Race[]               @relation("RaceIcon")
+  bloodlines          Bloodline[]          @relation("BloodlineIcon")
+  metaGroups          MetaGroup[]          @relation("MetaGroupIcon")
+  characterAttributes CharacterAttribute[] @relation("CharacterAttributeIcon")
+  landmarks           Landmark[]           @relation("LandmarkIcon")
+  typeBonuses         TypeBonus[]          @relation("TypeBonusIcon")
+  epicArcs            EpicArc[]            @relation("EpicArcIcon")
+  fighterAbilities    FighterAbility[]     @relation("FighterAbilityIcon")
+  schools             School[]             @relation("SchoolIcon")
 }
 
 model Alliance {
@@ -611,53 +709,75 @@ model Alliance {
   killmailVictims   KillmailVictim[]   @relation("KillmailVictimAlliance")
   killmailAttackers KillmailAttacker[] @relation("KillmailAttackerAlliance")
 
-  sovereigntySystems SolarSystemSovereignty[] @relation("SolarSystemSovereigntyAlliance")
+  sovereigntySystems            SolarSystemSovereignty[]       @relation("SolarSystemSovereigntyAlliance")
+  solarSystemSovereigntyPeriods SolarSystemSovereigntyPeriod[] @relation("SolarSystemSovereigntyPeriodAlliance")
+  incursions                    Incursion[]                    @relation("IncursionStagingSovereigntyAlliance")
 
   @@index([creatorCorporationId])
   @@index([factionId])
 }
 
 model Faction {
-  factionId            Int                      @id
-  name                 String
-  description          String
-  isUnique             Boolean
-  militiaCorporation   Corporation?             @relation("FactionMilitiaCorporation", fields: [militiaCorporationId], references: [corporationId], onUpdate: NoAction, onDelete: NoAction)
-  militiaCorporationId Int?
-  alliances            Alliance[]
-  corporations         Corporation[]            @relation("CorporationFaction")
-  enlistedCorporations Corporation[]            @relation("CorporationEnlistedFaction")
-  factionCorporation   Corporation?             @relation("FactionCorporation", fields: [corporationId], references: [corporationId], onUpdate: NoAction, onDelete: NoAction)
-  corporationId        Int?
-  sizeFactor           Float
-  solarSystem          SolarSystem?             @relation("FactionSolarSystem", fields: [solarSystemId], references: [solarSystemId])
-  solarSystemId        Int?
+  factionId                                                 Int                            @id
+  name                                                      String
+  description                                               String
+  isUnique                                                  Boolean
+  militiaCorporation                                        Corporation?                   @relation("FactionMilitiaCorporation", fields: [militiaCorporationId], references: [corporationId], onUpdate: NoAction, onDelete: NoAction)
+  militiaCorporationId                                      Int?
+  alliances                                                 Alliance[]
+  corporations                                              Corporation[]                  @relation("CorporationFaction")
+  enlistedCorporations                                      Corporation[]                  @relation("CorporationEnlistedFaction")
+  factionCorporation                                        Corporation?                   @relation("FactionCorporation", fields: [corporationId], references: [corporationId], onUpdate: NoAction, onDelete: NoAction)
+  corporationId                                             Int?
+  sizeFactor                                                Float
+  solarSystem                                               SolarSystem?                   @relation("FactionSolarSystem", fields: [solarSystemId], references: [solarSystemId])
+  solarSystemId                                             Int?
   // Systems held by this faction (inverse of SolarSystem.factionId).
-  heldSolarSystems     SolarSystem[]            @relation("SolarSystemFaction")
-  sovereigntySystems   SolarSystemSovereignty[] @relation("SolarSystemSovereigntyFaction")
+  heldSolarSystems                                          SolarSystem[]                  @relation("SolarSystemFaction")
+  sovereigntySystems                                        SolarSystemSovereignty[]       @relation("SolarSystemSovereigntyFaction")
   // do we need to store this?
-  stationCount         Int
+  stationCount                                              Int
   // do we need to store this?
-  stationSystemCount   Int
+  stationSystemCount                                        Int
   // SDE-only columns, owned by ingestSdeFactions.
-  flatLogo             String?
-  flatLogoWithName     String?
-  memberRaces          FactionMemberRace[]
+  flatLogo                                                  String?
+  flatLogoWithName                                          String?
+  memberRaces                                               FactionMemberRace[]
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   /// The faction's icon (factions.yaml `iconID`), distinct from the flat logos.
-  iconId               Int?
+  iconId                                                    Int?
+  icon                                                      Icon?                          @relation("FactionIcon", fields: [iconId], references: [iconId])
   /// One-line tagline, carried for the four empire factions only.
-  shortDescription     String?
-  createdAt            DateTime                 @default(now())
-  updatedAt            DateTime                 @updatedAt()
-  isDeleted            Boolean                  @default(false)
-  Character            Character[]              @relation("CharacterFaction")
-  races                Race[]                   @relation("RaceFaction")
-  killmailVictims      KillmailVictim[]         @relation("KillmailVictimFaction")
-  killmailAttackers    KillmailAttacker[]       @relation("KillmailAttackerFaction")
-  contrabandTypes      ContrabandType[]
+  shortDescription                                          String?
+  createdAt                                                 DateTime                       @default(now())
+  updatedAt                                                 DateTime                       @updatedAt()
+  isDeleted                                                 Boolean                        @default(false)
+  Character                                                 Character[]                    @relation("CharacterFaction")
+  races                                                     Race[]                         @relation("RaceFaction")
+  killmailVictims                                           KillmailVictim[]               @relation("KillmailVictimFaction")
+  killmailAttackers                                         KillmailAttacker[]             @relation("KillmailAttackerFaction")
+  contrabandTypes                                           ContrabandType[]
+  types                                                     Type[]                         @relation("TypeFaction")
+  regions                                                   Region[]                       @relation("RegionFaction")
+  constellations                                            Constellation[]                @relation("ConstellationFaction")
+  solarSystemSovereigntyPeriods                             SolarSystemSovereigntyPeriod[] @relation("SolarSystemSovereigntyPeriodFaction")
+  incursionsAsFaction                                       Incursion[]                    @relation("IncursionFaction")
+  incursionsAsStagingSovereigntyFaction                     Incursion[]                    @relation("IncursionStagingSovereigntyFaction")
+  controlTowerResources                                     ControlTowerResource[]         @relation("ControlTowerResourceFaction")
+  dungeons                                                  Dungeon[]                      @relation("DungeonFaction")
+  missions                                                  Mission[]                      @relation("MissionFaction")
+  missionExtraStandings                                     MissionExtraStanding[]         @relation("MissionExtraStandingFaction")
+  epicArcs                                                  EpicArc[]                      @relation("EpicArcFaction")
+  shipTreeFaction                                           ShipTreeFaction?               @relation("ShipTreeFactionFaction")
+  shipTreeGroupPreReqSkills                                 ShipTreeGroupPreReqSkill[]     @relation("ShipTreeGroupPreReqSkillFaction")
+  militaryCampaigns                                         MilitaryCampaign[]             @relation("MilitaryCampaignIssuerFaction")
+  militaryCampaignObjectivesAsStandingIssuerFaction         MilitaryCampaignObjective[]    @relation("MilitaryCampaignObjectiveStandingIssuerFaction")
+  militaryCampaignObjectivesAsRequiredEnlistmentWithFaction MilitaryCampaignObjective[]    @relation("MilitaryCampaignObjectiveRequiredEnlistmentWithFaction")
+  skillPlans                                                SkillPlan[]                    @relation("SkillPlanFaction")
+  skinrFactionSlotMaterials                                 SkinrFactionSlotMaterial[]     @relation("SkinrFactionSlotMaterialFaction")
+  stationStandingsRestrictions                              StationStandingsRestriction[]  @relation("StationStandingsRestrictionFaction")
 
   @@index([corporationId])
   @@index([militiaCorporationId])
@@ -706,9 +826,13 @@ model Corporation {
   hasPlayerPersonnelManager  Boolean?
   sendCharTerminationMessage Boolean?
   mainActivityId             Int?
+  mainActivity               CorporationActivity?         @relation("CorporationMainActivity", fields: [mainActivityId], references: [corporationActivityId])
   secondaryActivityId        Int?
+  secondaryActivity          CorporationActivity?         @relation("CorporationSecondaryActivity", fields: [secondaryActivityId], references: [corporationActivityId])
   enemyId                    Int?
+  enemy                      Corporation?                 @relation("CorporationEnemy", fields: [enemyId], references: [corporationId])
   friendId                   Int?
+  friend                     Corporation?                 @relation("CorporationFriend", fields: [friendId], references: [corporationId])
   allowedRaces               NpcCorporationAllowedRace[]
   lpOfferTables              NpcCorporationLpOfferTable[]
   npcDivisions               NpcCorporationDivisionSlot[]
@@ -729,8 +853,11 @@ model Corporation {
   /// CCP's own deleted marker — NOT the ingest's `isDeleted` soft-delete flag.
   isDeletedByCcp             Boolean?
   solarSystemId              Int?
+  solarSystem                SolarSystem?                 @relation("CorporationSolarSystem", fields: [solarSystemId], references: [solarSystemId])
   raceId                     Int?
+  race                       Race?                        @relation("CorporationRace", fields: [raceId], references: [raceId])
   iconId                     Int?
+  icon                       Icon?                        @relation("CorporationIcon", fields: [iconId], references: [iconId])
   issuedContracts            Contract[]                   @relation("CorporationContractIssuer")
   createdAt                  DateTime                     @default(now())
   updatedAt                  DateTime                     @updatedAt()
@@ -744,12 +871,21 @@ model Corporation {
   Character                  Character[]                  @relation("CharacterCorporation")
   LoyaltyStoreOffer          LoyaltyStoreOffer[]          @relation("CorporationLoyaltyStoreOffers")
 
-  warsAggressor       War[]                            @relation("WarAggressorCorporation")
-  warsDefender        War[]                            @relation("WarDefenderCorporation")
-  warsAllies          CorporationWarAlly[]             @relation("CorporationWarAllies")
-  characterMembership CharacterCorporationMembership[] @relation("CorporationCharacterMembershipEntry")
-  killmailVictims     KillmailVictim[]                 @relation("KillmailVictimCorporation")
-  killmailAttackers   KillmailAttacker[]               @relation("KillmailAttackerCorporation")
+  warsAggressor                                    War[]                            @relation("WarAggressorCorporation")
+  warsDefender                                     War[]                            @relation("WarDefenderCorporation")
+  warsAllies                                       CorporationWarAlly[]             @relation("CorporationWarAllies")
+  characterMembership                              CharacterCorporationMembership[] @relation("CorporationCharacterMembershipEntry")
+  killmailVictims                                  KillmailVictim[]                 @relation("KillmailVictimCorporation")
+  killmailAttackers                                KillmailAttacker[]               @relation("KillmailAttackerCorporation")
+  corporationsAsEnemy                              Corporation[]                    @relation("CorporationEnemy")
+  corporationsAsFriend                             Corporation[]                    @relation("CorporationFriend")
+  solarSystemSovereignties                         SolarSystemSovereignty[]         @relation("SolarSystemSovereigntyCorporation")
+  solarSystemSovereigntyPeriods                    SolarSystemSovereigntyPeriod[]   @relation("SolarSystemSovereigntyPeriodCorporation")
+  missions                                         Mission[]                        @relation("MissionCorporation")
+  militaryCampaignObjectivesAsIssuerCorporation    MilitaryCampaignObjective[]      @relation("MilitaryCampaignObjectiveIssuerCorporation")
+  militaryCampaignObjectivesAsIskIssuerCorporation MilitaryCampaignObjective[]      @relation("MilitaryCampaignObjectiveIskIssuerCorporation")
+  militaryCampaignObjectivesAsLpIssuerCorporation  MilitaryCampaignObjective[]      @relation("MilitaryCampaignObjectiveLpIssuerCorporation")
+  schools                                          School[]                         @relation("SchoolCorporation")
 
   @@index([creatorId])
   @@index([factionId])
@@ -763,21 +899,21 @@ model Corporation {
 }
 
 model Station {
-  stationId                Int              @id
+  stationId                Int                     @id
   name                     String
-  solarSystem              SolarSystem?     @relation(fields: [solarSystemId], references: [solarSystemId])
+  solarSystem              SolarSystem?            @relation(fields: [solarSystemId], references: [solarSystemId])
   solarSystemId            Int?
-  stationType              Type             @relation(fields: [typeId], references: [typeId])
+  stationType              Type                    @relation(fields: [typeId], references: [typeId])
   typeId                   Int
   // Nullable: not present in the SDE (ESI-only). SDE station ingestion leaves
   // these unset; the ESI scraper fills them.
   maxDockableShipVolume    Float?
   officeRentalCost         Float?
-  owner                    Corporation?     @relation("StationOwner", fields: [ownerId], references: [corporationId])
+  owner                    Corporation?            @relation("StationOwner", fields: [ownerId], references: [corporationId])
   ownerId                  Int?
   // TODO add XYZ Position field
   // TODO add station services
-  race                     Race?            @relation("RaceStations", fields: [raceId], references: [raceId])
+  race                     Race?                   @relation("RaceStations", fields: [raceId], references: [raceId])
   raceId                   Int?
   reprocessingEfficiency   Float
   reprocessingStationsTake Float
@@ -790,6 +926,7 @@ model Station {
   /// The station's operation type (npcStations.yaml `operationID`) — already used to
   /// derive the station name, now stored so callers can resolve StationOperation.
   operationId              Int?
+  operation                StationOperation?       @relation("StationOperation", fields: [operationId], references: [stationOperationId])
   /// The celestial the station orbits: a moon (3,986), a planet (1,223) or,
   /// once, a star — Zarzakh, which orbits no planet at all.
   orbitId                  Int?
@@ -797,13 +934,14 @@ model Station {
   positionX                Float?
   positionY                Float?
   positionZ                Float?
-  createdAt                DateTime         @default(now())
-  updatedAt                DateTime         @updatedAt()
-  isDeleted                Boolean          @default(false)
+  createdAt                DateTime                @default(now())
+  updatedAt                DateTime                @updatedAt()
+  isDeleted                Boolean                 @default(false)
   stationServices          StationService[]
-  corporationHomeStations  Corporation[]    @relation("CorporationHomeStation")
-  Agent                    Agent[]          @relation("AgentStation")
-  contracts                Contract[]       @relation("ContractStation")
+  corporationHomeStations  Corporation[]           @relation("CorporationHomeStation")
+  Agent                    Agent[]                 @relation("AgentStation")
+  contracts                Contract[]              @relation("ContractStation")
+  schoolStartingStations   SchoolStartingStation[] @relation("SchoolStartingStationStation")
 
   @@index([solarSystemId])
   @@index([typeId])
@@ -812,39 +950,48 @@ model Station {
 }
 
 model StationService {
-  stationServiceId Int       @id
-  name             String?
-  description      String?
+  stationServiceId             Int                           @id
+  name                         String?
+  description                  String?
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt()
-  isDeleted        Boolean   @default(false)
-  stations         Station[]
+  createdAt                    DateTime                      @default(now())
+  updatedAt                    DateTime                      @updatedAt()
+  isDeleted                    Boolean                       @default(false)
+  stations                     Station[]
+  stationOperationServices     StationOperationService[]     @relation("StationOperationServiceService")
+  stationStandingsRestrictions StationStandingsRestriction[] @relation("StationStandingsRestrictionStationService")
 }
 
 model Race {
-  raceId         Int         @id
-  name           String
-  description    String?
-  faction        Faction?    @relation("RaceFaction", fields: [factionId], references: [factionId])
-  factionId      Int?
+  raceId                       Int                           @id
+  name                         String
+  description                  String?
+  faction                      Faction?                      @relation("RaceFaction", fields: [factionId], references: [factionId])
+  factionId                    Int?
   // The race's starter ship (races.yaml `shipTypeID`), owned by ingestSdeRaces.
-  shipType       Type?       @relation("RaceShipType", fields: [shipTypeId], references: [typeId])
-  shipTypeId     Int?
+  shipType                     Type?                         @relation("RaceShipType", fields: [shipTypeId], references: [typeId])
+  shipTypeId                   Int?
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   /// The race's icon (races.yaml `iconID`).
-  iconId         Int?
-  startingSkills RaceSkill[]
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt()
-  isDeleted      Boolean     @default(false)
-  stations       Station[]   @relation("RaceStations")
-  bloodlines     Bloodline[] @relation("BloodlineRace")
-  characters     Character[] @relation("CharacterRace")
+  iconId                       Int?
+  icon                         Icon?                         @relation("RaceIcon", fields: [iconId], references: [iconId])
+  startingSkills               RaceSkill[]
+  createdAt                    DateTime                      @default(now())
+  updatedAt                    DateTime                      @updatedAt()
+  isDeleted                    Boolean                       @default(false)
+  stations                     Station[]                     @relation("RaceStations")
+  bloodlines                   Bloodline[]                   @relation("BloodlineRace")
+  characters                   Character[]                   @relation("CharacterRace")
+  types                        Type[]                        @relation("TypeRace")
+  corporations                 Corporation[]                 @relation("CorporationRace")
+  stationOperationStationTypes StationOperationStationType[] @relation("StationOperationStationTypeRace")
+  npcCorporationAllowedRaces   NpcCorporationAllowedRace[]   @relation("NpcCorporationAllowedRaceRace")
+  factionMemberRaces           FactionMemberRace[]           @relation("FactionMemberRaceRace")
+  schools                      School[]                      @relation("SchoolRace")
 
   @@index([factionId])
   @@index([shipTypeId])
@@ -868,8 +1015,9 @@ model Region {
   positionX       Float?
   positionY       Float?
   positionZ       Float?
-  /// The faction holding the region (mapRegions.yaml `factionID`). A plain id.
+  /// The faction holding the region (mapRegions.yaml `factionID`).
   factionId       Int?
+  faction         Faction?        @relation("RegionFaction", fields: [factionId], references: [factionId])
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt()
   isDeleted       Boolean         @default(false)
@@ -899,66 +1047,80 @@ model Constellation {
   positionZ       Float?
   /// The faction holding the constellation (mapConstellations.yaml `factionID`).
   factionId       Int?
+  faction         Faction?      @relation("ConstellationFaction", fields: [factionId], references: [factionId])
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt()
   isDeleted       Boolean       @default(false)
+  incursions      Incursion[]   @relation("IncursionConstellation")
 
   @@index([regionId])
 }
 
 // TODO add position,
 model SolarSystem {
-  solarSystemId              Int                                   @id
-  name                       String
-  stations                   Station[]
-  constellation              Constellation                         @relation(fields: [constellationId], references: [constellationId])
-  constellationId            Int
-  securityClass              String?
-  securityStatus             Decimal
-  star                       Star?                                 @relation("SolarSystemStar")
-  starId                     Int?
-  stargates                  Stargate[]                            @relation("SolarSystemStargate")
+  solarSystemId                               Int                                   @id
+  name                                        String
+  stations                                    Station[]
+  constellation                               Constellation                         @relation(fields: [constellationId], references: [constellationId])
+  constellationId                             Int
+  securityClass                               String?
+  securityStatus                              Decimal
+  star                                        Star?                                 @relation("SolarSystemStar")
+  starId                                      Int?
+  primaryStar                                 Star?                                 @relation("SolarSystemPrimaryStar", fields: [starId], references: [starId])
+  stargates                                   Stargate[]                            @relation("SolarSystemStargate")
   // SDE-only columns, owned by ingestSdeSolarSystems.
-  wormholeClassId            Int?
-  visualEffect               String?
-  isRegional                 Boolean?
-  isInternational            Boolean?
-  isHub                      Boolean?
-  isBorder                   Boolean?
-  isFringe                   Boolean?
-  isCorridor                 Boolean?
-  luminosity                 Float?
-  radius                     Float?
+  wormholeClassId                             Int?
+  visualEffect                                String?
+  isRegional                                  Boolean?
+  isInternational                             Boolean?
+  isHub                                       Boolean?
+  isBorder                                    Boolean?
+  isFringe                                    Boolean?
+  isCorridor                                  Boolean?
+  luminosity                                  Float?
+  radius                                      Float?
   /// The system's galactic coordinates (mapSolarSystems.yaml `position`).
-  positionX                  Float?
-  positionY                  Float?
-  positionZ                  Float?
+  positionX                                   Float?
+  positionY                                   Float?
+  positionZ                                   Float?
   /// The system's position on the 2D star map (mapSolarSystems.yaml `position2D`).
   /// Float, not BigInt: CCP ships values beyond 2^53 (e.g. 69851821507953890), so
   /// the YAML parse has already rounded them to a double before we see them.
-  position2dX                Float?
-  position2dY                Float?
-  disallowedAnchorCategories SolarSystemDisallowedAnchorCategory[]
-  disallowedAnchorGroups     SolarSystemDisallowedAnchorGroup[]
+  position2dX                                 Float?
+  position2dY                                 Float?
+  disallowedAnchorCategories                  SolarSystemDisallowedAnchorCategory[]
+  disallowedAnchorGroups                      SolarSystemDisallowedAnchorGroup[]
   // The faction that holds the system. Distinct from `solarSystemFactions`
   // below, which is the inverse of Faction.solarSystemId (a faction's home
   // system).
-  faction                    Faction?                              @relation("SolarSystemFaction", fields: [factionId], references: [factionId])
-  factionId                  Int?
+  faction                                     Faction?                              @relation("SolarSystemFaction", fields: [factionId], references: [factionId])
+  factionId                                   Int?
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  createdAt                  DateTime                              @default(now())
-  updatedAt                  DateTime                              @updatedAt()
-  isDeleted                  Boolean                               @default(false)
-  solarSystemFactions        Faction[]                             @relation("FactionSolarSystem")
-  Planet                     Planet[]                              @relation("PlanetSolarSystem")
-  AgentInSpace               AgentInSpace[]                        @relation("AgentInSpaceSolarSystem")
-  Killmail                   Killmail[]                            @relation("KillmailSolarSystem")
-  sovereignty                SolarSystemSovereignty?               @relation("SolarSystemSovereigntySolarSystem")
-  contracts                  Contract[]                            @relation("ContractSolarSystem")
-  jumps                      SolarSystemJumps[]
-  kills                      SolarSystemKills[]
+  createdAt                                   DateTime                              @default(now())
+  updatedAt                                   DateTime                              @updatedAt()
+  isDeleted                                   Boolean                               @default(false)
+  solarSystemFactions                         Faction[]                             @relation("FactionSolarSystem")
+  Planet                                      Planet[]                              @relation("PlanetSolarSystem")
+  AgentInSpace                                AgentInSpace[]                        @relation("AgentInSpaceSolarSystem")
+  Killmail                                    Killmail[]                            @relation("KillmailSolarSystem")
+  sovereignty                                 SolarSystemSovereignty?               @relation("SolarSystemSovereigntySolarSystem")
+  contracts                                   Contract[]                            @relation("ContractSolarSystem")
+  jumps                                       SolarSystemJumps[]
+  kills                                       SolarSystemKills[]
+  corporations                                Corporation[]                         @relation("CorporationSolarSystem")
+  solarSystemSovereigntyPeriods               SolarSystemSovereigntyPeriod[]        @relation("SolarSystemSovereigntyPeriodSolarSystem")
+  asteroidBelts                               AsteroidBelt[]                        @relation("AsteroidBeltSolarSystem")
+  incursions                                  Incursion[]                           @relation("IncursionStagingSolarSystem")
+  incursionSolarSystems                       IncursionSolarSystem[]                @relation("IncursionSolarSystemSolarSystem")
+  incursionEventsAsPreviousStagingSolarSystem IncursionEvent[]                      @relation("IncursionEventPreviousStagingSolarSystem")
+  incursionEventsAsStagingSolarSystem         IncursionEvent[]                      @relation("IncursionEventStagingSolarSystem")
+  incursionEventsAsSolarSystem                IncursionEvent[]                      @relation("IncursionEventSolarSystem")
+  landmarks                                   Landmark[]                            @relation("LandmarkSolarSystem")
+  mapSecondarySuns                            MapSecondarySun[]                     @relation("MapSecondarySunSolarSystem")
+  schoolMaps                                  SchoolMap[]                           @relation("SchoolMapSolarSystem")
 
   @@index([constellationId])
   @@index([factionId])
@@ -974,16 +1136,16 @@ model SolarSystem {
 /// alliance-only columns set), a faction claim (factionId set), or unclaimed
 /// (isUnclaimed). Every field ESI returns is stored as-is.
 model SolarSystemSovereignty {
-  solarSystemId             Int         @id
-  solarSystem               SolarSystem @relation("SolarSystemSovereigntySolarSystem", fields: [solarSystemId], references: [solarSystemId])
-  isUnclaimed               Boolean     @default(false)
+  solarSystemId             Int          @id
+  solarSystem               SolarSystem  @relation("SolarSystemSovereigntySolarSystem", fields: [solarSystemId], references: [solarSystemId])
+  isUnclaimed               Boolean      @default(false)
   factionId                 Int?
-  faction                   Faction?    @relation("SolarSystemSovereigntyFaction", fields: [factionId], references: [factionId])
+  faction                   Faction?     @relation("SolarSystemSovereigntyFaction", fields: [factionId], references: [factionId])
   allianceId                Int?
-  alliance                  Alliance?   @relation("SolarSystemSovereigntyAlliance", fields: [allianceId], references: [allianceId])
-  /// The alliance corporation holding the claim. Not a foreign key: the job
-  /// does not guarantee every holding corporation is in the Corporation table.
+  alliance                  Alliance?    @relation("SolarSystemSovereigntyAlliance", fields: [allianceId], references: [allianceId])
+  /// The alliance corporation holding the claim.
   corporationId             Int?
+  corporation               Corporation? @relation("SolarSystemSovereigntyCorporation", fields: [corporationId], references: [corporationId])
   claimedSince              DateTime?
   isCapitalSystem           Boolean?
   sovereigntyHubId          BigInt?
@@ -994,8 +1156,8 @@ model SolarSystemSovereignty {
   militaryLevel             Int?
   industrialLevel           Int?
   strategicLevel            Int?
-  createdAt                 DateTime    @default(now())
-  updatedAt                 DateTime    @updatedAt()
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt()
 
   @@index([allianceId])
   @@index([factionId])
@@ -1048,10 +1210,11 @@ model SovereigntySnapshot {
 /// `claimedSince` or hub). Development indices and vulnerability windows are
 /// not history; SolarSystemSovereignty has their current values.
 ///
-/// Not foreign keys: the history must outlive alliances, corporations and
-/// solar systems our tables do not have (closed long ago, or not yet ingested).
+/// The history outlives its holders: an alliance or corporation closed long ago
+/// is stored as a row with `isDeleted` = true before a period points at it.
 model SolarSystemSovereigntyPeriod {
   solarSystemId     Int
+  solarSystem       SolarSystem  @relation("SolarSystemSovereigntyPeriodSolarSystem", fields: [solarSystemId], references: [solarSystemId])
   /// When the holder took over: ESI's `claimed_since` where it applies (exact,
   /// and then equal to `earliestStartedAt`), otherwise the first snapshot that
   /// listed it (the latest the change can have happened).
@@ -1068,9 +1231,12 @@ model SolarSystemSovereigntyPeriod {
   endedAt           DateTime?
   isUnclaimed       Boolean
   allianceId        Int?
+  alliance          Alliance?    @relation("SolarSystemSovereigntyPeriodAlliance", fields: [allianceId], references: [allianceId])
   /// The alliance corporation holding the claim.
   corporationId     Int?
+  corporation       Corporation? @relation("SolarSystemSovereigntyPeriodCorporation", fields: [corporationId], references: [corporationId])
   factionId         Int?
+  faction           Faction?     @relation("SolarSystemSovereigntyPeriodFaction", fields: [factionId], references: [factionId])
   /// ESI's `claimed_since` and sovereignty hub. Only GET /sovereignty/systems
   /// reports them, so they are null on alliance claims that ended before our
   /// polls began.
@@ -1078,7 +1244,7 @@ model SolarSystemSovereigntyPeriod {
   sovereigntyHubId  BigInt?
   /// When this row was last written. A row is rewritten when it ends, and when
   /// ESI first reports its claim time or hub.
-  updatedAt         DateTime  @updatedAt()
+  updatedAt         DateTime     @updatedAt()
 
   @@id([solarSystemId, startedAt])
   @@index([endedAt])
@@ -1087,16 +1253,16 @@ model SolarSystemSovereigntyPeriod {
 }
 
 model Star {
-  starId        Int         @id
+  starId        Int           @id
   name          String
-  solarSystem   SolarSystem @relation("SolarSystemStar", fields: [solarSystemId], references: [solarSystemId])
-  solarSystemId Int         @unique
+  solarSystem   SolarSystem   @relation("SolarSystemStar", fields: [solarSystemId], references: [solarSystemId])
+  solarSystemId Int           @unique
   age           BigInt
   luminosity    Decimal
   radius        BigInt
   spectralClass String
   temperature   BigInt
-  type          Type        @relation("StarType", fields: [typeId], references: [typeId])
+  type          Type          @relation("StarType", fields: [typeId], references: [typeId])
   typeId        Int
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
@@ -1104,9 +1270,10 @@ model Star {
   /// Total main-sequence lifespan in seconds (mapStars.yaml `statistics.life`);
   /// the sibling of the already-stored `age`.
   life          Float?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt()
-  isDeleted     Boolean     @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt()
+  isDeleted     Boolean       @default(false)
+  solarSystems  SolarSystem[] @relation("SolarSystemPrimaryStar")
 
   @@index([typeId])
 }
@@ -1210,6 +1377,7 @@ model Moon {
    */
   /// The moon's own type (mapMoons.yaml `typeID`).
   typeId          Int?
+  type            Type?      @relation("MoonType", fields: [typeId], references: [typeId])
   radius          Float?
   /// In-system coordinates (mapMoons.yaml `position`).
   positionX       Float?
@@ -1241,17 +1409,19 @@ model Moon {
 
 // TODO: Add missing "position" field
 model AsteroidBelt {
-  asteroidBeltId  Int      @id
+  asteroidBeltId  Int          @id
   name            String
-  planet          Planet   @relation("PlanetAsteroidBelts", fields: [planetId], references: [planetId])
+  planet          Planet       @relation("PlanetAsteroidBelts", fields: [planetId], references: [planetId])
   planetId        Int
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   /// The belt's own type (mapAsteroidBelts.yaml `typeID`).
   typeId          Int?
+  type            Type?        @relation("AsteroidBeltType", fields: [typeId], references: [typeId])
   radius          Float?
   solarSystemId   Int?
+  solarSystem     SolarSystem? @relation("AsteroidBeltSolarSystem", fields: [solarSystemId], references: [solarSystemId])
   /// The parent planet's `celestialIndex` (mapAsteroidBelts.yaml `celestialIndex`).
   celestialIndex  Int?
   /// Order around the planet, 1..n per planet with no gaps, numbered apart from
@@ -1277,21 +1447,21 @@ model AsteroidBelt {
   temperature     Float?
   /// Constant "0.0" for every row CCP ships — kept for fidelity, not information.
   spectralClass   String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt()
-  isDeleted       Boolean  @default(false)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt()
+  isDeleted       Boolean      @default(false)
 
   @@index([planetId])
 }
 
 model Ancestry {
-  ancestryId       Int       @id
+  ancestryId       Int         @id
   name             String
   shortDescription String?
   description      String
-  icon             Icon?     @relation("AncestryIcon", fields: [iconId], references: [iconId])
+  icon             Icon?       @relation("AncestryIcon", fields: [iconId], references: [iconId])
   iconId           Int?
-  bloodline        Bloodline @relation("AncestryBloodline", fields: [bloodlineId], references: [bloodlineId])
+  bloodline        Bloodline   @relation("AncestryBloodline", fields: [bloodlineId], references: [bloodlineId])
   bloodlineId      Int
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
@@ -1302,9 +1472,10 @@ model Ancestry {
   memory           Int?
   perception       Int?
   willpower        Int?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt()
-  isDeleted        Boolean   @default(false)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt()
+  isDeleted        Boolean     @default(false)
+  characters       Character[] @relation("CharacterAncestry")
 
   @@index([iconId])
   @@index([bloodlineId])
@@ -1332,6 +1503,7 @@ model Bloodline {
    */
   /// The bloodline's portrait icon (bloodlines.yaml `iconID`).
   iconId        Int?
+  icon          Icon?       @relation("BloodlineIcon", fields: [iconId], references: [iconId])
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt()
   isDeleted     Boolean     @default(false)
@@ -1550,65 +1722,73 @@ model KillmailVictimItems {
 }
 
 model AgentType {
-  agentTypeId Int      @id
+  agentTypeId Int       @id
   name        String
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt()
-  isDeleted   Boolean  @default(false)
-  Agents      Agent[]  @relation("AgentType")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt()
+  isDeleted   Boolean   @default(false)
+  Agents      Agent[]   @relation("AgentType")
+  missions    Mission[] @relation("MissionAgentType")
 }
 
 model NpcCorporationDivision {
-  npcCorporationDivisionId Int      @id
-  name                     String
-  internalName             String
-  leaderTypeName           String?
+  npcCorporationDivisionId    Int                          @id
+  name                        String
+  internalName                String
+  leaderTypeName              String?
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
   /// The player-facing division label (npcCorporationDivisions.yaml `displayName`).
-  displayName              String?
+  displayName                 String?
   /// Career-path blurb shown in the New Player Experience.
-  description              String?
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt()
-  isDeleted                Boolean  @default(false)
-  Agent                    Agent[]  @relation("AgentDivision")
+  description                 String?
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @updatedAt()
+  isDeleted                   Boolean                      @default(false)
+  Agent                       Agent[]                      @relation("AgentDivision")
+  npcCorporationDivisionSlots NpcCorporationDivisionSlot[] @relation("NpcCorporationDivisionSlotNpcCorporationDivision")
+  skillPlans                  SkillPlan[]                  @relation("SkillPlanNpcCorporationDivision")
 }
 
 model Agent {
-  Character       Character              @relation("AgentCharacter", fields: [characterId], references: [characterId], onUpdate: NoAction, onDelete: NoAction)
-  characterId     Int                    @id
-  AgentType       AgentType              @relation("AgentType", fields: [agentTypeId], references: [agentTypeId])
-  agentTypeId     Int
-  AgentDivision   NpcCorporationDivision @relation("AgentDivision", fields: [agentDivisionId], references: [npcCorporationDivisionId])
-  agentDivisionId Int
-  isLocator       Boolean
-  level           Int
-  station         Station                @relation("AgentStation", fields: [stationId], references: [stationId])
-  stationId       Int
+  Character          Character              @relation("AgentCharacter", fields: [characterId], references: [characterId], onUpdate: NoAction, onDelete: NoAction)
+  characterId        Int                    @id
+  AgentType          AgentType              @relation("AgentType", fields: [agentTypeId], references: [agentTypeId])
+  agentTypeId        Int
+  AgentDivision      NpcCorporationDivision @relation("AgentDivision", fields: [agentDivisionId], references: [npcCorporationDivisionId])
+  agentDivisionId    Int
+  isLocator          Boolean
+  level              Int
+  station            Station                @relation("AgentStation", fields: [stationId], references: [stationId])
+  stationId          Int
   // SDE-only npcCharacters.yaml fields, owned by scrapeSdeAgents. `startDate` is
   // shipped without a timezone ("2003-03-12 20:04:00") and read as UTC.
-  isCeo           Boolean?
-  startDate       DateTime?
-  careerId        Int?
-  schoolId        Int?
-  specialityId    Int?
-  agentsInSpace   AgentInSpace[]         @relation("AgentInSpace")
+  isCeo              Boolean?
+  startDate          DateTime?
+  careerId           Int?
+  schoolId           Int?
+  school             School?                @relation("AgentSchool", fields: [schoolId], references: [schoolId])
+  specialityId       Int?
+  agentsInSpace      AgentInSpace[]         @relation("AgentInSpace")
   /**
    * When this record was created in our database. Note that this is not provided by ESI and should not be used to determine the order of records.
    */
-  createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt()
-  isDeleted       Boolean                @default(false)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt()
+  isDeleted          Boolean                @default(false)
+  epicArcMissions    EpicArcMission[]       @relation("EpicArcMissionAgent")
+  schoolCareerAgents SchoolCareerAgent[]    @relation("SchoolCareerAgentAgent")
 }
 
 model AgentInSpace {
   agent         Agent       @relation("AgentInSpace", fields: [characterId], references: [characterId])
   characterId   Int         @id
+  /// Not a foreign key: the SDE places agents in dungeons that dungeons.yaml
+  /// does not describe.
   dungeonId     Int
   solarSystem   SolarSystem @relation("AgentInSpaceSolarSystem", fields: [solarSystemId], references: [solarSystemId])
   solarSystemId Int
@@ -1723,17 +1903,22 @@ enum IncursionSource {
 model Incursion {
   incursionId                  Int                    @id @default(autoincrement())
   constellationId              Int
+  constellation                Constellation          @relation("IncursionConstellation", fields: [constellationId], references: [constellationId])
   factionId                    Int
+  faction                      Faction                @relation("IncursionFaction", fields: [factionId], references: [factionId])
   /// ESI's `type`; "Incursion" for every incursion seen so far.
   type                         String
   /// Null only for an imported incursion whose source did not record it.
   stagingSolarSystemId         Int?
+  stagingSolarSystem           SolarSystem?           @relation("IncursionStagingSolarSystem", fields: [stagingSolarSystemId], references: [solarSystemId])
   /// Who held sovereignty over the staging system when the incursion
   /// appeared (an alliance in null-sec, the empire or pirate faction
   /// elsewhere), copied from SolarSystemSovereignty so history keeps the
   /// holder of the time. Both null when nobody did, or the table had no row.
   stagingSovereigntyAllianceId Int?
+  stagingSovereigntyAlliance   Alliance?              @relation("IncursionStagingSovereigntyAlliance", fields: [stagingSovereigntyAllianceId], references: [allianceId])
   stagingSovereigntyFactionId  Int?
+  stagingSovereigntyFaction    Faction?               @relation("IncursionStagingSovereigntyFaction", fields: [stagingSovereigntyFactionId], references: [factionId])
   state                        IncursionState
   /// 0 to 1, as ESI reports it. Null only for an imported incursion whose
   /// source never recorded it.
@@ -1782,9 +1967,10 @@ model Incursion {
 /// are recorded as IncursionEvents.
 model IncursionSolarSystem {
   incursionId   Int
-  incursion     Incursion @relation("IncursionSolarSystems", fields: [incursionId], references: [incursionId], onDelete: Cascade)
+  incursion     Incursion   @relation("IncursionSolarSystems", fields: [incursionId], references: [incursionId], onDelete: Cascade)
   solarSystemId Int
-  createdAt     DateTime  @default(now())
+  solarSystem   SolarSystem @relation("IncursionSolarSystemSolarSystem", fields: [solarSystemId], references: [solarSystemId])
+  createdAt     DateTime    @default(now())
 
   @@id([incursionId, solarSystemId])
   @@index([solarSystemId])
@@ -1824,9 +2010,12 @@ model IncursionEvent {
   influence                    Float?
   hasBoss                      Boolean?
   previousStagingSolarSystemId Int?
+  previousStagingSolarSystem   SolarSystem?       @relation("IncursionEventPreviousStagingSolarSystem", fields: [previousStagingSolarSystemId], references: [solarSystemId])
   stagingSolarSystemId         Int?
+  stagingSolarSystem           SolarSystem?       @relation("IncursionEventStagingSolarSystem", fields: [stagingSolarSystemId], references: [solarSystemId])
   /// The system added or removed (`system_added`, `system_removed`).
   solarSystemId                Int?
+  solarSystem                  SolarSystem?       @relation("IncursionEventSolarSystem", fields: [solarSystemId], references: [solarSystemId])
   createdAt                    DateTime           @default(now())
 
   @@index([incursionId, observedAt])
@@ -1871,7 +2060,10 @@ model InsurancePriceSnapshot {
 /// what a loss pays out). ESI lists all six levels for every type seen so
 /// far; a level it leaves out is null.
 model InsurancePrice {
+  /// ESI can list a type before the SDE describes it: the job then creates a
+  /// nameless Type row with `isDeleted` set, until the SDE ingest fills it in.
   typeId         Int
+  type           Type      @relation("InsurancePriceType", fields: [typeId], references: [typeId])
   /// The first observation listing these prices.
   validFrom      DateTime
   /// The first observation that no longer did (the prices changed, or the
@@ -2222,6 +2414,7 @@ model MetaGroup {
   name        String
   description String?
   iconId      Int?
+  icon        Icon?    @relation("MetaGroupIcon", fields: [iconId], references: [iconId])
   iconSuffix  String?
   // RGB tint (0..1 floats) used to colour the meta-group badge; absent for some groups.
   colorR      Float?
@@ -2230,6 +2423,7 @@ model MetaGroup {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt()
   isDeleted   Boolean  @default(false)
+  types       Type[]   @relation("TypeMetaGroup")
 }
 
 /// Reprocessing / refining output of a type (typeMaterials.yaml `materials`).
@@ -2271,6 +2465,7 @@ model Certificate {
   name            String
   description     String
   groupId         Int
+  group           Group                       @relation("CertificateGroup", fields: [groupId], references: [groupId])
   skills          CertificateSkill[]
   recommendations CertificateRecommendation[]
   masteries       Mastery[]
@@ -2331,17 +2526,15 @@ model Mastery {
 
 /// A SKIN material / colour set (skinMaterials.yaml).
 model SkinMaterial {
-  skinMaterialId Int      @id
-  displayName    String?
-  /// Points at GraphicMaterialSet.materialSetId, but deliberately NOT a declared
-  /// relation: the column is required, so a dangling upstream reference would
-  /// fail the whole skinMaterials ingest — and skipping the row would then break
-  /// Skin.skinMaterialId, which foreign-keys it.
-  materialSetId  Int
-  skins          Skin[]
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt()
-  isDeleted      Boolean  @default(false)
+  skinMaterialId            Int                        @id
+  displayName               String?
+  materialSetId             Int
+  materialSet               GraphicMaterialSet         @relation("SkinMaterialMaterialSet", fields: [materialSetId], references: [materialSetId])
+  skins                     Skin[]
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt()
+  isDeleted                 Boolean                    @default(false)
+  skinrFactionSlotMaterials SkinrFactionSlotMaterial[] @relation("SkinrFactionSlotMaterialSkinMaterial")
 
   @@index([materialSetId])
 }
@@ -2402,14 +2595,19 @@ enum TypeListRefType {
 
 /// A named set of types defined by include/exclude rules (typeLists.yaml).
 model TypeList {
-  typeListId         Int             @id
-  name               String
-  displayName        String?
-  displayDescription String?
-  entries            TypeListEntry[]
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt()
-  isDeleted          Boolean         @default(false)
+  typeListId                    Int                            @id
+  name                          String
+  displayName                   String?
+  displayDescription            String?
+  entries                       TypeListEntry[]
+  createdAt                     DateTime                       @default(now())
+  updatedAt                     DateTime                       @updatedAt()
+  isDeleted                     Boolean                        @default(false)
+  dungeonAllowedShips           DungeonAllowedShip[]           @relation("DungeonAllowedShipTypeList")
+  industryAssemblyLineTypeLists IndustryAssemblyLineTypeList[] @relation("IndustryAssemblyLineTypeListTypeList")
+  linkWithShips                 LinkWithShip[]                 @relation("LinkWithShipLinkableShipTypeList")
+  proximityTraps                ProximityTrap[]                @relation("ProximityTrapTriggerFilterTypeList")
+  systemWideEffects             SystemWideEffect[]             @relation("SystemWideEffectEligibleTypeList")
 }
 
 /// One include/exclude membership rule of a TypeList. `refId` is polymorphic
@@ -2429,11 +2627,14 @@ model TypeListEntry {
 
 /// An NPC corporation activity category (corporationActivities.yaml).
 model CorporationActivity {
-  corporationActivityId Int      @id
-  name                  String
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt()
-  isDeleted             Boolean  @default(false)
+  corporationActivityId           Int                @id
+  name                            String
+  createdAt                       DateTime           @default(now())
+  updatedAt                       DateTime           @updatedAt()
+  isDeleted                       Boolean            @default(false)
+  corporationsAsMainActivity      Corporation[]      @relation("CorporationMainActivity")
+  corporationsAsSecondaryActivity Corporation[]      @relation("CorporationSecondaryActivity")
+  stationOperations               StationOperation[] @relation("StationOperationActivity")
 }
 
 /// A Mercenary Den tactical operation (mercenaryTacticalOperations.yaml).
@@ -2445,8 +2646,8 @@ model MercenaryTacticalOperation {
   // so this always equals mercenaryTacticalOperationId: the SDE carried it as a
   // separate `dungeonID` field until build 3693310 (2026-11-13), when CCP
   // removed it as identical to the key. The ingest now fills it from the key.
-  // A plain id with no foreign key.
   dungeonId                    Int
+  dungeon                      Dungeon  @relation("MercenaryTacticalOperationDungeon", fields: [dungeonId], references: [dungeonId])
   anarchyImpact                Int
   developmentImpact            Int
   infomorphBonus               Int
@@ -2515,16 +2716,17 @@ model FreelanceJobSchemaTag {
 }
 
 // ---------------------------------------------------------------------------
-// Further SDE reference tables. Cross-entity references (types, attributes,
-// factions, groups, skills) are stored as plain integer ids without foreign
-// keys, to keep these niche tables from adding back-relations to the `Type`
-// model. They are normalized internally (composite keys / child tables).
+// Further SDE reference tables, normalized internally (composite keys / child
+// tables). Every id that names a row of another table is a foreign key; the few
+// that cannot be one say why on the model.
 // ---------------------------------------------------------------------------
 
 /// Maps a type to its compressed equivalent (compressibleTypes.yaml).
 model CompressibleType {
   typeId           Int      @id
+  type             Type     @relation("CompressibleTypeType", fields: [typeId], references: [typeId])
   compressedTypeId Int
+  compressedType   Type     @relation("CompressibleTypeCompressedType", fields: [compressedTypeId], references: [typeId])
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt()
   isDeleted        Boolean  @default(false)
@@ -2540,6 +2742,7 @@ model CharacterAttribute {
   shortDescription String
   notes            String
   iconId           Int?
+  icon             Icon?    @relation("CharacterAttributeIcon", fields: [iconId], references: [iconId])
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt()
   isDeleted        Boolean  @default(false)
@@ -2566,42 +2769,48 @@ model TranslationLanguage {
 
 /// A site archetype, grouping dungeons by theme (archetypes.yaml).
 model Archetype {
-  archetypeId Int      @id
+  archetypeId Int       @id
   title       String?
   description String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt()
-  isDeleted   Boolean  @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt()
+  isDeleted   Boolean   @default(false)
+  dungeons    Dungeon[] @relation("DungeonArchetype")
 }
 
 /// A named landmark in space (landmarks.yaml).
 model Landmark {
-  landmarkId  Int      @id
+  landmarkId  Int          @id
   name        String
   description String?
   iconId      Int?
+  icon        Icon?        @relation("LandmarkIcon", fields: [iconId], references: [iconId])
   // The solar system the landmark is located in, when applicable.
   locationId  Int?
+  solarSystem SolarSystem? @relation("LandmarkSolarSystem", fields: [locationId], references: [solarSystemId])
   positionX   Float
   positionY   Float
   positionZ   Float
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt()
-  isDeleted   Boolean  @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt()
+  isDeleted   Boolean      @default(false)
 }
 
 /// A secondary sun of a (binary) solar system (mapSecondarySuns.yaml).
 model MapSecondarySun {
-  secondarySunId     Int      @id
+  secondarySunId     Int         @id
   solarSystemId      Int
+  solarSystem        SolarSystem @relation("MapSecondarySunSolarSystem", fields: [solarSystemId], references: [solarSystemId])
   typeId             Int
+  type               Type        @relation("MapSecondarySunType", fields: [typeId], references: [typeId])
   effectBeaconTypeId Int
+  effectBeaconType   Type        @relation("MapSecondarySunEffectBeaconType", fields: [effectBeaconTypeId], references: [typeId])
   positionX          Float
   positionY          Float
   positionZ          Float
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt()
-  isDeleted          Boolean  @default(false)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt()
+  isDeleted          Boolean     @default(false)
 
   @@index([solarSystemId])
 }
@@ -2609,8 +2818,10 @@ model MapSecondarySun {
 /// A sovereignty hub upgrade (sovereigntyUpgrades.yaml).
 model SovereigntyUpgrade {
   typeId                 Int      @id
+  type                   Type     @relation("SovereigntyUpgradeType", fields: [typeId], references: [typeId])
   mutuallyExclusiveGroup String
   fuelTypeId             Int?
+  fuelType               Type?    @relation("SovereigntyUpgradeFuelType", fields: [fuelTypeId], references: [typeId])
   fuelHourlyUpkeep       Int?
   fuelStartupCost        Int?
   powerAllocation        Int?
@@ -2627,12 +2838,14 @@ model SovereigntyUpgrade {
 /// 3693310 (2026-11-13) the file writes the others out as 0 rather than omitting
 /// them, so on a planet `power` and `workforce` are both set and "provides
 /// power" means `power > 0`, not `power IS NOT NULL`. Stars carry `power` only,
-/// so their `workforce` stays null.
+/// so their `workforce` stays null. Because `planetId` can be a star, it is not a
+/// foreign key.
 model PlanetResource {
   planetId                 Int      @id
   power                    Int?
   workforce                Int?
   reagentTypeId            Int?
+  reagentType              Type?    @relation("PlanetResourceReagentType", fields: [reagentTypeId], references: [typeId])
   reagentAmountPerCycle    Int?
   reagentCyclePeriod       Int?
   reagentSecuredCapacity   Int?
@@ -2652,7 +2865,9 @@ enum TypeBonusKind {
 /// Per-type trait/bonus header (typeBonus.yaml).
 model TypeBonus {
   typeId    Int             @id
+  type      Type            @relation("TypeBonusType", fields: [typeId], references: [typeId])
   iconId    Int?
+  icon      Icon?           @relation("TypeBonusIcon", fields: [iconId], references: [iconId])
   lines     TypeBonusLine[]
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt()
@@ -2660,7 +2875,8 @@ model TypeBonus {
 }
 
 /// One trait/bonus line of a type (typeBonus.yaml role/skill/misc bonuses).
-/// `skillTypeId` is 0 for role and misc bonuses; `sequence` preserves order.
+/// `skillTypeId` is 0 for role and misc bonuses, so it is not a foreign key;
+/// `sequence` preserves order.
 model TypeBonusLine {
   typeId      Int
   typeBonus   TypeBonus     @relation(fields: [typeId], references: [typeId])
@@ -2671,6 +2887,7 @@ model TypeBonusLine {
   bonusText   String?
   importance  Int?
   unitId      Int?
+  unit        DogmaUnit?    @relation("TypeBonusLineUnit", fields: [unitId], references: [unitId])
   /// Whether a misc trait line is an upside or a drawback (typeBonus.yaml
   /// `miscBonuses[].isPositive`). Only ever set on `misc` lines.
   isPositive  Boolean?
@@ -2685,11 +2902,14 @@ model TypeBonusLine {
 /// `sequence` preserves order (a resourceTypeId can repeat across factions).
 model ControlTowerResource {
   controlTowerTypeId Int
+  controlTowerType   Type     @relation("ControlTowerResourceControlTowerType", fields: [controlTowerTypeId], references: [typeId])
   sequence           Int
   purpose            Int
   quantity           Int
   resourceTypeId     Int
+  resourceType       Type     @relation("ControlTowerResourceResourceType", fields: [resourceTypeId], references: [typeId])
   factionId          Int?
+  faction            Faction? @relation("ControlTowerResourceFaction", fields: [factionId], references: [factionId])
   minSecurityLevel   Float?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt()
@@ -2702,6 +2922,7 @@ model ControlTowerResource {
 /// type mappings live in the child tables.
 model DynamicItemAttribute {
   mutaplasmidTypeId Int                           @id
+  mutaplasmidType   Type                          @relation("DynamicItemAttributeMutaplasmidType", fields: [mutaplasmidTypeId], references: [typeId])
   ranges            DynamicItemAttributeRange[]
   mappings          DynamicItemAttributeMapping[]
   createdAt         DateTime                      @default(now())
@@ -2714,6 +2935,7 @@ model DynamicItemAttributeRange {
   mutaplasmidTypeId Int
   mutaplasmid       DynamicItemAttribute @relation(fields: [mutaplasmidTypeId], references: [mutaplasmidTypeId])
   attributeId       Int
+  attribute         DogmaAttribute       @relation("DynamicItemAttributeRangeAttribute", fields: [attributeId], references: [attributeId])
   min               Float
   max               Float
   /// Per-mutaplasmid override of the attribute's good/bad polarity
@@ -2731,7 +2953,9 @@ model DynamicItemAttributeMapping {
   mutaplasmidTypeId Int
   mutaplasmid       DynamicItemAttribute @relation(fields: [mutaplasmidTypeId], references: [mutaplasmidTypeId])
   resultingTypeId   Int
+  resultingType     Type                 @relation("DynamicItemAttributeMappingResultingType", fields: [resultingTypeId], references: [typeId])
   applicableTypeId  Int
+  applicableType    Type                 @relation("DynamicItemAttributeMappingApplicableType", fields: [applicableTypeId], references: [typeId])
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt()
   isDeleted         Boolean              @default(false)
@@ -2749,16 +2973,21 @@ enum DbuffModifierKind {
 
 /// A dynamic buff collection (dbuffCollections.yaml).
 model DbuffCollection {
-  dbuffCollectionId    Int             @id
-  aggregateMode        String
-  developerDescription String
-  displayName          String?
-  operationName        String
-  showOutputValueInUI  String
-  modifiers            DbuffModifier[]
-  createdAt            DateTime        @default(now())
-  updatedAt            DateTime        @updatedAt()
-  isDeleted            Boolean         @default(false)
+  dbuffCollectionId            Int                           @id
+  aggregateMode                String
+  developerDescription         String
+  displayName                  String?
+  operationName                String
+  showOutputValueInUI          String
+  modifiers                    DbuffModifier[]
+  createdAt                    DateTime                      @default(now())
+  updatedAt                    DateTime                      @updatedAt()
+  isDeleted                    Boolean                       @default(false)
+  linkWithShipDbuffs           LinkWithShipDbuff[]           @relation("LinkWithShipDbuffDbuffCollection")
+  proximityTrapDbuffs          ProximityTrapDbuff[]          @relation("ProximityTrapDbuffDbuffCollection")
+  appliedProximityEffectDbuffs AppliedProximityEffectDbuff[] @relation("AppliedProximityEffectDbuffDbuffCollection")
+  systemDbuffEmitterDbuffs     SystemDbuffEmitterDbuff[]     @relation("SystemDbuffEmitterDbuffDbuffCollection")
+  systemWideEffectDbuffs       SystemWideEffectDbuff[]       @relation("SystemWideEffectDbuffDbuffCollection")
 }
 
 /// One modifier of a dbuff collection. `groupId`/`skillId` are set only for the
@@ -2769,8 +2998,11 @@ model DbuffModifier {
   kind              DbuffModifierKind
   sequence          Int
   dogmaAttributeId  Int
+  dogmaAttribute    DogmaAttribute    @relation("DbuffModifierDogmaAttribute", fields: [dogmaAttributeId], references: [attributeId])
   groupId           Int?
+  group             Group?            @relation("DbuffModifierGroup", fields: [groupId], references: [groupId])
   skillId           Int?
+  skillType         Type?             @relation("DbuffModifierSkillType", fields: [skillId], references: [typeId])
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt()
   isDeleted         Boolean           @default(false)
@@ -2795,6 +3027,7 @@ model PlanetSchematicType {
   planetSchematicId Int
   planetSchematic   PlanetSchematic @relation(fields: [planetSchematicId], references: [planetSchematicId])
   typeId            Int
+  type              Type            @relation("PlanetSchematicTypeType", fields: [typeId], references: [typeId])
   isInput           Boolean
   quantity          Int
   createdAt         DateTime        @default(now())
@@ -2809,6 +3042,7 @@ model PlanetSchematicPin {
   planetSchematicId Int
   planetSchematic   PlanetSchematic @relation(fields: [planetSchematicId], references: [planetSchematicId])
   pinTypeId         Int
+  pinType           Type            @relation("PlanetSchematicPinPinType", fields: [pinTypeId], references: [typeId])
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt()
   isDeleted         Boolean         @default(false)
@@ -2818,16 +3052,19 @@ model PlanetSchematicPin {
 
 /// A dungeon / encounter site definition (dungeons.yaml).
 model Dungeon {
-  dungeonId           Int                  @id
-  name                String
-  description         String?
-  gameplayDescription String?
-  archetypeId         Int
-  factionId           Int?
-  allowedShips        DungeonAllowedShip[]
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt()
-  isDeleted           Boolean              @default(false)
+  dungeonId                   Int                          @id
+  name                        String
+  description                 String?
+  gameplayDescription         String?
+  archetypeId                 Int
+  archetype                   Archetype                    @relation("DungeonArchetype", fields: [archetypeId], references: [archetypeId])
+  factionId                   Int?
+  faction                     Faction?                     @relation("DungeonFaction", fields: [factionId], references: [factionId])
+  allowedShips                DungeonAllowedShip[]
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @updatedAt()
+  isDeleted                   Boolean                      @default(false)
+  mercenaryTacticalOperations MercenaryTacticalOperation[] @relation("MercenaryTacticalOperationDungeon")
 
   @@index([archetypeId])
 }
@@ -2835,12 +3072,12 @@ model Dungeon {
 /// A type list naming the ships allowed into a dungeon (dungeons.yaml
 /// `allowedShipsList`). Despite the YAML key, every value is a typeLists.yaml id
 /// ("Dungeon Ship Restrictions […]"), never a ship type id; the ships are that
-/// list's members. A plain id with no relation, like the other cross-entity ids
-/// of the SDE reference tables.
+/// list's members.
 model DungeonAllowedShip {
   dungeonId  Int
   dungeon    Dungeon  @relation(fields: [dungeonId], references: [dungeonId])
   typeListId Int
+  typeList   TypeList @relation("DungeonAllowedShipTypeList", fields: [typeListId], references: [typeListId])
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt()
   isDeleted  Boolean  @default(false)
@@ -2863,6 +3100,7 @@ model CloneGradeSkill {
   cloneGradeId Int
   cloneGrade   CloneGrade @relation(fields: [cloneGradeId], references: [cloneGradeId])
   skillTypeId  Int
+  skillType    Type       @relation("CloneGradeSkillSkillType", fields: [skillTypeId], references: [typeId])
   level        Int
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt()
@@ -2873,10 +3111,11 @@ model CloneGradeSkill {
 
 /// A station operation type (stationOperations.yaml). The `operationName` is also
 /// used (by the stations ingest) to build `Station.name`; this captures the full
-/// operation definition. Cross-entity ids are plain integers (no foreign keys).
+/// operation definition.
 model StationOperation {
   stationOperationId  Int                           @id
   activityId          Int
+  activity            CorporationActivity           @relation("StationOperationActivity", fields: [activityId], references: [corporationActivityId])
   operationName       String
   description         String?
   border              Float
@@ -2891,6 +3130,7 @@ model StationOperation {
   createdAt           DateTime                      @default(now())
   updatedAt           DateTime                      @updatedAt()
   isDeleted           Boolean                       @default(false)
+  stations            Station[]                     @relation("StationOperation")
 }
 
 /// A service offered by a station operation (stationOperations.yaml `services`).
@@ -2898,6 +3138,7 @@ model StationOperationService {
   stationOperationId Int
   stationOperation   StationOperation @relation(fields: [stationOperationId], references: [stationOperationId])
   serviceId          Int
+  service            StationService   @relation("StationOperationServiceService", fields: [serviceId], references: [stationServiceId])
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt()
   isDeleted          Boolean          @default(false)
@@ -2911,7 +3152,9 @@ model StationOperationStationType {
   stationOperationId Int
   stationOperation   StationOperation @relation(fields: [stationOperationId], references: [stationOperationId])
   raceId             Int
+  race               Race             @relation("StationOperationStationTypeRace", fields: [raceId], references: [raceId])
   stationTypeId      Int
+  stationType        Type             @relation("StationOperationStationTypeStationType", fields: [stationTypeId], references: [typeId])
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt()
   isDeleted          Boolean          @default(false)
@@ -2936,30 +3179,41 @@ model Mission {
   name                                 String
   /// factions.yaml id of the mission's faction.
   factionId                            Int?
+  faction                              Faction?               @relation("MissionFaction", fields: [factionId], references: [factionId])
   /// npcCorporations.yaml id of the offering corporation.
   corporationId                        Int?
+  corporation                          Corporation?           @relation("MissionCorporation", fields: [corporationId], references: [corporationId])
   /// agentTypes.yaml id.
   agentTypeId                          Int?
+  agentType                            AgentType?             @relation("MissionAgentType", fields: [agentTypeId], references: [agentTypeId])
   expirationTime                       Int?
   hasStandingRewards                   Boolean?
   /// types.yaml id of the gift handed over when the mission is offered.
   initialAgentGiftTypeId               Int?
+  initialAgentGiftType                 Type?                  @relation("MissionInitialAgentGiftType", fields: [initialAgentGiftTypeId], references: [typeId])
   initialAgentGiftQuantity             Int?
   // killMission.*
+  /// Not a foreign key: missions name about 1,600 dungeons that dungeons.yaml
+  /// does not describe.
   killDungeonId                        Int?
   killObjectiveTypeId                  Int?
+  killObjectiveType                    Type?                  @relation("MissionKillObjectiveType", fields: [killObjectiveTypeId], references: [typeId])
   killObjectiveQuantity                Int?
   /// Despite the name, `killMission.dropItemInMissionContainer` is a types.yaml
   /// id (the item dropped in the mission container), never a boolean.
   killDropItemInMissionContainerTypeId Int?
+  killDropItemInMissionContainerType   Type?                  @relation("MissionKillDropItemInMissionContainerType", fields: [killDropItemInMissionContainerTypeId], references: [typeId])
   // courierMission.*
   courierObjectiveTypeId               Int?
+  courierObjectiveType                 Type?                  @relation("MissionCourierObjectiveType", fields: [courierObjectiveTypeId], references: [typeId])
   courierObjectiveQuantity             Int?
   courierObjectiveSingleton            Boolean?
   // missionRewards.*
   rewardTypeId                         Int?
+  rewardType                           Type?                  @relation("MissionRewardType", fields: [rewardTypeId], references: [typeId])
   rewardQuantity                       Int?
   bonusRewardTypeId                    Int?
+  bonusRewardType                      Type?                  @relation("MissionBonusRewardType", fields: [bonusRewardTypeId], references: [typeId])
   bonusRewardQuantity                  Int?
   bonusTimeInterval                    Int?
   messages                             MissionMessage[]
@@ -2968,6 +3222,8 @@ model Mission {
   createdAt                            DateTime               @default(now())
   updatedAt                            DateTime               @updatedAt()
   isDeleted                            Boolean                @default(false)
+  epicArcMissionsAsFailMission         EpicArcMission[]       @relation("EpicArcMissionFailMission")
+  epicArcMissionNexts                  EpicArcMissionNext[]   @relation("EpicArcMissionNextNextMission")
 
   @@index([factionId])
   @@index([corporationId])
@@ -2994,6 +3250,7 @@ model MissionExtraStanding {
   missionId Int
   mission   Mission  @relation(fields: [missionId], references: [missionId])
   factionId Int
+  faction   Faction  @relation("MissionExtraStandingFaction", fields: [factionId], references: [factionId])
   value     Float
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt()
@@ -3008,8 +3265,10 @@ model EpicArc {
   name               String
   /// factions.yaml id.
   factionId          Int?
+  faction            Faction?         @relation("EpicArcFaction", fields: [factionId], references: [factionId])
   /// icons.yaml id.
   iconId             Int?
+  icon               Icon?            @relation("EpicArcIcon", fields: [iconId], references: [iconId])
   arcRestartInterval Int?
   missions           EpicArcMission[]
   createdAt          DateTime         @default(now())
@@ -3027,7 +3286,9 @@ model EpicArcMission {
   mission       Mission              @relation(fields: [missionId], references: [missionId])
   /// npcCharacters.yaml id of the agent offering this step.
   agentId       Int?
+  agent         Agent?               @relation("EpicArcMissionAgent", fields: [agentId], references: [characterId])
   failMissionId Int?
+  failMission   Mission?             @relation("EpicArcMissionFailMission", fields: [failMissionId], references: [missionId])
   nextMissions  EpicArcMissionNext[]
   createdAt     DateTime             @default(now())
   updatedAt     DateTime             @updatedAt()
@@ -3044,6 +3305,7 @@ model EpicArcMissionNext {
   missionId      Int
   epicArcMission EpicArcMission @relation(fields: [epicArcId, missionId], references: [epicArcId, missionId])
   nextMissionId  Int
+  nextMission    Mission        @relation("EpicArcMissionNextNextMission", fields: [nextMissionId], references: [missionId])
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt()
   isDeleted      Boolean        @default(false)
@@ -3061,18 +3323,22 @@ model EpicArcMissionNext {
 
 /// A ship-tree attribute such as Armor or Shield (shipTreeElements.yaml).
 model ShipTreeElement {
-  shipTreeElementId Int      @id
-  name              String
-  description       String?
-  icon              String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt()
-  isDeleted         Boolean  @default(false)
+  shipTreeElementId       Int                      @id
+  name                    String
+  description             String?
+  icon                    String?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt()
+  isDeleted               Boolean                  @default(false)
+  shipTreeFactionElements ShipTreeFactionElement[] @relation("ShipTreeFactionElementShipTreeElement")
+  shipTreeGroupElements   ShipTreeGroupElement[]   @relation("ShipTreeGroupElementShipTreeElement")
+  typeElements            TypeElement[]            @relation("TypeElementShipTreeElement")
 }
 
 /// Per-faction ship-tree presentation (shipTreeFactions.yaml), keyed by faction.
 model ShipTreeFaction {
   factionId   Int                      @id
+  faction     Faction                  @relation("ShipTreeFactionFaction", fields: [factionId], references: [factionId])
   description String?
   icon        String?
   elements    ShipTreeFactionElement[]
@@ -3087,6 +3353,7 @@ model ShipTreeFactionElement {
   shipTreeFaction   ShipTreeFaction @relation(fields: [factionId], references: [factionId])
   slot              Int
   shipTreeElementId Int
+  shipTreeElement   ShipTreeElement @relation("ShipTreeFactionElementShipTreeElement", fields: [shipTreeElementId], references: [shipTreeElementId])
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt()
   isDeleted         Boolean         @default(false)
@@ -3116,12 +3383,13 @@ model ShipTreeGroup {
 /// An element shown for a ship-tree group (shipTreeGroups.yaml `elements`).
 model ShipTreeGroupElement {
   shipTreeGroupId   Int
-  shipTreeGroup     ShipTreeGroup @relation(fields: [shipTreeGroupId], references: [shipTreeGroupId])
+  shipTreeGroup     ShipTreeGroup   @relation(fields: [shipTreeGroupId], references: [shipTreeGroupId])
   slot              Int
   shipTreeElementId Int
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt()
-  isDeleted         Boolean       @default(false)
+  shipTreeElement   ShipTreeElement @relation("ShipTreeGroupElementShipTreeElement", fields: [shipTreeElementId], references: [shipTreeElementId])
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt()
+  isDeleted         Boolean         @default(false)
 
   @@id([shipTreeGroupId, slot])
 }
@@ -3132,7 +3400,9 @@ model ShipTreeGroupPreReqSkill {
   shipTreeGroupId Int
   shipTreeGroup   ShipTreeGroup @relation(fields: [shipTreeGroupId], references: [shipTreeGroupId])
   factionId       Int
+  faction         Faction       @relation("ShipTreeGroupPreReqSkillFaction", fields: [factionId], references: [factionId])
   skillTypeId     Int
+  skillType       Type          @relation("ShipTreeGroupPreReqSkillSkillType", fields: [skillTypeId], references: [typeId])
   level           Int?
   display         Boolean?
   createdAt       DateTime      @default(now())
@@ -3145,11 +3415,13 @@ model ShipTreeGroupPreReqSkill {
 /// The ship-tree elements shown for a specific type (typeElements.yaml).
 model TypeElement {
   typeId            Int
+  type              Type            @relation("TypeElementType", fields: [typeId], references: [typeId])
   slot              Int
   shipTreeElementId Int
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt()
-  isDeleted         Boolean  @default(false)
+  shipTreeElement   ShipTreeElement @relation("TypeElementShipTreeElement", fields: [shipTreeElementId], references: [shipTreeElementId])
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt()
+  isDeleted         Boolean         @default(false)
 
   @@id([typeId, slot])
 }
@@ -3163,7 +3435,7 @@ model TypeElement {
 /// and `SkinMaterial.materialSetId` point at. The four RGBA colour objects are
 /// flattened into prefixed columns, as MetaGroup does for `color`.
 model GraphicMaterialSet {
-  materialSetId   Int       @id
+  materialSetId   Int            @id
   description     String?
   sofFactionName  String?
   sofRaceHint     String?
@@ -3192,9 +3464,10 @@ model GraphicMaterialSet {
   colorWindowB    Float?
   colorWindowA    Float?
   graphics        Graphic[]
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt()
-  isDeleted       Boolean   @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt()
+  isDeleted       Boolean        @default(false)
+  skinMaterials   SkinMaterial[] @relation("SkinMaterialMaterialSet")
 }
 
 // ---------------------------------------------------------------------------
@@ -3214,6 +3487,7 @@ model MilitaryCampaign {
   targetProgress     BigInt?
   /// factions.yaml id of the issuing faction (`issuer.factionID`).
   issuerFactionId    Int?
+  issuerFaction      Faction?                     @relation("MilitaryCampaignIssuerFaction", fields: [issuerFactionId], references: [factionId])
   annotations        MilitaryCampaignAnnotation[]
   objectives         MilitaryCampaignObjective[]
   createdAt          DateTime                     @default(now())
@@ -3258,8 +3532,10 @@ model MilitaryCampaignObjective {
   maxProgressPerParticipant       BigInt?
   /// npcCharacters.yaml id.
   presentingCharacterId           Int?
+  presentingCharacter             Character?                           @relation("MilitaryCampaignObjectivePresentingCharacter", fields: [presentingCharacterId], references: [characterId])
   /// npcCorporations.yaml id (`issuer.corporationID`).
   issuerCorporationId             Int?
+  issuerCorporation               Corporation?                         @relation("MilitaryCampaignObjectiveIssuerCorporation", fields: [issuerCorporationId], references: [corporationId])
   // rewards.isk / rewards.lp / rewards.standing. The `*ProgressInterval`
   // columns are measured in the same unit as `targetProgress` above ("pay
   // `amountPerInterval` for every `progressInterval` of progress"), so they
@@ -3267,16 +3543,20 @@ model MilitaryCampaignObjective {
   iskAmountPerInterval            Float?
   iskProgressInterval             BigInt?
   iskIssuerCorporationId          Int?
+  iskIssuerCorporation            Corporation?                         @relation("MilitaryCampaignObjectiveIskIssuerCorporation", fields: [iskIssuerCorporationId], references: [corporationId])
   lpAmountPerInterval             Float?
   lpProgressInterval              BigInt?
   lpIssuerCorporationId           Int?
+  lpIssuerCorporation             Corporation?                         @relation("MilitaryCampaignObjectiveLpIssuerCorporation", fields: [lpIssuerCorporationId], references: [corporationId])
   standingGainPercentPerInterval  Float?
   standingProgressInterval        BigInt?
   /// The standing reward's issuer is a FACTION, not a corporation: CCP ships
   /// `rewards.standing.issuer.factionID` (isk/lp use `issuer.corporationID`).
   standingIssuerFactionId         Int?
+  standingIssuerFaction           Faction?                             @relation("MilitaryCampaignObjectiveStandingIssuerFaction", fields: [standingIssuerFactionId], references: [factionId])
   // annotations.*
   requiredEnlistmentWithFactionId Int?
+  requiredEnlistmentWithFaction   Faction?                             @relation("MilitaryCampaignObjectiveRequiredEnlistmentWithFaction", fields: [requiredEnlistmentWithFactionId], references: [factionId])
   restrictionTooltip              String?
   warning1                        String?
   warning2                        String?
@@ -3348,13 +3628,14 @@ model MilitaryCampaignObjectiveParameterValue {
 /// A SKINR component category — Material, Pattern, Metallic
 /// (skinrComponentCategories.yaml). `name` is a plain internal string here.
 model SkinrComponentCategory {
-  skinrComponentCategoryId Int                        @id
-  name                     String
-  components               SkinrComponent[]
-  pointValues              SkinrComponentPointValue[]
-  createdAt                DateTime                   @default(now())
-  updatedAt                DateTime                   @updatedAt()
-  isDeleted                Boolean                    @default(false)
+  skinrComponentCategoryId   Int                        @id
+  name                       String
+  components                 SkinrComponent[]
+  pointValues                SkinrComponentPointValue[]
+  createdAt                  DateTime                   @default(now())
+  updatedAt                  DateTime                   @updatedAt()
+  isDeleted                  Boolean                    @default(false)
+  skinrSlotAllowedCategories SkinrSlotAllowedCategory[] @relation("SkinrSlotAllowedCategorySkinrComponentCategory")
 }
 
 /// A SKINR component rarity tier (skinrComponentRarities.yaml).
@@ -3402,6 +3683,7 @@ model SkinrComponent {
   projectionTypeV          String?
   /// sequenceBinder.itemTypeID / .count — the item and quantity consumed.
   sequenceBinderItemTypeId Int?
+  sequenceBinderItemType   Type?                  @relation("SkinrComponentSequenceBinderItemType", fields: [sequenceBinderItemTypeId], references: [typeId])
   sequenceBinderCount      Int?
   associatedTypes          SkinrComponentType[]
   createdAt                DateTime               @default(now())
@@ -3418,6 +3700,7 @@ model SkinrComponentType {
   skinrComponentId   Int
   skinrComponent     SkinrComponent @relation(fields: [skinrComponentId], references: [skinrComponentId])
   typeId             Int
+  type               Type           @relation("SkinrComponentTypeType", fields: [typeId], references: [typeId])
   /// -1 means unlimited uses.
   licenseUsesGranted Int?
   createdAt          DateTime       @default(now())
@@ -3457,6 +3740,7 @@ model SkinrSlot {
   createdAt                  DateTime                     @default(now())
   updatedAt                  DateTime                     @updatedAt()
   isDeleted                  Boolean                      @default(false)
+  skinrFactionSlotMaterials  SkinrFactionSlotMaterial[]   @relation("SkinrFactionSlotMaterialSkinrSlot")
 
   @@index([skinrSlotCategoryId])
 }
@@ -3465,11 +3749,12 @@ model SkinrSlot {
 /// (skinrSlots.yaml `allowedDesignComponentCategories[]`).
 model SkinrSlotAllowedCategory {
   skinrSlotId              Int
-  skinrSlot                SkinrSlot @relation(fields: [skinrSlotId], references: [skinrSlotId])
+  skinrSlot                SkinrSlot              @relation(fields: [skinrSlotId], references: [skinrSlotId])
   skinrComponentCategoryId Int
-  createdAt                DateTime  @default(now())
-  updatedAt                DateTime  @updatedAt()
-  isDeleted                Boolean   @default(false)
+  skinrComponentCategory   SkinrComponentCategory @relation("SkinrSlotAllowedCategorySkinrComponentCategory", fields: [skinrComponentCategoryId], references: [skinrComponentCategoryId])
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt()
+  isDeleted                Boolean                @default(false)
 
   @@id([skinrSlotId, skinrComponentCategoryId])
 }
@@ -3508,6 +3793,7 @@ model SkinrSlotConfigurationShip {
   skinrSlotConfigurationId Int
   configuration            SkinrSlotConfiguration @relation(fields: [skinrSlotConfigurationId], references: [skinrSlotConfigurationId])
   typeId                   Int
+  type                     Type                   @relation("SkinrSlotConfigurationShipType", fields: [typeId], references: [typeId])
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt()
   isDeleted                Boolean                @default(false)
@@ -3544,6 +3830,7 @@ model NpcCorporationAllowedRace {
   corporationId Int
   corporation   Corporation @relation(fields: [corporationId], references: [corporationId])
   raceId        Int
+  race          Race        @relation("NpcCorporationAllowedRaceRace", fields: [raceId], references: [raceId])
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt()
   isDeleted     Boolean     @default(false)
@@ -3567,15 +3854,17 @@ model NpcCorporationLpOfferTable {
 /// npcCorporationDivisions.yaml id.
 model NpcCorporationDivisionSlot {
   corporationId            Int
-  corporation              Corporation @relation(fields: [corporationId], references: [corporationId])
+  corporation              Corporation            @relation(fields: [corporationId], references: [corporationId])
   npcCorporationDivisionId Int
+  npcCorporationDivision   NpcCorporationDivision @relation("NpcCorporationDivisionSlotNpcCorporationDivision", fields: [npcCorporationDivisionId], references: [npcCorporationDivisionId])
   divisionNumber           Int?
   /// npcCharacters.yaml id of the division leader.
   leaderId                 Int?
+  leader                   Character?             @relation("NpcCorporationDivisionSlotLeader", fields: [leaderId], references: [characterId])
   size                     Int?
-  createdAt                DateTime    @default(now())
-  updatedAt                DateTime    @updatedAt()
-  isDeleted                Boolean     @default(false)
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt()
+  isDeleted                Boolean                @default(false)
 
   @@id([corporationId, npcCorporationDivisionId])
 }
@@ -3600,6 +3889,7 @@ model NpcCorporationTrade {
   corporationId Int
   corporation   Corporation @relation(fields: [corporationId], references: [corporationId])
   typeId        Int
+  type          Type        @relation("NpcCorporationTradeType", fields: [typeId], references: [typeId])
   value         Float
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt()
@@ -3632,6 +3922,7 @@ model FactionMemberRace {
   factionId Int
   faction   Faction  @relation(fields: [factionId], references: [factionId])
   raceId    Int
+  race      Race     @relation("FactionMemberRaceRace", fields: [raceId], references: [raceId])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt()
   isDeleted Boolean  @default(false)
@@ -3645,6 +3936,7 @@ model SolarSystemDisallowedAnchorCategory {
   solarSystemId Int
   solarSystem   SolarSystem @relation(fields: [solarSystemId], references: [solarSystemId])
   categoryId    Int
+  category      Category    @relation("SolarSystemDisallowedAnchorCategoryCategory", fields: [categoryId], references: [categoryId])
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt()
   isDeleted     Boolean     @default(false)
@@ -3658,6 +3950,7 @@ model SolarSystemDisallowedAnchorGroup {
   solarSystemId Int
   solarSystem   SolarSystem @relation(fields: [solarSystemId], references: [solarSystemId])
   groupId       Int
+  group         Group       @relation("SolarSystemDisallowedAnchorGroupGroup", fields: [groupId], references: [groupId])
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt()
   isDeleted     Boolean     @default(false)
@@ -3672,12 +3965,9 @@ model SolarSystemDisallowedAnchorGroup {
 // rest are new or newly-exported gameplay config. Two conventions hold across
 // the whole section, both inherited from the earlier reference-table batch:
 //
-//   * Cross-FILE ids are plain `Int` columns with no Prisma relation — a type,
-//     faction, group, category, dogma-attribute or type-list id is stored as a
-//     number. That keeps the already-huge `Type` and `Faction` models from
-//     growing a dozen more back-relations, and keeps each ingest independent of
-//     the others' order. Relations exist only between models fed by the SAME
-//     file.
+//   * Cross-file ids are foreign keys like any other. The ingests do not depend
+//     on each other's order: one that finds a referenced table missing rows runs
+//     the job that fills it first (background-jobs `helpers/references.ts`).
 //   * `{ dbuffCollectionId -> value }` maps get one child table per source file
 //     rather than a single polymorphic table. The five sources are all keyed by
 //     `typeId`, so a shared table could not be soft-deleted correctly: the
@@ -3725,15 +4015,16 @@ model NotificationType {
 /// shown under in the corporation UI. `appliesTo` / `appliesToGrantable` name
 /// the ESI member-roles fields the group's roles are read from.
 model CorporationRoleGroup {
-  corporationRoleGroupId Int      @id
-  name                   String
-  appliesTo              String
-  appliesToGrantable     String
-  isDivisional           Boolean
-  isLocational           Boolean
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt()
-  isDeleted              Boolean  @default(false)
+  corporationRoleGroupId      Int                          @id
+  name                        String
+  appliesTo                   String
+  appliesToGrantable          String
+  isDivisional                Boolean
+  isLocational                Boolean
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @updatedAt()
+  isDeleted                   Boolean                      @default(false)
+  corporationRoleGroupMembers CorporationRoleGroupMember[] @relation("CorporationRoleGroupMemberCorporationRoleGroup")
 }
 
 /// A corporation role (corporationRoles.yaml). `shortName` is the internal
@@ -3752,15 +4043,15 @@ model CorporationRole {
 }
 
 /// Membership of a role in a role group (corporationRoles.yaml
-/// `roleGroupIDs[]`). Only `corporationRoleGroupId` is cross-file, so it stays a
-/// plain column; the role side comes from this very file and is a real relation.
+/// `roleGroupIDs[]`).
 model CorporationRoleGroupMember {
   corporationRoleId      Int
-  role                   CorporationRole @relation(fields: [corporationRoleId], references: [corporationRoleId])
+  role                   CorporationRole      @relation(fields: [corporationRoleId], references: [corporationRoleId])
   corporationRoleGroupId Int
-  createdAt              DateTime        @default(now())
-  updatedAt              DateTime        @updatedAt()
-  isDeleted              Boolean         @default(false)
+  corporationRoleGroup   CorporationRoleGroup @relation("CorporationRoleGroupMemberCorporationRoleGroup", fields: [corporationRoleGroupId], references: [corporationRoleGroupId])
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt()
+  isDeleted              Boolean              @default(false)
 
   @@id([corporationRoleId, corporationRoleGroupId])
   @@index([corporationRoleGroupId])
@@ -3774,6 +4065,7 @@ model CorporationRoleGroupMember {
 /// the rest are QA fixtures and expired seasonal promotions.
 model ExpertSystem {
   typeId       Int                 @id
+  type         Type                @relation("ExpertSystemType", fields: [typeId], references: [typeId])
   internalName String
   durationDays Int
   hidden       Boolean
@@ -3791,6 +4083,7 @@ model ExpertSystemSkill {
   typeId       Int
   expertSystem ExpertSystem @relation(fields: [typeId], references: [typeId])
   skillTypeId  Int
+  skillType    Type         @relation("ExpertSystemSkillSkillType", fields: [skillTypeId], references: [typeId])
   level        Int
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt()
@@ -3807,6 +4100,7 @@ model ExpertSystemShip {
   typeId       Int
   expertSystem ExpertSystem @relation(fields: [typeId], references: [typeId])
   shipTypeId   Int
+  shipType     Type         @relation("ExpertSystemShipShipType", fields: [shipTypeId], references: [typeId])
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt()
   isDeleted    Boolean      @default(false)
@@ -3818,18 +4112,21 @@ model ExpertSystemShip {
 /// A fighter squadron ability (fighterAbilities.yaml) — the dictionary behind
 /// the three ability buttons on a fighter squadron.
 model FighterAbility {
-  fighterAbilityId  Int      @id
-  displayName       String
-  tooltipText       String?
+  fighterAbilityId     Int                  @id
+  displayName          String
+  tooltipText          String?
   /// `itemTargeted` | `pointTargeted` | `untargeted`.
-  targetMode        String
-  iconId            Int
-  turretGraphicId   Int?
-  disallowInHighSec Boolean
-  disallowInLowSec  Boolean
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt()
-  isDeleted         Boolean  @default(false)
+  targetMode           String
+  iconId               Int
+  icon                 Icon                 @relation("FighterAbilityIcon", fields: [iconId], references: [iconId])
+  turretGraphicId      Int?
+  turretGraphic        Graphic?             @relation("FighterAbilityTurretGraphic", fields: [turretGraphicId], references: [graphicId])
+  disallowInHighSec    Boolean
+  disallowInLowSec     Boolean
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt()
+  isDeleted            Boolean              @default(false)
+  typeFighterAbilities TypeFighterAbility[] @relation("TypeFighterAbilityFighterAbility")
 }
 
 /// One ability slot on one fighter hull (fighterAbilitiesByType.yaml). `slot` is
@@ -3841,14 +4138,16 @@ model FighterAbility {
 /// the cooldown and the magazine live only here.
 model TypeFighterAbility {
   typeId           Int
+  type             Type           @relation("TypeFighterAbilityType", fields: [typeId], references: [typeId])
   slot             Int
   fighterAbilityId Int
+  fighterAbility   FighterAbility @relation("TypeFighterAbilityFighterAbility", fields: [fighterAbilityId], references: [fighterAbilityId])
   cooldownSeconds  Int?
   chargeCount      Int?
   rearmTimeSeconds Int?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt()
-  isDeleted        Boolean  @default(false)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt()
+  isDeleted        Boolean        @default(false)
 
   @@id([typeId, slot])
   @@index([fighterAbilityId])
@@ -3859,31 +4158,34 @@ model TypeFighterAbility {
 /// industry files reference. `name`/`description` are plain developer strings,
 /// not localized.
 model IndustryActivity {
-  industryActivityId Int      @id
-  name               String
-  description        String
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt()
-  isDeleted          Boolean  @default(false)
+  industryActivityId    Int                    @id
+  name                  String
+  description           String
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt()
+  isDeleted             Boolean                @default(false)
+  industryAssemblyLines IndustryAssemblyLine[] @relation("IndustryAssemblyLineIndustryActivity")
 }
 
 /// An industry assembly line (industryAssemblyLines.yaml) — one production slot
 /// class, with the multipliers it applies. The `detailsPer*` children override
 /// the base multipliers for a specific group, category or type list.
 model IndustryAssemblyLine {
-  industryAssemblyLineId Int                            @id
-  name                   String
-  description            String?
-  industryActivityId     Int
-  baseMaterialMultiplier Float
-  baseTimeMultiplier     Float
-  baseCostMultiplier     Float?
-  groupDetails           IndustryAssemblyLineGroup[]
-  categoryDetails        IndustryAssemblyLineCategory[]
-  typeListDetails        IndustryAssemblyLineTypeList[]
-  createdAt              DateTime                       @default(now())
-  updatedAt              DateTime                       @updatedAt()
-  isDeleted              Boolean                        @default(false)
+  industryAssemblyLineId            Int                                @id
+  name                              String
+  description                       String?
+  industryActivityId                Int
+  industryActivity                  IndustryActivity                   @relation("IndustryAssemblyLineIndustryActivity", fields: [industryActivityId], references: [industryActivityId])
+  baseMaterialMultiplier            Float
+  baseTimeMultiplier                Float
+  baseCostMultiplier                Float?
+  groupDetails                      IndustryAssemblyLineGroup[]
+  categoryDetails                   IndustryAssemblyLineCategory[]
+  typeListDetails                   IndustryAssemblyLineTypeList[]
+  createdAt                         DateTime                           @default(now())
+  updatedAt                         DateTime                           @updatedAt()
+  isDeleted                         Boolean                            @default(false)
+  industryInstallationAssemblyLines IndustryInstallationAssemblyLine[] @relation("IndustryInstallationAssemblyLineIndustryAssemblyLine")
 
   @@index([industryActivityId])
 }
@@ -3893,6 +4195,7 @@ model IndustryAssemblyLineGroup {
   industryAssemblyLineId Int
   assemblyLine           IndustryAssemblyLine @relation(fields: [industryAssemblyLineId], references: [industryAssemblyLineId])
   groupId                Int
+  group                  Group                @relation("IndustryAssemblyLineGroupGroup", fields: [groupId], references: [groupId])
   materialMultiplier     Float
   timeMultiplier         Float
   costMultiplier         Float?
@@ -3910,6 +4213,7 @@ model IndustryAssemblyLineCategory {
   industryAssemblyLineId Int
   assemblyLine           IndustryAssemblyLine @relation(fields: [industryAssemblyLineId], references: [industryAssemblyLineId])
   categoryId             Int
+  category               Category             @relation("IndustryAssemblyLineCategoryCategory", fields: [categoryId], references: [categoryId])
   materialMultiplier     Float
   timeMultiplier         Float
   costMultiplier         Float?
@@ -3928,6 +4232,7 @@ model IndustryAssemblyLineTypeList {
   industryAssemblyLineId Int
   assemblyLine           IndustryAssemblyLine @relation(fields: [industryAssemblyLineId], references: [industryAssemblyLineId])
   typeListId             Int
+  typeList               TypeList             @relation("IndustryAssemblyLineTypeListTypeList", fields: [typeListId], references: [typeListId])
   materialMultiplier     Float
   timeMultiplier         Float
   costMultiplier         Float?
@@ -3945,10 +4250,12 @@ model IndustryAssemblyLineTypeList {
 /// of installation types is `SELECT DISTINCT typeId`.
 model IndustryInstallationAssemblyLine {
   typeId                 Int
+  type                   Type                 @relation("IndustryInstallationAssemblyLineType", fields: [typeId], references: [typeId])
   industryAssemblyLineId Int
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt()
-  isDeleted              Boolean  @default(false)
+  industryAssemblyLine   IndustryAssemblyLine @relation("IndustryInstallationAssemblyLineIndustryAssemblyLine", fields: [industryAssemblyLineId], references: [industryAssemblyLineId])
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt()
+  isDeleted              Boolean              @default(false)
 
   @@id([typeId, industryAssemblyLineId])
   @@index([industryAssemblyLineId])
@@ -3983,12 +4290,15 @@ enum IndustryModifierBucket {
 /// bucket is a list — 54 (type, activity, bucket) buckets already hold several
 /// entries, up to 7 — and the filter is what tells two entries apart. Leaving it
 /// out would let `ingestSdeCompositeTable` dedupe a future collision away
-/// silently, since it drops duplicate keys last-wins before the diff.
+/// silently, since it drops duplicate keys last-wins before the diff. Because of
+/// the 0, it is not a foreign key.
 model IndustryModifierSource {
   typeId                 Int
+  type                   Type                     @relation("IndustryModifierSourceType", fields: [typeId], references: [typeId])
   activity               IndustryModifierActivity
   bucket                 IndustryModifierBucket
   dogmaAttributeId       Int
+  dogmaAttribute         DogmaAttribute           @relation("IndustryModifierSourceDogmaAttribute", fields: [dogmaAttributeId], references: [attributeId])
   industryTargetFilterId Int
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt()
@@ -4017,6 +4327,7 @@ model IndustryTargetFilterGroup {
   industryTargetFilterId Int
   filter                 IndustryTargetFilter @relation(fields: [industryTargetFilterId], references: [industryTargetFilterId])
   groupId                Int
+  group                  Group                @relation("IndustryTargetFilterGroupGroup", fields: [groupId], references: [groupId])
   createdAt              DateTime             @default(now())
   updatedAt              DateTime             @updatedAt()
   isDeleted              Boolean              @default(false)
@@ -4031,6 +4342,7 @@ model IndustryTargetFilterCategory {
   industryTargetFilterId Int
   filter                 IndustryTargetFilter @relation(fields: [industryTargetFilterId], references: [industryTargetFilterId])
   categoryId             Int
+  category               Category             @relation("IndustryTargetFilterCategoryCategory", fields: [categoryId], references: [categoryId])
   createdAt              DateTime             @default(now())
   updatedAt              DateTime             @updatedAt()
   isDeleted              Boolean              @default(false)
@@ -4045,6 +4357,7 @@ model IndustryTargetFilterCategory {
 /// `linkableShipTypeListId` names.
 model LinkWithShip {
   typeId                       Int                 @id
+  type                         Type                @relation("LinkWithShipType", fields: [typeId], references: [typeId])
   applyPvpFlag                 Boolean
   canRelink                    Boolean
   characterEnergyCost          Float?
@@ -4054,6 +4367,7 @@ model LinkWithShip {
   linkDuration                 Int
   linkEffectGraphicIdOverride  Int
   linkableShipTypeListId       Int
+  linkableShipTypeList         TypeList            @relation("LinkWithShipLinkableShipTypeList", fields: [linkableShipTypeListId], references: [typeListId])
   maxLinkRange                 Int
   omegaOnly                    Boolean
   solarSystemInterferenceCost  Float?
@@ -4066,12 +4380,13 @@ model LinkWithShip {
 /// A dbuff the link applies (linkWithShip.yaml `dbuffs`).
 model LinkWithShipDbuff {
   typeId            Int
-  linkWithShip      LinkWithShip @relation(fields: [typeId], references: [typeId])
+  linkWithShip      LinkWithShip    @relation(fields: [typeId], references: [typeId])
   dbuffCollectionId Int
+  dbuffCollection   DbuffCollection @relation("LinkWithShipDbuffDbuffCollection", fields: [dbuffCollectionId], references: [dbuffCollectionId])
   value             Float
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt()
-  isDeleted         Boolean      @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt()
+  isDeleted         Boolean         @default(false)
 
   @@id([typeId, dbuffCollectionId])
   @@index([dbuffCollectionId])
@@ -4080,6 +4395,7 @@ model LinkWithShipDbuff {
 /// Metenox Moon Drill mining config (metenoxMoonDrill.yaml). A single row.
 model MetenoxMoonDrill {
   typeId                   Int      @id
+  type                     Type     @relation("MetenoxMoonDrillType", fields: [typeId], references: [typeId])
   miningCycleTime          Int
   miningEfficiency         Float
   reagentsConsumedPerCycle Int
@@ -4092,12 +4408,14 @@ model MetenoxMoonDrill {
 /// `triggerFilterTypeListId` points at `TypeList` — what sets the trap off.
 model ProximityTrap {
   typeId                  Int                  @id
+  type                    Type                 @relation("ProximityTrapType", fields: [typeId], references: [typeId])
   dbuffDuration           Int
   forceDecloakDuration    Int?
   resetDelay              Int?
   showPerimeterLights     Boolean
   triggerDelay            Int
   triggerFilterTypeListId Int
+  triggerFilterTypeList   TypeList             @relation("ProximityTrapTriggerFilterTypeList", fields: [triggerFilterTypeListId], references: [typeListId])
   triggerRange            Int
   dbuffs                  ProximityTrapDbuff[]
   createdAt               DateTime             @default(now())
@@ -4108,12 +4426,13 @@ model ProximityTrap {
 /// A dbuff a proximity trap applies (proximityTrap.yaml `dbuffs`).
 model ProximityTrapDbuff {
   typeId            Int
-  proximityTrap     ProximityTrap @relation(fields: [typeId], references: [typeId])
+  proximityTrap     ProximityTrap   @relation(fields: [typeId], references: [typeId])
   dbuffCollectionId Int
+  dbuffCollection   DbuffCollection @relation("ProximityTrapDbuffDbuffCollection", fields: [dbuffCollectionId], references: [dbuffCollectionId])
   value             Float
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt()
-  isDeleted         Boolean       @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt()
+  isDeleted         Boolean         @default(false)
 
   @@id([typeId, dbuffCollectionId])
   @@index([dbuffCollectionId])
@@ -4123,6 +4442,7 @@ model ProximityTrapDbuff {
 /// after `delaySeconds` (appliedProximityEffects.yaml).
 model AppliedProximityEffect {
   typeId       Int                           @id
+  type         Type                          @relation("AppliedProximityEffectType", fields: [typeId], references: [typeId])
   delaySeconds Int
   radius       Int
   dbuffs       AppliedProximityEffectDbuff[]
@@ -4136,6 +4456,7 @@ model AppliedProximityEffectDbuff {
   typeId            Int
   effect            AppliedProximityEffect @relation(fields: [typeId], references: [typeId])
   dbuffCollectionId Int
+  dbuffCollection   DbuffCollection        @relation("AppliedProximityEffectDbuffDbuffCollection", fields: [dbuffCollectionId], references: [dbuffCollectionId])
   value             Float
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt()
@@ -4149,12 +4470,14 @@ model AppliedProximityEffectDbuff {
 /// own index rather than by school, which is how the SDE ships it; today 12 of
 /// the 23 schools appear, each exactly once.
 model SchoolMap {
-  schoolMapId   Int      @id
+  schoolMapId   Int         @id
   schoolId      Int
+  school        School      @relation("SchoolMapSchool", fields: [schoolId], references: [schoolId])
   solarSystemId Int
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt()
-  isDeleted     Boolean  @default(false)
+  solarSystem   SolarSystem @relation("SchoolMapSolarSystem", fields: [solarSystemId], references: [solarSystemId])
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt()
+  isDeleted     Boolean     @default(false)
 
   @@index([schoolId])
 }
@@ -4169,14 +4492,19 @@ model School {
   characterDescription String?
   careerId             Int
   corporationId        Int
+  corporation          Corporation             @relation("SchoolCorporation", fields: [corporationId], references: [corporationId])
   raceId               Int
+  race                 Race                    @relation("SchoolRace", fields: [raceId], references: [raceId])
   iconId               Int?
+  icon                 Icon?                   @relation("SchoolIcon", fields: [iconId], references: [iconId])
   isStarterSpaceSchool Boolean?
   careerAgents         SchoolCareerAgent[]
   startingStations     SchoolStartingStation[]
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @updatedAt()
   isDeleted            Boolean                 @default(false)
+  agents               Agent[]                 @relation("AgentSchool")
+  schoolMaps           SchoolMap[]             @relation("SchoolMapSchool")
 }
 
 /// A career agent attached to a school (schools.yaml `careerAgents[]`).
@@ -4185,6 +4513,7 @@ model SchoolCareerAgent {
   schoolId  Int
   school    School   @relation(fields: [schoolId], references: [schoolId])
   agentId   Int
+  agent     Agent    @relation("SchoolCareerAgentAgent", fields: [agentId], references: [characterId])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt()
   isDeleted Boolean  @default(false)
@@ -4199,6 +4528,7 @@ model SchoolStartingStation {
   schoolId  Int
   school    School   @relation(fields: [schoolId], references: [schoolId])
   stationId Int
+  station   Station  @relation("SchoolStartingStationStation", fields: [stationId], references: [stationId])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt()
   isDeleted Boolean  @default(false)
@@ -4211,18 +4541,20 @@ model SchoolStartingStation {
 /// suggests for a career path. `description` is EVE-HTML and can carry
 /// `fitting:` links.
 model SkillPlan {
-  skillPlanId              Int                  @id
+  skillPlanId              Int                     @id
   internalName             String
   name                     String
   description              String
   careerPathId             Int?
   factionId                Int?
+  faction                  Faction?                @relation("SkillPlanFaction", fields: [factionId], references: [factionId])
   npcCorporationDivisionId Int?
+  npcCorporationDivision   NpcCorporationDivision? @relation("SkillPlanNpcCorporationDivision", fields: [npcCorporationDivisionId], references: [npcCorporationDivisionId])
   skills                   SkillPlanSkill[]
   milestones               SkillPlanMilestone[]
-  createdAt                DateTime             @default(now())
-  updatedAt                DateTime             @updatedAt()
-  isDeleted                Boolean              @default(false)
+  createdAt                DateTime                @default(now())
+  updatedAt                DateTime                @updatedAt()
+  isDeleted                Boolean                 @default(false)
 }
 
 /// One step of a skill plan's training queue
@@ -4233,6 +4565,7 @@ model SkillPlanSkill {
   skillPlanId Int
   skillPlan   SkillPlan @relation(fields: [skillPlanId], references: [skillPlanId])
   skillTypeId Int
+  skillType   Type      @relation("SkillPlanSkillSkillType", fields: [skillTypeId], references: [typeId])
   level       Int
   sequence    Int
   createdAt   DateTime  @default(now())
@@ -4249,6 +4582,7 @@ model SkillPlanMilestone {
   skillPlanId Int
   skillPlan   SkillPlan @relation(fields: [skillPlanId], references: [skillPlanId])
   typeId      Int
+  type        Type      @relation("SkillPlanMilestoneType", fields: [typeId], references: [typeId])
   level       Int?
   sequence    Int
   createdAt   DateTime  @default(now())
@@ -4263,11 +4597,14 @@ model SkillPlanMilestone {
 /// (skinrSlotsToMaterials.yaml — keyed by faction id, not by slot).
 model SkinrFactionSlotMaterial {
   factionId      Int
+  faction        Faction      @relation("SkinrFactionSlotMaterialFaction", fields: [factionId], references: [factionId])
   skinrSlotId    Int
+  skinrSlot      SkinrSlot    @relation("SkinrFactionSlotMaterialSkinrSlot", fields: [skinrSlotId], references: [skinrSlotId])
   skinMaterialId Int
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt()
-  isDeleted      Boolean  @default(false)
+  skinMaterial   SkinMaterial @relation("SkinrFactionSlotMaterialSkinMaterial", fields: [skinMaterialId], references: [skinMaterialId])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt()
+  isDeleted      Boolean      @default(false)
 
   @@id([factionId, skinrSlotId])
   @@index([skinrSlotId])
@@ -4278,11 +4615,13 @@ model SkinrFactionSlotMaterial {
 /// `StationService`; a negative threshold denies the service to anyone below it.
 model StationStandingsRestriction {
   factionId        Int
+  faction          Faction        @relation("StationStandingsRestrictionFaction", fields: [factionId], references: [factionId])
   stationServiceId Int
+  stationService   StationService @relation("StationStandingsRestrictionStationService", fields: [stationServiceId], references: [stationServiceId])
   minimumStanding  Float
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt()
-  isDeleted        Boolean  @default(false)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt()
+  isDeleted        Boolean        @default(false)
 
   @@id([factionId, stationServiceId])
   @@index([stationServiceId])
@@ -4292,6 +4631,7 @@ model StationStandingsRestriction {
 /// (systemDbuffEmitters.yaml).
 model SystemDbuffEmitter {
   typeId           Int                       @id
+  type             Type                      @relation("SystemDbuffEmitterType", fields: [typeId], references: [typeId])
   duration         Int
   interval         Int
   excludeProtected Boolean
@@ -4306,6 +4646,7 @@ model SystemDbuffEmitterDbuff {
   typeId            Int
   emitter           SystemDbuffEmitter @relation(fields: [typeId], references: [typeId])
   dbuffCollectionId Int
+  dbuffCollection   DbuffCollection    @relation("SystemDbuffEmitterDbuffDbuffCollection", fields: [dbuffCollectionId], references: [dbuffCollectionId])
   value             Float
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt()
@@ -4320,8 +4661,11 @@ model SystemDbuffEmitterDbuff {
 /// `eligibleTypeListId` points at `TypeList`: what the effect applies to.
 model SystemWideEffect {
   typeId             Int                     @id
+  type               Type                    @relation("SystemWideEffectType", fields: [typeId], references: [typeId])
   eligibleTypeListId Int?
+  eligibleTypeList   TypeList?               @relation("SystemWideEffectEligibleTypeList", fields: [eligibleTypeListId], references: [typeListId])
   environmentTypeId  Int?
+  environmentType    Type?                   @relation("SystemWideEffectEnvironmentType", fields: [environmentTypeId], references: [typeId])
   dbuffs             SystemWideEffectDbuff[]
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt()
@@ -4333,6 +4677,7 @@ model SystemWideEffectDbuff {
   typeId            Int
   effect            SystemWideEffect @relation(fields: [typeId], references: [typeId])
   dbuffCollectionId Int
+  dbuffCollection   DbuffCollection  @relation("SystemWideEffectDbuffDbuffCollection", fields: [dbuffCollectionId], references: [dbuffCollectionId])
   value             Float
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt()
@@ -4361,6 +4706,7 @@ model RaceSkill {
   raceId      Int
   race        Race     @relation(fields: [raceId], references: [raceId])
   skillTypeId Int
+  skillType   Type     @relation("RaceSkillSkillType", fields: [skillTypeId], references: [typeId])
   level       Int
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt()
@@ -4432,6 +4778,7 @@ model NpcCharacterSkill {
   characterId Int
   character   Character @relation(fields: [characterId], references: [characterId])
   typeId      Int
+  type        Type      @relation("NpcCharacterSkillType", fields: [typeId], references: [typeId])
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt()
   isDeleted   Boolean   @default(false)

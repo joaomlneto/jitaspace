@@ -49,6 +49,7 @@ export const ingestSdeBlueprints = defineJob<
   IngestSdeBlueprintsEventPayload["data"]
 >({
   id: "ingest-sde-blueprints",
+  fills: "Blueprint",
   name: "Ingest SDE Blueprints",
   description:
     "Download the SDE and ingest blueprints.yaml into the Blueprint tables (activity, materials, products, skills).",

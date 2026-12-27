@@ -2,11 +2,13 @@
 
 import type { Editor, EditorOptions } from "@tiptap/react";
 import type { DependencyList } from "react";
-import HardBreak from "@tiptap/extension-hard-break";
+// Named imports only from @tiptap/*. Under Node, the CommonJS build gets the
+// whole module object for a default import, and crashes on load.
+import { HardBreak } from "@tiptap/extension-hard-break";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Underline } from "@tiptap/extension-underline";
 import { useEditor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
+import { StarterKit } from "@tiptap/starter-kit";
 
 import { EveFontColor, EveLink } from "./Extensions";
 

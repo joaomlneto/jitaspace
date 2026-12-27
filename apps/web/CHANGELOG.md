@@ -1,5 +1,29 @@
 # @jitaspace/web
 
+## 2026-12-26-02
+
+- The Discord bot can now post incursion news to a channel: when an incursion spawns, starts mobilizing or withdrawing, its boss appears or leaves, and when it ends. Server admins turn it on with `/subscribe event:incursion`. ([#1034](https://github.com/joaomlneto/jitaspace/pull/1034))
+
+## 2026-12-26-01
+
+- Ships, items, solar systems, stations, planets, moons, stars and stargates keep showing their names and details now that EVE has retired its old universe API: JitaSpace reads them from CCP's new static-data service instead. Names of these now follow the language chosen in Settings without reloading. Station pages show the details from JitaSpace's own records, as EVE no longer serves live station data. ([#981](https://github.com/joaomlneto/jitaspace/pull/981))
+
+## 2026-12-25-04
+
+- Fixed item, bloodline and region pages arriving as an empty loading screen first: their content is in the page from the start again, for visitors and search engines. ([#1033](https://github.com/joaomlneto/jitaspace/pull/1033))
+
+## 2026-12-25-03
+
+- Planet, star and bloodline pages now arrive complete instead of loading in piece by piece, and search engines can read them. Planet pages also show the constellation and region, moon and asteroid belt counts, temperature, size, gravity and orbit; star pages list the planets around the star and give the age, radius and temperature with their units. Stars are called "Jita - Star" again on system pages. ([#1028](https://github.com/joaomlneto/jitaspace/pull/1028))
+
+## 2026-12-25-02
+
+- The Discord bot's `/notify` command is now three: `/subscribe` and `/unsubscribe` choose which JitaSpace updates are posted to a channel, and `/subscriptions` shows what is posted where (or, with `test`, sends a sample). ([#1027](https://github.com/joaomlneto/jitaspace/pull/1027))
+
+## 2026-12-25-01
+
+- Item, market and solar system pages now arrive complete: an item's description, group, category and attributes, and a system's planets, stargates and stations show immediately instead of loading in one by one, and search engines can read them. An item's description is now at the top of its Overview tab instead of in a tab of its own. A market page now also says what the item is: where it sits in the market, its group, category, volume and description. ([#1025](https://github.com/joaomlneto/jitaspace/pull/1025))
+
 ## 2026-12-14-03
 
 - Pages that need you to log in — EveMail, calendar, skills, assets, fittings, wallet, contacts and more — now explain what they do before you log in, instead of a "missing scopes" message, and can be found in search engines. Travel routes show their systems in the page title (for example "Jita → Amarr Route"). ([#1016](https://github.com/joaomlneto/jitaspace/pull/1016))

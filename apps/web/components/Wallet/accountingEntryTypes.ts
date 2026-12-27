@@ -138,6 +138,12 @@ export const accountingEntryTypes: Record<string, AccountingEntryType> = {
     description:
       "The type of the ISK transaction for rewards for contributions to the campaign objectives",
   },
+  campaign_objective_isk_reward_tax: {
+    id: 201,
+    name: "Campaign Objective Reward Tax",
+    description:
+      "The type of the ISK transaction for corporation tax on the rewards for contributions to the campaign objectives",
+  },
   clone_activation: { id: 8, name: "Clone Activation" },
   clone_transfer: { id: 52, name: "Clone Transfer" },
   contraband_fine: { id: 51, name: "Contraband Fine" },

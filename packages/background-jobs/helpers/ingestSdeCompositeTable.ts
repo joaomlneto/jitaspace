@@ -4,6 +4,7 @@ import type { CrudStatistics } from "../types";
 import type { SoftDeleteDelegate } from "./ingestSdeTable";
 import { excludeObjectKeys, updateTable } from "../utils";
 import { exactFloats } from "./exactFloats";
+import { writeWithReferences } from "./references";
 
 // CockroachDB/Postgres cap bind parameters per statement (Postgres wire limit:
 // 65535). The composite soft-delete builds an `OR` of N composite keys, spending
@@ -20,6 +21,28 @@ const chunkArray = <T>(items: T[], size: number): T[][] => {
   }
   return chunks;
 };
+
+interface CompositeTableOptions<Row extends Record<string, unknown>> {
+  delegate: SoftDeleteDelegate;
+  rows: Row[];
+  keyFields: (keyof Row & string)[];
+  scopeField: keyof Row & string;
+  scopeIds: (number | string)[];
+  concurrency?: number;
+  /** Parent (scope) ids diffed/written per chunk (bounds peak memory). */
+  scopeChunkSize?: number;
+  /**
+   * Soft-delete local rows absent from the SDE (default true). Set false to
+   * coexist with another writer of the same table: the diff then only
+   * creates/updates and never deletes (see {@link ingestSdeCompositeTable}).
+   */
+  softDelete?: boolean;
+}
+
+const keyOfRow =
+  <Row extends Record<string, unknown>>(keyFields: (keyof Row & string)[]) =>
+  (row: Row) =>
+    keyFields.map((field) => String(row[field])).join(":");
 
 /**
  * Diff-ingest a derived set of rows into a table with a (possibly composite)
@@ -39,6 +62,9 @@ const chunkArray = <T>(items: T[], size: number): T[][] => {
  * local fetch and the remote rows, so within a chunk a local row with no
  * matching remote row is still detected and soft-deleted.
  *
+ * Rows this one points at are created first when they are missing: see
+ * {@link writeWithReferences}.
+ *
  * Pass `softDelete: false` when rows the file does not list must survive — e.g.
  * TypeAttribute keeps the `charge` / `shieldCharge` rows ESI wrote before it
  * stopped serving types (see `ingestSdeTypeDogma`). The local
@@ -49,22 +75,32 @@ const chunkArray = <T>(items: T[], size: number): T[][] => {
  */
 export async function ingestSdeCompositeTable<
   Row extends Record<string, unknown>,
->(opts: {
-  delegate: SoftDeleteDelegate;
-  rows: Row[];
-  keyFields: (keyof Row & string)[];
-  scopeField: keyof Row & string;
-  scopeIds: (number | string)[];
-  concurrency?: number;
-  /** Parent (scope) ids diffed/written per chunk (bounds peak memory). */
-  scopeChunkSize?: number;
-  /**
-   * Soft-delete local rows absent from the SDE (default true). Set false to
-   * coexist with another writer of the same table: the diff then only
-   * creates/updates and never deletes (see the function docs).
-   */
-  softDelete?: boolean;
-}): Promise<CrudStatistics> {
+>(opts: CompositeTableOptions<Row>): Promise<CrudStatistics> {
+  // The diff machinery (`compareSets`) requires unique keys in the remote set;
+  // a repeated (parent, child) pair would make its input/output counts diverge
+  // and throw. Some SDE structures can repeat a pair, so dedupe (last wins).
+  const keyOf = keyOfRow(opts.keyFields);
+  const uniqueRows = [
+    ...new Map(opts.rows.map((row) => [keyOf(row), row])).values(),
+  ];
+  return writeWithReferences(
+    opts.delegate.$name,
+    uniqueRows,
+    // The second write only holds the rows completed since the first, so it
+    // must not delete the others.
+    (rows, isSecondWrite) =>
+      diffCompositeRows(
+        isSecondWrite
+          ? { ...opts, rows, softDelete: false }
+          : { ...opts, rows },
+      ),
+  );
+}
+
+/** Writes what differs between `rows` and the table; `rows` has unique keys. */
+async function diffCompositeRows<Row extends Record<string, unknown>>(
+  opts: CompositeTableOptions<Row>,
+): Promise<CrudStatistics> {
   const {
     delegate,
     rows,
@@ -77,20 +113,13 @@ export async function ingestSdeCompositeTable<
   } = opts;
   const limit = pLimit(concurrency);
 
-  const keyOf = (row: Row) =>
-    keyFields.map((field) => String(row[field])).join(":");
+  const keyOf = keyOfRow(keyFields);
   const keyValues = (row: Row) =>
     Object.fromEntries(keyFields.map((field) => [field, row[field]]));
 
-  // The diff machinery (`compareSets`) requires unique keys in the remote set;
-  // a repeated (parent, child) pair would make its input/output counts diverge
-  // and throw. Some SDE structures can repeat a pair, so dedupe (last wins).
-  const uniqueRows = [
-    ...new Map(rows.map((row) => [keyOf(row), row])).values(),
-  ];
   // Index the remote rows by scope value so each chunk grabs only its rows.
   const rowsByScope = new Map<unknown, Row[]>();
-  for (const row of uniqueRows) {
+  for (const row of rows) {
     const scope = row[scopeField];
     const bucket = rowsByScope.get(scope);
     if (bucket) bucket.push(row);

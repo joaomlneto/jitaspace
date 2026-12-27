@@ -1,8 +1,15 @@
 import "@testing-library/jest-dom/jest-globals";
 
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 import { MantineProvider } from "@mantine/core";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 
@@ -233,67 +240,121 @@ describe("Schematics browser", () => {
     );
   }
 
-  it("groups every schematic by tier", () => {
+  // jsdom has no scrollIntoView.
+  let scrolled: (string | null)[] = [];
+  beforeEach(() => {
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent);
+    };
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
+
+  const node = (name: string) => screen.getByRole("button", { name });
+  const details = () => screen.queryByRole("region");
+
+  it("lists planets and every tier in its own column", () => {
     renderBrowser();
 
     expect(
-      screen.getByRole("heading", { name: "P1 · Basic commodities" }),
-    ).toBeInTheDocument();
+      within(screen.getByRole("list", { name: "Planets" })).getAllByRole(
+        "button",
+      ),
+    ).toHaveLength(2);
     expect(
-      screen.getByRole("heading", { name: "P2 · Refined commodities" }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("article")).toHaveLength(3);
-    expect(screen.getByText("3 schematics")).toBeInTheDocument();
-  });
-
-  it("links a schematic to the ones that use its output", () => {
-    renderBrowser();
-
-    const water = screen.getByRole("article", { name: "Water" });
-    expect(water).toHaveTextContent("30 min per run · 40 units per hour");
-    expect(screen.getAllByRole("link", { name: "Coolant" })[0]).toHaveAttribute(
-      "href",
-      "#schematic-66",
+      within(screen.getByRole("list", { name: "P1" })).getAllByRole("button"),
+    ).toHaveLength(2);
+    expect(node("Coolant")).toHaveAccessibleDescription(
+      "5 made from 40 Electrolytes and 40 Water every 1 h.",
     );
+    expect(details()).not.toBeInTheDocument();
   });
 
-  it("searches by commodity", async () => {
+  it("shows an item's chain while pointed at", async () => {
     renderBrowser();
 
-    await userEvent.type(
-      screen.getByRole("textbox", { name: "Search" }),
-      "ionic",
+    await userEvent.hover(node("Water"));
+    expect(node("Water")).toHaveAttribute("data-state", "active");
+    expect(node("Barren")).toHaveAttribute("data-state", "upstream");
+    expect(node("Coolant")).toHaveAttribute("data-state", "downstream");
+    expect(node("Electrolytes")).toHaveAttribute("data-state", "faded");
+
+    await userEvent.unhover(node("Water"));
+    expect(node("Water")).not.toHaveAttribute("data-state");
+  });
+
+  it("lists the recipe of a chosen item and walks the chain from it", async () => {
+    renderBrowser();
+
+    await userEvent.click(node("Water"));
+    expect(node("Water")).toHaveAttribute("aria-pressed", "true");
+    expect(details()).toHaveTextContent("Makes 20 every 30 min, 40 per hour");
+    expect(details()).toHaveTextContent("3,000 × Aqueous Liquids");
+
+    const panel = screen.getByRole("region", { name: "Water" });
+    await userEvent.click(
+      within(panel).getByRole("button", { name: "Coolant" }),
+    );
+    expect(screen.getByRole("region", { name: "Coolant" })).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Clear selection" }),
+    );
+    expect(details()).not.toBeInTheDocument();
+  });
+
+  it("opens on the item in the URL, and ignores one that does not exist", () => {
+    const { unmount } = renderBrowser("?item=2016");
+    expect(screen.getByRole("region", { name: "Barren" })).toHaveTextContent(
+      "Resources",
+    );
+    unmount();
+
+    renderBrowser("?item=404");
+    expect(details()).not.toBeInTheDocument();
+  });
+
+  it("scrolls the chosen item into view", async () => {
+    renderBrowser("?item=9832");
+    await userEvent.click(
+      within(screen.getByRole("region")).getByRole("button", { name: "Water" }),
     );
 
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByText("1 of 3 schematics")).toBeInTheDocument();
+    expect(scrolled).toEqual([
+      expect.stringMatching(/^Coolant/),
+      expect.stringMatching(/^Water/),
+    ]);
   });
 
-  it("filters by tier from the URL", () => {
-    renderBrowser("?tier=2");
+  it("marks what a search finds, and drops the chosen item", async () => {
+    renderBrowser("?item=9832");
 
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByRole("checkbox", { name: "P1" })).not.toBeChecked();
-  });
+    const search = screen.getByRole("textbox", { name: "Search" });
+    await userEvent.type(search, "at");
+    expect(details()).not.toBeInTheDocument();
+    // Only Water matches, so its chain is shown straight away.
+    expect(screen.getByText("1 match")).toBeInTheDocument();
+    expect(node("Water")).toHaveAttribute("data-state", "active");
 
-  it("toggles a tier", async () => {
-    renderBrowser();
-
-    await userEvent.click(screen.getByRole("checkbox", { name: "P2" }));
-
-    expect(screen.getAllByRole("article")).toHaveLength(2);
+    await userEvent.clear(search);
+    await userEvent.type(search, "s");
+    expect(screen.getByText("4 matches")).toBeInTheDocument();
+    expect(node("Electrolytes")).toHaveAttribute("data-state", "match");
+    expect(node("Water")).toHaveAttribute("data-state", "faded");
   });
 
   it("says so when nothing matches", () => {
     renderBrowser("?q=nothing");
 
     expect(
-      screen.getByText("No schematic matches your search."),
+      screen.getByText("Nothing matches your search."),
     ).toBeInTheDocument();
   });
 
   it("degrades without a catalog", () => {
-    renderBrowser("", { schematics: [], types: {} });
+    renderBrowser("", { schematics: [], types: {}, planets: [] });
 
     expect(
       screen.getByText(/Schematics are not available right now/),

@@ -3,6 +3,7 @@ import type { Db } from "@jitaspace/db";
 import type { NotificationEvent } from "./events";
 import type { Notify } from "./notify";
 import type { DiscordRest } from "./rest";
+import type { SearchDb } from "./search";
 import type {
   AutocompleteChoice,
   DiscordMessage,
@@ -12,10 +13,16 @@ import type {
 } from "./types";
 import { isNotificationEvent, NOTIFICATION_EVENTS } from "./events";
 import { escapeMarkdown, typeMessage } from "./messages";
+import {
+  AUTOCOMPLETE_LIMIT,
+  search,
+  searchChoices,
+  searchReply,
+} from "./search";
 import { EPHEMERAL, InteractionResponseType, InteractionType } from "./types";
 
 export interface InteractionDeps {
-  db: Pick<Db, "discordNotificationRoute" | "type">;
+  db: Pick<Db, "discordNotificationRoute"> & SearchDb;
   rest: DiscordRest;
   notify: Notify;
   /** Discord user ids allowed to run the subscription commands. Empty: nobody is. */
@@ -56,8 +63,6 @@ const optionValue = (
 
 const userIdOf = (interaction: Interaction) =>
   interaction.member?.user.id ?? interaction.user?.id;
-
-const AUTOCOMPLETE_LIMIT = 25;
 
 /** Published items whose name starts with, then contains, the query. */
 async function searchTypes(
@@ -133,6 +138,19 @@ async function handleType(
     return privateReply(`No item called “${escapeMarkdown(value)}”.`);
   }
   return reply(typeMessage({ siteUrl: deps.siteUrl, type }));
+}
+
+async function handleSearch(
+  interaction: Interaction,
+  deps: InteractionDeps,
+): Promise<InteractionResponse> {
+  const value = optionValue(interaction.data?.options, "query")?.trim();
+  if (!value) return privateReply("Give a name to search for.");
+  const message = await searchReply(deps.db, value, deps.siteUrl);
+  if (!message) {
+    return privateReply(`Nothing found for “${escapeMarkdown(value)}”.`);
+  }
+  return reply(message);
 }
 
 const testMessage = (event: NotificationEvent): DiscordMessage => ({
@@ -262,10 +280,14 @@ export async function handleInteraction(
   const command = interaction.data?.name;
 
   if (interaction.type === InteractionType.ApplicationCommandAutocomplete) {
-    if (command !== "type") return choices([]);
     const focused = interaction.data?.options?.find((option) => option.focused);
+    const query = String(focused?.value ?? "");
     try {
-      return choices(await searchTypes(deps.db, String(focused?.value ?? "")));
+      if (command === "type") return choices(await searchTypes(deps.db, query));
+      if (command === "search") {
+        return choices(searchChoices(await search(deps.db, query)));
+      }
+      return choices([]);
     } catch (error) {
       onError(error);
       return choices([]);
@@ -275,6 +297,7 @@ export async function handleInteraction(
   if (interaction.type === InteractionType.ApplicationCommand) {
     try {
       if (command === "type") return await handleType(interaction, deps);
+      if (command === "search") return await handleSearch(interaction, deps);
       if (command && SUBSCRIPTION_COMMANDS.has(command)) {
         return await handleSubscriptions(interaction, deps);
       }

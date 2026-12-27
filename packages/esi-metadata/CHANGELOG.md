@@ -1,5 +1,9 @@
 # @jitaspace/esi-metadata
 
+## 0.7.2 — 2026-12-26
+
+- The EVE-KILL client is now generated from EVE-KILL's own OpenAPI spec. It had been generated from an old copy of ESI's, so it called ESI's routes on eve-kill.com. Every client's spec file is renamed from `swagger.json` to `openapi.json`, and all of them are now OpenAPI 3.1. The other clients' generated code is unchanged. ([#1038](https://github.com/joaomlneto/jitaspace/pull/1038))
+
 ## 0.7.1 — 2026-12-13
 
 - Build and type-check with TypeScript 6.0. No runtime or public-type changes. Each package's tsconfig now lists the ambient `types` (and the DOM `lib`, where used) it relies on, since TypeScript 6 no longer includes every installed `@types/*` package automatically. ([#1011](https://github.com/joaomlneto/jitaspace/pull/1011))

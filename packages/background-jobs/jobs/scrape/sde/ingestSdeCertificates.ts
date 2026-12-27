@@ -36,6 +36,7 @@ export const ingestSdeCertificates = defineJob<
   IngestSdeCertificatesEventPayload["data"]
 >({
   id: "ingest-sde-certificates",
+  fills: "Certificate",
   name: "Ingest SDE Certificates",
   description:
     "Download the SDE and ingest certificates.yaml into the Certificate, CertificateSkill and CertificateRecommendation tables.",

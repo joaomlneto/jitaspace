@@ -1,7 +1,11 @@
 "use server";
 
 import type { SdeIngestState } from "./types";
-import type { DatabaseStatusResponse } from "~/lib/databaseStatus";
+import type {
+  DatabaseColumn,
+  DatabaseRelation,
+  DatabaseStatusResponse,
+} from "~/lib/databaseStatus";
 import type { TriggerApiRun, TriggerStatusResponse } from "~/lib/triggerStatus";
 import { env } from "~/env";
 import {
@@ -114,11 +118,11 @@ export async function getTriggerStatus(): Promise<TriggerStatusResponse> {
 // ---------------------------------------------------------------------------
 // Database status
 //
-// Reports the estimated row count of every table in the connected database for
-// the status-page dashboard. The Prisma client must never reach the client;
-// this function only returns aggregated, plain-number counts. Responses are
-// cached for a few minutes so status-page polling does not hit the database on
-// every load.
+// Reports the estimated row count of every table in the connected database, and
+// the columns and foreign keys of those tables, for the status-page dashboard.
+// The Prisma client must never reach the browser; this function only returns
+// counts and the shape of the schema. Responses are cached for a few minutes so status-page
+// polling does not hit the database on every load.
 // ---------------------------------------------------------------------------
 
 const DATABASE_CACHE_TTL_MS = DATABASE_STATUS_STALE_MINUTES * 60 * 1000;
@@ -132,6 +136,62 @@ interface TableRowStatistic {
   // all of these.
   estimated_row_count: string | number | bigint | null;
 }
+
+/**
+ * Every foreign key in the public schema. Reads only the system catalog, so it
+ * costs the same however large the tables are.
+ *
+ * `unique` holds when the key covers every column of some unique index (a
+ * primary key included): then no two rows can share a parent.
+ */
+const readForeignKeys = () => prisma.$queryRaw<DatabaseRelation[]>`
+  SELECT
+    child.relname::text AS "table",
+    parent.relname::text AS "references",
+    array_agg(att.attname::text ORDER BY key.position) AS "columns",
+    bool_or(NOT att.attnotnull) AS "optional",
+    EXISTS (
+      SELECT 1
+      FROM pg_index idx
+      WHERE idx.indrelid = con.conrelid
+        AND idx.indisunique
+        AND idx.indpred IS NULL
+        AND (idx.indkey::int2[])[0:idx.indnkeyatts - 1] <@ con.conkey
+    ) AS "unique"
+  FROM pg_constraint con
+  JOIN pg_class child ON child.oid = con.conrelid
+  JOIN pg_class parent ON parent.oid = con.confrelid
+  CROSS JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS key(attnum, position)
+  JOIN pg_attribute att
+    ON att.attrelid = con.conrelid AND att.attnum = key.attnum
+  WHERE con.contype = 'f' AND con.connamespace = 'public'::regnamespace
+  GROUP BY con.oid, con.conname, con.conrelid, con.conkey, child.relname, parent.relname
+  ORDER BY child.relname, con.conname
+`;
+
+/** The columns of every table in the public schema, from the system catalog. */
+const readColumns = () => prisma.$queryRaw<
+  { table: string; columns: DatabaseColumn[] }[]
+>`
+  SELECT
+    cls.relname::text AS "table",
+    json_agg(
+      json_build_object(
+        'name', att.attname,
+        -- Quoted when the type's name has capitals, as Prisma's enums do.
+        'type', replace(format_type(att.atttypid, NULL), '"', ''),
+        'primaryKey', att.attnum = ANY (coalesce(pk.conkey, '{}')),
+        'nullable', NOT att.attnotnull
+      )
+      ORDER BY att.attnum
+    ) AS "columns"
+  FROM pg_class cls
+  JOIN pg_attribute att
+    ON att.attrelid = cls.oid AND att.attnum > 0 AND NOT att.attisdropped
+  LEFT JOIN pg_constraint pk ON pk.conrelid = cls.oid AND pk.contype = 'p'
+  WHERE cls.relkind = 'r' AND cls.relnamespace = 'public'::regnamespace
+  GROUP BY cls.oid, cls.relname
+`;
 
 let databaseCache: {
   expiresAt: number;
@@ -154,12 +214,18 @@ const computeDatabaseStatus = async (): Promise<DatabaseStatusResponse> => {
       FROM pg_stat_user_tables
       WHERE schemaname = 'public'
     `;
+    const relations = await readForeignKeys();
+    const columns = new Map(
+      (await readColumns()).map((row) => [row.table, row.columns]),
+    );
 
     return buildDatabaseStatusResponse({
       rows: rows.map((row) => ({
         name: row.table_name,
         rowCount: Number(row.estimated_row_count ?? 0),
+        columns: columns.get(row.table_name) ?? [],
       })),
+      relations,
       fetchedAt,
     });
   } catch (error) {

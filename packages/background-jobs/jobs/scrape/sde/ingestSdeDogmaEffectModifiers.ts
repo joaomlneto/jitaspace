@@ -36,8 +36,7 @@ interface ModifierRecord {
  * LocationRequiredSkillModifier adds skillTypeID, EffectStopper carries only
  * effectID. So everything except `func` is optional. The optional FKs are
  * guarded against the SDE's own id sets, so a dangling reference lands as null
- * instead of failing the whole insert. `skillTypeId` has no FK in the schema and
- * is stored as a plain id.
+ * instead of failing the whole insert.
  *
  * This job owns the table outright (nothing else writes it), so the diff
  * soft-deletes modifiers the SDE has dropped.

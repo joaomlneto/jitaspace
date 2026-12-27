@@ -7,7 +7,6 @@ import {
   optionalBoolean,
   optionalNumber,
   plainString,
-  present,
   requiredNumber,
 } from "../../../helpers/sdeFields";
 
@@ -23,14 +22,10 @@ export type SdeCorporationRow = Pick<
 
 /**
  * The SDE-owned `Corporation` columns of one `npcCorporations.yaml` record.
- * `factionIds` holds the factions that exist in the database: `factionId` is a
- * foreign key, so a faction missing there lands as null instead of failing the
- * write.
  */
 export function toSdeCorporationRow(
   record: Record<string, unknown>,
   id: number,
-  factionIds: ReadonlySet<number>,
 ): SdeCorporationRow {
   return {
     corporationId: id,
@@ -55,15 +50,14 @@ export function toSdeCorporationRow(
     // CCP's own `deleted` marker, kept apart from the ingest's `isDeleted`
     // soft-delete flag (which this job does not own — the ESI scraper does).
     isDeletedByCcp: optionalBoolean(record.deleted),
-    // Plain ids, not relations: nothing dangles today (0 of 261 / 257 / 252
-    // miss mapSolarSystems.yaml / races.yaml / icons.yaml) and the columns
-    // carry no FK, so no `present()` guard is needed.
+    // Nothing dangles today (0 of 261 / 257 / 252 miss mapSolarSystems.yaml /
+    // races.yaml / icons.yaml), so no `present()` guard is needed.
     solarSystemId: optionalNumber(record.solarSystemID),
     raceId: optionalNumber(record.raceID),
     iconId: optionalNumber(record.iconID),
     // The corporation's own faction. ESI's `enlisted_faction_id` (Faction
     // Warfare) goes to `enlistedFactionId` instead.
-    factionId: present(factionIds, optionalNumber(record.factionID)),
+    factionId: optionalNumber(record.factionID),
     // NOTE: no `name`, `memberCount`, `ticker`, `taxRate` or `ceoId` — those are
     // ESI-owned. Omitting them also keeps them out of ingestSdeTable's managed
     // key set, so the diff leaves them untouched.

@@ -28,6 +28,7 @@ export const ingestSdeCorporationRoleGroups = defineJob<
   IngestSdeCorporationRoleGroupsEventPayload["data"]
 >({
   id: "ingest-sde-corporation-role-groups",
+  fills: "CorporationRoleGroup",
   name: "Ingest SDE Corporation Role Groups",
   description:
     "Download the SDE and ingest corporationRoleGroups.yaml into the CorporationRoleGroup table.",
@@ -66,6 +67,7 @@ export const ingestSdeCorporationRoles = defineJob<
   IngestSdeCorporationRolesEventPayload["data"]
 >({
   id: "ingest-sde-corporation-roles",
+  fills: "CorporationRole",
   name: "Ingest SDE Corporation Roles",
   description:
     "Download the SDE and ingest corporationRoles.yaml into the CorporationRole and CorporationRoleGroupMember tables.",

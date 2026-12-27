@@ -1,6 +1,7 @@
 import { cacheLife } from "next/cache";
 
 import type { LPStoreAllPageProps } from "./page.client";
+import { LP_STORE_ITEM_TYPE_SELECT } from "~/components/LPStore/itemType";
 import { prisma } from "~/lib/db";
 import { pageMetadata } from "~/lib/metadata";
 import { collectLpStoreOfferTypeIds } from "./collectTypeIds";
@@ -83,10 +84,7 @@ export default async function Page() {
   );
 
   const types: LPStoreAllPageProps["types"] = await prisma.type.findMany({
-    select: {
-      typeId: true,
-      name: true,
-    },
+    select: LP_STORE_ITEM_TYPE_SELECT,
     where: {
       typeId: {
         in: typeIds,
