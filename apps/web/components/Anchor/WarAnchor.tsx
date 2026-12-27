@@ -7,6 +7,7 @@ import { memo } from "react";
 import { Anchor } from "@mantine/core";
 
 import { HoverPrefetchLink } from "~/components/Link";
+import { entityPath } from "~/lib/entityPath";
 
 export type WarAnchorProps = AnchorProps &
   Omit<LinkProps, "href"> &
@@ -25,7 +26,7 @@ export const WarAnchor = memo(
     return (
       <Anchor
         component={HoverPrefetchLink}
-        href={`/war/${warId}`}
+        href={entityPath("war", warId)}
         prefetch={prefetch}
         {...otherProps}
       >

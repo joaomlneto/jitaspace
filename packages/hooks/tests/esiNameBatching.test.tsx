@@ -70,8 +70,7 @@ const answer = (ids: number[]) =>
   });
 
 /**
- * Reads the cache's own record, since useEsiNameLookup's record only ever holds
- * entries that carry a value and a failed lookup has to be read here. One probe
+ * Reads the cache's own record, which also holds the lookups still pending. One probe
  * per test, re-rendered per read: mounting a fresh one inside waitFor adds a
  * DOM node per poll, and waitFor re-polls on every DOM mutation, so a status
  * that stays pending for a while spins until the heap runs out.
@@ -136,6 +135,19 @@ describe("batched name resolution", () => {
     }
     // 8 ids with one bad one: 1 + 2 + 2 + 2 requests, not one per id.
     expect(mockPostUniverseNames).toHaveBeenCalledTimes(7);
+  });
+
+  it("reports a failed lookup to its caller, without asking again", async () => {
+    // Callers show a loading state until a name arrives, so they have to learn
+    // that this one never will.
+    mockPostUniverseNames.mockRejectedValue(httpError(404));
+    const entries = types(250, 1);
+
+    const { result } = renderHook(() => useEsiNameLookup(entries));
+
+    await waitFor(() => expect(result.current["250"]?.status).toBe("error"));
+    expect(result.current["250"]?.value).toBeUndefined();
+    expect(mockPostUniverseNames).toHaveBeenCalledTimes(1);
   });
 
   it("retries a transient failure once instead of failing the batch", async () => {

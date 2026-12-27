@@ -16,7 +16,8 @@ import {
 } from "./EntityLink";
 
 export interface AllianceCardData {
-  name?: string;
+  /** `null` when it could not be resolved. */
+  name?: string | null;
   ticker?: string;
   dateFounded?: Date;
   executorCorporation?: EntityRef;
@@ -84,11 +85,13 @@ export const AllianceCardDisplay = memo(
           />
         }
         badges={
-          <Skeleton visible={!alliance?.ticker} width="auto">
-            <Badge style={{ flexShrink: 0 }}>
-              {alliance?.ticker ?? "XXXXX"}
-            </Badge>
-          </Skeleton>
+          (!alliance || alliance.ticker) && (
+            <Skeleton visible={!alliance} width="auto">
+              <Badge style={{ flexShrink: 0 }}>
+                {alliance?.ticker ?? "XXXXX"}
+              </Badge>
+            </Skeleton>
+          )
         }
         subtitle={executor}
         headerRightSection={headerRightSection}

@@ -6,6 +6,7 @@ import { memo } from "react";
 import { Anchor } from "@mantine/core";
 
 import { HoverPrefetchLink } from "~/components/Link";
+import { entityPath } from "~/lib/entityPath";
 
 export type GroupNameAnchorProps = AnchorProps &
   Omit<LinkProps, "href"> &
@@ -22,7 +23,7 @@ export const GroupAnchor = memo(
     return (
       <Anchor
         component={HoverPrefetchLink}
-        href={`/group/${groupId}`}
+        href={entityPath("group", groupId)}
         {...otherProps}
       >
         {children}

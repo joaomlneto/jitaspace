@@ -58,7 +58,8 @@ const EntityAvatar = ({
 
 /**
  * An entity's avatar and linked name, on one line. Renders nothing without an
- * entity, and a skeleton in place of the name until it is resolved.
+ * entity, and a skeleton in place of the name until it is resolved ("Unknown"
+ * if it cannot be).
  */
 export const EntityLink = memo(
   ({

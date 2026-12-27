@@ -49,6 +49,29 @@ const statRow = (label: string) => {
   return within(row);
 };
 
+describe("names", () => {
+  it("shows a skeleton while a name loads, and Unknown once it cannot be had", () => {
+    const card = (name?: string | null) => (
+      <MantineProvider>
+        <CharacterCardDisplay
+          characterId={1}
+          variant="compact"
+          character={{ name: "Pilot", corporation: { id: 2, name } }}
+        />
+      </MantineProvider>
+    );
+    const { container, rerender } = render(card(undefined));
+    const skeletons = () =>
+      container.querySelectorAll(".mantine-Skeleton-root").length;
+    expect(skeletons()).toBe(1);
+    expect(screen.queryByText("Unknown")).not.toBeInTheDocument();
+
+    rerender(card(null));
+    expect(skeletons()).toBe(0);
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
+});
+
 describe("EntityLinksProvider", () => {
   it("links nothing without a provider: names render as plain text", () => {
     render(

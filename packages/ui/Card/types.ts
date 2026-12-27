@@ -1,11 +1,12 @@
 /**
  * An entity a card refers to: its id, and its name once resolved. A missing
  * name renders as a skeleton, so a card can show its layout before every name
- * has arrived.
+ * has arrived; `null` is a name that could not be resolved, and reads
+ * "Unknown".
  */
 export interface EntityRef {
   id: number;
-  name?: string;
+  name?: string | null;
 }
 
 /**

@@ -16,7 +16,8 @@ import {
 } from "./EntityLink";
 
 export interface CharacterCardData {
-  name?: string;
+  /** `null` when it could not be resolved. */
+  name?: string | null;
   corporation?: EntityRef;
   alliance?: EntityRef;
   /** Factional warfare militia. */

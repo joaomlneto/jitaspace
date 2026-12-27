@@ -32,7 +32,7 @@ import {
   WindowNoteIcon,
   WindowRestrictionIcon,
 } from "@jitaspace/eve-icons";
-import { FactionAvatar, ISKAmount } from "@jitaspace/ui";
+import { FactionAvatar, formatSecurityStatus, ISKAmount } from "@jitaspace/ui";
 
 import type {
   DungeonAgentInSpace,
@@ -220,7 +220,7 @@ const agentColumns: DataTableColumn<DungeonAgentInSpace>[] = [
             variant="light"
             color={securityColor(row.securityStatus)}
           >
-            {row.securityStatus.toFixed(1)}
+            {formatSecurityStatus(row.securityStatus)}
           </Badge>
         )}
         <SolarSystemAnchor solarSystemId={row.solarSystemId} size="sm">

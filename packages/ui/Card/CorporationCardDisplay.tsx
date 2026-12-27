@@ -26,7 +26,8 @@ import {
 } from "./EntityLink";
 
 export interface CorporationCardData {
-  name?: string;
+  /** `null` when it could not be resolved. */
+  name?: string | null;
   ticker?: string;
   alliance?: EntityRef;
   ceo?: EntityRef;
@@ -133,9 +134,11 @@ export const CorporationCardDisplay = memo(
               colors={colors}
             />
           ) : (
-            <Skeleton visible={!corporation} width="auto">
-              <Badge>XXXXX</Badge>
-            </Skeleton>
+            !corporation && (
+              <Skeleton width="auto">
+                <Badge>XXXXX</Badge>
+              </Skeleton>
+            )
           )
         }
         subtitle={subtitle}

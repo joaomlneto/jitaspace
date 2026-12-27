@@ -2,39 +2,14 @@
 
 import type { ReactNode } from "react";
 
-import type { EntityKind, EntityLinks } from "@jitaspace/ui";
+import type { EntityLinks } from "@jitaspace/ui";
 import { EntityLinksProvider } from "@jitaspace/ui";
 
+import { entityPath } from "~/lib/entityPath";
 import { HoverPrefetchLink } from "./HoverPrefetchLink";
 
-/** The web app's page for each kind of entity the shared cards show. */
-export const entityHref = (kind: EntityKind, id: number): string => {
-  switch (kind) {
-    case "alliance":
-      return `/alliance/${id}`;
-    case "category":
-      return `/category/${id}`;
-    case "character":
-      return `/character/${id}`;
-    case "corporation":
-      return `/corporation/${id}`;
-    case "faction":
-      return `/faction/${id}`;
-    case "group":
-      return `/group/${id}`;
-    case "killmail":
-      return `/kill/${id}`;
-    case "solar_system":
-      return `/system/${id}`;
-    case "type":
-      return `/type/${id}`;
-    case "war":
-      return `/war/${id}`;
-  }
-};
-
 const WEB_ENTITY_LINKS: EntityLinks = {
-  href: entityHref,
+  href: entityPath,
   component: HoverPrefetchLink,
 };
 

@@ -16,7 +16,8 @@ import {
 } from "./EntityLink";
 
 export interface TypeCardData {
-  name?: string;
+  /** `null` when it could not be resolved. */
+  name?: string | null;
   group?: EntityRef;
   category?: EntityRef;
   /** Packaged volume where it differs, else volume, in m³. */

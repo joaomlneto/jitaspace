@@ -68,7 +68,7 @@ const StatValue = ({ value }: { value: ReactNode }) => {
  *
  * It holds no data of its own. The per-entity cards (`AllianceCardDisplay`,
  * `WarCardDisplay`, …) fill it from plain props; their data-fetching twins in
- * `@jitaspace/eve-components` fill those.
+ * `apps/web/components/Card` fill those.
  */
 export const EntityCard = memo(
   ({

@@ -282,6 +282,53 @@ describe("CharacterCard", () => {
   });
 });
 
+describe("when ESI has no data for the entity", () => {
+  // ESI answers 404 for a deleted character, which /universe/names still names.
+  it("shows the looked-up name instead of loading forever", () => {
+    mockUseCharacter.mockReturnValue({ data: undefined, isError: true });
+    const { container } = renderWithMantine(
+      <CharacterCard characterId={123} />,
+    );
+    expect(linkTo("Name 123")).toBe("/character/123");
+    expect(container.querySelectorAll(".mantine-Skeleton-root")).toHaveLength(
+      // Mantine keeps the wrapper around each loaded stat, not visible.
+      container.querySelectorAll(".mantine-Skeleton-root:not([data-visible])")
+        .length,
+    );
+  });
+
+  it("does the same for corporations and alliances", () => {
+    mockUseCorporation.mockReturnValue({ data: undefined, isError: true });
+    mockUseEsiAllianceInformation.mockReturnValue({
+      data: undefined,
+      isError: true,
+    });
+    const { container } = renderWithMantine(
+      <>
+        <CorporationCard corporationId={98000001} />
+        <AllianceCard allianceId={99000001} />
+      </>,
+    );
+    expect(linkTo("Name 98000001")).toBe("/corporation/98000001");
+    expect(linkTo("Name 99000001")).toBe("/alliance/99000001");
+    expect(container.querySelector("[data-visible]")).toBeNull();
+  });
+
+  it("reads Unknown when the name lookup fails too", () => {
+    mockUseCharacter.mockReturnValue({ data: undefined, isError: true });
+    mockUseEsiNameLookup.mockReturnValue({
+      "123": { status: "error", value: undefined, error: new Error("404") },
+    });
+    renderWithMantine(<CharacterCard characterId={123} variant="compact" />);
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
+
+  it("asks for the entity's own name only once its data has failed", () => {
+    renderWithMantine(<CharacterCard characterId={123} />);
+    expect(mockUseEsiNameLookup).toHaveBeenLastCalledWith([]);
+  });
+});
+
 describe("WarCard", () => {
   it("fills the war card, naming both sides and deriving its status", () => {
     mockUseWar.mockReturnValue({
@@ -445,6 +492,19 @@ describe("EveMailSenderCardDisplay", () => {
   it("renders 'Unknown' (loading) when isLoading and no senderId", () => {
     renderWithMantine(<EveMailSenderCardDisplay isLoading />);
     expect(screen.getByText("Unknown")).toBeInTheDocument();
+  });
+
+  it("fits a sender in the popover: compact, without a frame of its own", () => {
+    mockUseEsiName.mockReturnValue({ name: "Pilot", category: "character" });
+    mockUseCharacter.mockReturnValue({
+      data: { name: "Pilot", corporationId: 98000001, securityStatus: 1 },
+    });
+    const { container } = renderWithMantine(
+      <EveMailSenderCardDisplay senderId={123} />,
+    );
+    expect(screen.getByText("Pilot")).toBeInTheDocument();
+    expect(screen.queryByText("Security status")).not.toBeInTheDocument();
+    expect(container.querySelector("[data-with-border]")).toBeNull();
   });
 
   it("delegates to EveEntityCard when a senderId is supplied", () => {

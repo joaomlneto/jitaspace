@@ -371,7 +371,10 @@ function makeCacheUpdater(
   return (
     prev: Record<string, CacheState<EsiNameCacheValue, Error> | undefined>,
   ) => {
-    if (prev[key]?.value === value.value) return prev;
+    // The error counts as a change too: a lookup that fails never gets a value,
+    // and without it callers would wait for the name forever.
+    if (prev[key]?.value === value.value && prev[key]?.error === value.error)
+      return prev;
     return { ...prev, [key]: value };
   };
 }
