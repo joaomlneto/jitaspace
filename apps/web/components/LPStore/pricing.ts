@@ -28,6 +28,17 @@ export interface AugmentedOffer {
   group: LPStoreItemType["group"] | undefined;
   corporationName: string | undefined;
   marketStats?: FuzzworkTypeMarketAggregate;
+  /** What one run builds, when the reward is a blueprint. */
+  blueprint?: {
+    product: MarketStack & { typeId: number; name: string };
+    materials: (MarketStack & { typeId: number })[];
+  };
+}
+
+/** Some units of a type, with what that type trades for. */
+interface MarketStack {
+  quantity: number;
+  marketStats?: FuzzworkTypeMarketAggregate;
 }
 
 // ---------------------------------------------------------------------------
@@ -53,7 +64,7 @@ export function unitPrice(
 
 /** What a stack of `quantity` units goes for on that side of the book. */
 export function stackPrice(
-  stack: { quantity: number; marketStats?: FuzzworkTypeMarketAggregate },
+  stack: MarketStack,
   side: OrderSide,
 ): number | undefined {
   const price = unitPrice(stack.marketStats, side);
@@ -77,14 +88,25 @@ function midpoint(
 // is sold in lots of up to 5000 — look like a guaranteed loss, because the
 // required items WERE priced per-unit × quantity while the reward was counted as
 // a single unit.
+//
+// Blueprints from LP stores are copies, which cannot be sold on the market, so
+// a blueprint is worth what it builds. The `quantity` of a blueprint offer is
+// its number of runs.
 // ---------------------------------------------------------------------------
 
+/** What the offer gives you to sell: its reward, or what the blueprint builds. */
+export function sellableStack(offer: AugmentedOffer): MarketStack {
+  if (!offer.blueprint) return offer;
+  const { quantity, marketStats } = offer.blueprint.product;
+  return { quantity: offer.quantity * quantity, marketStats };
+}
+
 export function rewardSellValue(offer: AugmentedOffer): number | undefined {
-  return stackPrice(offer, "sell");
+  return stackPrice(sellableStack(offer), "sell");
 }
 
 export function rewardBuyValue(offer: AugmentedOffer): number | undefined {
-  return stackPrice(offer, "buy");
+  return stackPrice(sellableStack(offer), "buy");
 }
 
 export function rewardSplitValue(offer: AugmentedOffer): number | undefined {
@@ -97,10 +119,7 @@ export function rewardSplitValue(offer: AugmentedOffer): number | undefined {
 // the offer asks for none.
 // ---------------------------------------------------------------------------
 
-function itemsCost(
-  items: AugmentedOffer["requiredItems"],
-  side: OrderSide,
-): number | undefined {
+function itemsCost(items: MarketStack[], side: OrderSide): number | undefined {
   let total = 0;
   for (const item of items) {
     const price = stackPrice(item, side);
@@ -129,22 +148,39 @@ export function requiredItemsSplitCost(
 }
 
 // ---------------------------------------------------------------------------
-// Profit — reward value minus the ISK cost and the required items. "Sell" and "buy"
-// say how the reward is sold: listed at the sell price, or straight to the buy
-// orders. The required items are bought at the sell price either way, since that
-// is what having them now costs; pricing them at buy orders assumed the player
-// waits for their own buy orders to fill, and showed offers that lose money as
-// profitable.
+// Build materials — what every run of a blueprint reward uses up, without
+// material efficiency, which LP store blueprints have none of. 0 for any other
+// reward. The fee for the industry job is not counted: it depends on where the
+// job runs.
+// ---------------------------------------------------------------------------
+
+export function buildMaterialsSellCost(
+  offer: AugmentedOffer,
+): number | undefined {
+  const perRun = itemsCost(offer.blueprint?.materials ?? [], "sell");
+  return perRun === undefined ? undefined : perRun * offer.quantity;
+}
+
+// ---------------------------------------------------------------------------
+// Profit — reward value minus the ISK cost, the required items and the build
+// materials. "Sell" and "buy" say how the reward is sold: listed at the sell
+// price, or straight to the buy orders. The items and materials are bought at
+// the sell price either way, since that is what having them now costs; pricing
+// them at buy orders assumed the player waits for their own buy orders to fill,
+// and showed offers that lose money as profitable.
 // ---------------------------------------------------------------------------
 
 function profit(
   offer: AugmentedOffer,
   rewardValue: number | undefined,
 ): number | undefined {
-  const itemsValue = requiredItemsSellCost(offer);
-  return rewardValue === undefined || itemsValue === undefined
+  const requiredItems = requiredItemsSellCost(offer);
+  const buildMaterials = buildMaterialsSellCost(offer);
+  return rewardValue === undefined ||
+    requiredItems === undefined ||
+    buildMaterials === undefined
     ? undefined
-    : rewardValue - offer.iskCost - itemsValue;
+    : rewardValue - offer.iskCost - requiredItems - buildMaterials;
 }
 
 export function sellProfit(offer: AugmentedOffer): number | undefined {
