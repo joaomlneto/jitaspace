@@ -15,13 +15,18 @@ const mockEnv: { DISCORD_BOT_TOKEN?: string } = {};
 jest.mock("../env", () => ({ env: mockEnv }));
 
 const mockFindMany = jest.fn<(args: unknown) => Promise<unknown[]>>();
+const mockCount = jest.fn<(args: unknown) => Promise<number>>();
 const mockIncursions = jest.fn<(args: unknown) => Promise<unknown[]>>();
 const mockConstellations = jest.fn<(args: unknown) => Promise<unknown[]>>();
 const mockSystems = jest.fn<(args: unknown) => Promise<unknown[]>>();
 const mockFactions = jest.fn<(args: unknown) => Promise<unknown[]>>();
 jest.mock("../db", () => ({
   prisma: {
-    discordNotificationRoute: { findMany: mockFindMany, deleteMany: jest.fn() },
+    discordNotificationRoute: {
+      findMany: mockFindMany,
+      count: mockCount,
+      deleteMany: jest.fn(),
+    },
     incursion: { findMany: mockIncursions },
     constellation: { findMany: mockConstellations },
     solarSystem: { findMany: mockSystems },
@@ -56,6 +61,7 @@ const postedChannels = () =>
 beforeEach(() => {
   mockEnv.DISCORD_BOT_TOKEN = "token";
   mockFindMany.mockReset().mockResolvedValue([{ channelId: "c1" }]);
+  mockCount.mockReset().mockResolvedValue(1);
   mockSet.mockReset().mockResolvedValue("OK");
   mockDel.mockReset().mockResolvedValue(1);
   mockGetRedis.mockClear();
@@ -121,9 +127,63 @@ describe("notifyJobFailed", () => {
 
   it("does nothing without a bot token", async () => {
     mockEnv.DISCORD_BOT_TOKEN = undefined;
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
     await load().notifyJobFailed(failure);
     expect(mockSet).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
+describe("without a bot token", () => {
+  beforeEach(() => {
+    mockEnv.DISCORD_BOT_TOKEN = undefined;
+  });
+
+  it("warns when a channel is subscribed to the event", async () => {
+    mockCount.mockResolvedValue(2);
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await expect(
+      load().notifyDiscord("deploy", { content: "hi" }),
+    ).resolves.toBeNull();
+    expect(mockCount).toHaveBeenCalledWith({ where: { event: "deploy" } });
+    expect(warn).toHaveBeenCalledWith(
+      'Not posting "deploy" to Discord: 2 channels are subscribed, but DISCORD_BOT_TOKEN is not set',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("stays quiet when nothing is subscribed", async () => {
+    mockCount.mockResolvedValue(0);
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await load().notifyJobFailed({ taskId: "t", runId: "r", error: "e" });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("still warns, and never throws, when the lookup fails", async () => {
+    mockCount.mockRejectedValue(new Error("db down"));
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    await expect(
+      load().notifyIncursionChanges(
+        [{ incursionId: 7, change: { kind: "ended" } }],
+        new Date(),
+      ),
+    ).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      'Not posting "incursion" to Discord: DISCORD_BOT_TOKEN is not set',
+      expect.any(Error),
+    );
+    warn.mockRestore();
   });
 });
 
@@ -209,6 +269,9 @@ describe("notifyIncursionChanges", () => {
   });
 
   it("reads nothing when there is nothing to post or no bot token", async () => {
+    const warn = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
     await load().notifyIncursionChanges([], observedAt);
     mockEnv.DISCORD_BOT_TOKEN = undefined;
     await load().notifyIncursionChanges(
@@ -216,5 +279,6 @@ describe("notifyIncursionChanges", () => {
       observedAt,
     );
     expect(mockIncursions).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

@@ -23,8 +23,11 @@ Trigger.dev task (or a scheduled task for the cron job) and exported from
 1. Create a Trigger.dev project; set `TRIGGER_PROJECT_REF` (or edit the
    placeholder in `trigger.config.ts`).
 2. Provide the worker's runtime env in the Trigger.dev project: `DATABASE_URL`,
-   `REDIS_URL`, and optionally `DISCORD_BOT_TOKEN` (failed tasks and the
-   killmail scraper post to the Discord channels routed with `/subscribe`).
+   `REDIS_URL`, and optionally `DISCORD_BOT_TOKEN`: the jobs post their
+   events (failed tasks, incursions, the killmail scraper, SDE schema drift)
+   to the Discord channels routed with `/subscribe`. It is the only Discord
+   variable the jobs read. Without it nothing is posted, and a run with a
+   subscribed channel logs a warning saying so.
    `revalidate-sde-cache` also needs the web app's `CRON_SECRET` (the same
    value), and `NEXT_PUBLIC_SITE_URL` if the app is not at
    `https://www.jita.space`. Without them that job fails and SDE pages keep
