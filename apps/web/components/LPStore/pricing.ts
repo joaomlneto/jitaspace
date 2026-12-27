@@ -137,8 +137,12 @@ export function requiredItemsSplitCost(
 }
 
 // ---------------------------------------------------------------------------
-// Profit — reward value minus the cost of the required items, valued on the
-// same side of the order book.
+// Profit — reward value minus the cost of the required items. "Sell" and "buy"
+// say how the reward is sold: listed at the sell price, or straight to the buy
+// orders. The required items are bought at the sell price either way, since that
+// is what having them now costs; pricing them at buy orders assumed the player
+// waits for their own buy orders to fill, and showed offers that lose money as
+// profitable.
 // ---------------------------------------------------------------------------
 
 export function sellProfit(offer: AugmentedOffer): number | undefined {
@@ -146,7 +150,7 @@ export function sellProfit(offer: AugmentedOffer): number | undefined {
 }
 
 export function buyProfit(offer: AugmentedOffer): number | undefined {
-  return subtract(rewardBuyValue(offer), requiredItemsBuyCost(offer));
+  return subtract(rewardBuyValue(offer), requiredItemsSellCost(offer));
 }
 
 // ---------------------------------------------------------------------------
