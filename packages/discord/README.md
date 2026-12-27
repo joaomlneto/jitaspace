@@ -40,7 +40,7 @@ Routes live in the `DiscordNotificationRoute` table, one row per (channel, event
 - **`deploy`**: the web app's startup hook, when it serves a new commit.
 - **`job-failed`**: the Trigger.dev failure hook, at most once an hour per task.
 - **`killmail-scrape`**: the zKillboard scraper's status card.
-- **`new-build`**: the `discord-announce-new-builds` job (every 15 minutes), when a new EVE client build reaches Tranquility. It reads the web app's public `GET /api/history` (jobs cannot reach the build-history database), posts the build's number, release date, change counts and a link to its `/history/build/<build>` page, and lists any other Tranquility builds that arrived since the last post in the same message. The last build posted is kept in Redis (`discord:new-build:last-announced`); the job's first run only records the newest build, so nothing old is posted. Singularity builds are not posted, because their history pages are hidden.
+- **`new-build`**: the `discord-announce-new-builds` job (every 15 minutes), when a new EVE client build reaches Tranquility. It reads the web app's public `GET /api/history` (jobs cannot reach the build-history database), posts the build's number, linked to its `/history/build/<build>` page, and its change counts, and lists any other Tranquility builds that arrived since the last post in the same message. The last build posted is kept in Redis (`discord:new-build:last-announced`); the job's first run only records the newest build, so nothing old is posted. Singularity builds are not posted, because their history pages are hidden.
 
 ## Adding an event
 

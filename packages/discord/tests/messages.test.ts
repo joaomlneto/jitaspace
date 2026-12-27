@@ -161,18 +161,12 @@ describe("newBuildMessage", () => {
       },
       recordedAt: "2026-12-17T11:22:25.921Z",
     }).embeds?.[0];
-    expect(embed?.title).toBe("New EVE build: 3857798");
+    expect(embed?.title).toBe("New Tranquility build: 3857798");
     expect(embed?.url).toBe(`${SITE}/history/build/3857798`);
-    expect(embed?.description).toContain(
+    expect(embed?.description).toBe(
       "18 changes to the static data: 15 added, 3 modified.",
     );
-    expect(embed?.description).toContain(
-      `[See what changed](${SITE}/history/build/3857798)`,
-    );
-    expect(embed?.fields).toEqual([
-      { name: "Server", value: "Tranquility", inline: true },
-      { name: "Released", value: "2026-12-17", inline: true },
-    ]);
+    expect(embed?.fields).toBeUndefined();
     expect(embed?.timestamp).toBe("2026-12-17T11:22:25.921Z");
   });
 
@@ -206,10 +200,9 @@ describe("newBuildMessage", () => {
       server: "tranquility",
       build: { build: 9, date: null, summary: null },
     }).embeds?.[0];
-    expect(embed?.description).toBe(
-      `[See what changed](${SITE}/history/build/9)`,
-    );
-    expect(embed?.fields).toHaveLength(1);
+    expect(embed?.title).toBe("New Tranquility build: 9");
+    expect(embed?.url).toBe(`${SITE}/history/build/9`);
+    expect(embed).not.toHaveProperty("description");
     expect(embed?.timestamp).toBeUndefined();
   });
 });

@@ -365,24 +365,16 @@ export function newBuildMessage({
       lines.push(`…and ${earlier.length - listed.length} more`);
     }
   }
-  if (lines.length > 0) lines.push("");
-  lines.push(`[See what changed](${pageUrl(build.build)})`);
-
-  const fields: EmbedField[] = [
-    { name: "Server", value: capitalize(server), inline: true },
-  ];
-  if (build.date) {
-    fields.push({ name: "Released", value: build.date, inline: true });
-  }
 
   return {
     embeds: [
       {
-        title: `New EVE build: ${build.build}`,
+        title: `New ${capitalize(server)} build: ${build.build}`,
         url: pageUrl(build.build),
-        description: truncate(lines.join("\n"), 4000),
+        ...(lines.length > 0
+          ? { description: truncate(lines.join("\n"), 4000) }
+          : {}),
         color: Color.blue,
-        fields,
         ...(recordedAt ? { timestamp: recordedAt } : {}),
       },
     ],
