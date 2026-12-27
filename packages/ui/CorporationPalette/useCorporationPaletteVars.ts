@@ -14,6 +14,10 @@ import {
  * against the current theme's card surface in both colour schemes (Mantine's
  * Card is `white` in light and `dark[6]` in dark). Spread the result onto an
  * element that contains both the wash and the ticker badge.
+ *
+ * `light-dark()` picks the scheme in CSS rather than in render, which keeps the
+ * server and client markup identical. It only takes colours: around a whole
+ * gradient or shadow it is invalid, and the browser drops the declaration.
  */
 export const useCorporationPaletteVars = (
   colors: readonly string[],
@@ -27,12 +31,10 @@ export const useCorporationPaletteVars = (
     const palette = key ? key.split(",") : [];
     if (palette.length === 0) return {};
     const edge = (surface: string, border: string) =>
-      tickerNeedsEdge(palette, surface) ? `0 0 0 1px ${border}` : "none";
+      tickerNeedsEdge(palette, surface) ? border : "transparent";
     return {
-      "--corp-wash-light": getCorporationPaletteWash(palette, light),
-      "--corp-wash-dark": getCorporationPaletteWash(palette, dark),
-      "--corp-ticker-edge-light": edge(light, "var(--mantine-color-gray-3)"),
-      "--corp-ticker-edge-dark": edge(dark, "var(--mantine-color-dark-4)"),
+      "--corp-wash": getCorporationPaletteWash(palette, { light, dark }),
+      "--corp-ticker-edge": `light-dark(${edge(light, "var(--mantine-color-gray-3)")}, ${edge(dark, "var(--mantine-color-dark-4)")})`,
     } as CSSProperties;
   }, [key, light, dark]);
 };

@@ -6,6 +6,7 @@ import { memo } from "react";
 import { Anchor } from "@mantine/core";
 
 import { HoverPrefetchLink } from "~/components/Link";
+import { entityPath } from "~/lib/entityPath";
 
 export type CategoryNameAnchorProps = AnchorProps &
   Omit<LinkProps, "href"> &
@@ -22,7 +23,7 @@ export const CategoryAnchor = memo(
     return (
       <Anchor
         component={HoverPrefetchLink}
-        href={`/category/${categoryId}`}
+        href={entityPath("category", categoryId)}
         {...otherProps}
       >
         {children}
@@ -30,4 +31,4 @@ export const CategoryAnchor = memo(
     );
   },
 );
-CategoryAnchor.displayName = "CategoryNameAnchor";
+CategoryAnchor.displayName = "CategoryAnchor";

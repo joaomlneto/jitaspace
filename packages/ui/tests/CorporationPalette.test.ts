@@ -9,10 +9,11 @@ import {
   getPaletteTint,
   getReadableTextColor,
   tickerNeedsEdge,
-} from "~/components/CorporationPalette/corporationPalette";
+} from "../CorporationPalette/corporationPalette";
 
 const DARK_CARD = "#2e2e2e";
 const LIGHT_CARD = "#ffffff";
+const CARDS = { light: LIGHT_CARD, dark: DARK_CARD };
 const ALBIREO = ["#0a3db0", "#f6ed0a", "#ed1608"];
 
 describe("getCorporationPaletteColors", () => {
@@ -141,22 +142,25 @@ describe("getPaletteTint", () => {
 
 describe("getCorporationPaletteWash", () => {
   it("has no wash without colours or a parseable surface", () => {
-    expect(getCorporationPaletteWash([], DARK_CARD)).toBeUndefined();
+    expect(getCorporationPaletteWash([], CARDS)).toBeUndefined();
     expect(
-      getCorporationPaletteWash(ALBIREO, "oklch(0.3 0 0)"),
+      getCorporationPaletteWash(ALBIREO, {
+        light: LIGHT_CARD,
+        dark: "oklch(0.3 0 0)",
+      }),
     ).toBeUndefined();
   });
 
   it("is a flat tint for a single colour", () => {
-    expect(getCorporationPaletteWash(["#ffff80"], DARK_CARD)).toMatch(
-      /^#[0-9a-f]{6}$/,
+    expect(getCorporationPaletteWash(["#ffff80"], CARDS)).toMatch(
+      /^light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)$/,
     );
   });
 
   it("is a diagonal OKLab gradient with one evenly spaced stop per colour", () => {
-    const wash = getCorporationPaletteWash(ALBIREO, DARK_CARD);
+    const wash = getCorporationPaletteWash(ALBIREO, CARDS);
     expect(wash).toMatch(
-      /^linear-gradient\(135deg in oklab, #[0-9a-f]{6} 0%, #[0-9a-f]{6} 50%, #[0-9a-f]{6} 100%\)$/,
+      /^linear-gradient\(135deg in oklab(, light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\) (0|50|100)%){3}\)$/,
     );
   });
 });

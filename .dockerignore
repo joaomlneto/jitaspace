@@ -6,6 +6,7 @@
 **/.output
 **/.nitro
 **/.vercel
+**/storybook-static
 **/coverage
 **/.eslintcache
 **/*.tsbuildinfo
