@@ -83,5 +83,6 @@ allowBuilds:
   turbo: true
   unrs-resolver: true
 minimumReleaseAgeExclude:
-  - '@jitaspace/db-builds@1.0.0'
-  - '@jitaspace/db-builds@1.1.0'
+  # Our own packages. pnpm stops at the first entry that matches a package, so
+  # do not add one per version: every entry after the first is ignored.
+  - '@jitaspace/*'
