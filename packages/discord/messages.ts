@@ -625,7 +625,7 @@ export const summaryMarkdown = (summary: string, siteUrl: string): string =>
     .replace(/\s+/g, " ")
     .trim()
     // Alternating plain text, href, link text.
-    .split(/<a href="([^"]*)">(.*?)<\/a>/)
+    .split(/<a href="([^"<]*)">([^<]*)<\/a>/)
     .map((part, i, parts) => {
       if (i % 3 === 1) return "";
       const href = i % 3 === 2 ? (parts[i - 1] ?? "") : "";

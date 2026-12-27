@@ -286,6 +286,13 @@ describe("summaryMarkdown", () => {
     );
   });
 
+  it("stays fast on a long run of unclosed links", () => {
+    const text = '<a href="">a'.repeat(20_000);
+    const start = performance.now();
+    summaryMarkdown(text, SITE);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("escapes markdown in names and text", () => {
     expect(
       summaryMarkdown('*New* <a href="/type/1">SKIN [Limited]_x</a>', SITE),
