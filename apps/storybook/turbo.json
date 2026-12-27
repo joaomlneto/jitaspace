@@ -1,0 +1,39 @@
+{
+  "$schema": "https://turborepo.org/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // Storybook compiles parts of the web app (its themes, Mantine provider and
+    // entity routes) through the `~/` alias, which is not a workspace
+    // dependency. Without these inputs, a web-app change that breaks Storybook
+    // would replay a cached success. Whole folders rather than the files used
+    // today, so a new import is covered too.
+    "build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/app/mantine-provider.tsx",
+        "$TURBO_ROOT$/apps/web/components/Link/**",
+        "$TURBO_ROOT$/apps/web/lib/**",
+        "$TURBO_ROOT$/apps/web/themes/**",
+        "$TURBO_ROOT$/apps/web/public/wallpapers/**"
+      ]
+    },
+    "lint": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/app/mantine-provider.tsx",
+        "$TURBO_ROOT$/apps/web/components/Link/**",
+        "$TURBO_ROOT$/apps/web/lib/**",
+        "$TURBO_ROOT$/apps/web/themes/**"
+      ]
+    },
+    "type-check": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/app/mantine-provider.tsx",
+        "$TURBO_ROOT$/apps/web/components/Link/**",
+        "$TURBO_ROOT$/apps/web/lib/**",
+        "$TURBO_ROOT$/apps/web/themes/**"
+      ]
+    }
+  }
+}

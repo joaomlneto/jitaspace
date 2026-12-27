@@ -45,7 +45,7 @@ export const DesktopMailboxTable = ({
           .map((mail) => (
             <Table.Tr key={mail.mail_id}>
               <Table.Td>
-                <Popover width={250} withArrow shadow="md">
+                <Popover withArrow shadow="md">
                   <Popover.Target>
                     <Group wrap="nowrap" key={mail.mail_id}>
                       {mail.from && (
@@ -70,7 +70,7 @@ export const DesktopMailboxTable = ({
                       )}
                     </Group>
                   </Popover.Target>
-                  <Popover.Dropdown>
+                  <Popover.Dropdown miw={250} maw={360}>
                     <EveMailSenderCard
                       characterId={characterId}
                       messageId={mail.mail_id}
