@@ -1,18 +1,21 @@
 "use client";
 
 import { memo, useCallback, useMemo, useState } from "react";
-import { Box, Group, Stack, Text, TextInput } from "@mantine/core";
+import { Group, Stack, Text, TextInput } from "@mantine/core";
 import { useDebouncedCallback } from "@mantine/hooks";
 import { parseAsInteger, parseAsString, useQueryState } from "nuqs";
 
 import { SystemSearchIcon } from "@jitaspace/eve-icons";
 
 import type { PiCatalog } from "./catalog";
-import { layoutPiGraph } from "./diagramLayout";
+import type { PiGraphNode } from "./schematics";
+import {
+  DiagramLegend,
+  ProductionDiagram,
+  traceGraph,
+} from "~/components/ProductionDiagram";
 import { SchematicDetails } from "./SchematicDetails";
-import { buildPiGraph, tracePiGraph } from "./schematics";
-import { SchematicsDiagram } from "./SchematicsDiagram";
-import classes from "./SchematicsDiagram.module.css";
+import { buildPiGraph, describeNode, layoutPiGraph } from "./schematics";
 
 /** The line under the search box: what it found, or how to begin. */
 function searchSummary(matches: ReadonlySet<number> | null): string {
@@ -70,10 +73,14 @@ export const SchematicsBrowser = memo(
     // then a search that found exactly one item.
     const activeId = selectedId ?? previewId ?? onlyMatch ?? null;
     const trace = useMemo(
-      () => (activeId === null ? null : tracePiGraph(graph, activeId)),
+      () => (activeId === null ? null : traceGraph(graph, activeId)),
       [graph, activeId],
     );
 
+    const describe = useCallback(
+      (node: PiGraphNode) => describeNode(node, graph),
+      [graph],
+    );
     const toggle = useCallback(
       (typeId: number) =>
         void setItem((current) => (current === typeId ? null : typeId)),
@@ -106,25 +113,16 @@ export const SchematicsBrowser = memo(
             }}
             w={{ base: "100%", sm: 280 }}
           />
-          <Group gap="md">
-            <Group gap={6} wrap="nowrap">
-              <Box className={classes.key} data-direction="upstream" />
-              <Text size="sm">Made from</Text>
-            </Group>
-            <Group gap={6} wrap="nowrap">
-              <Box className={classes.key} data-direction="downstream" />
-              <Text size="sm">Used in</Text>
-            </Group>
-          </Group>
+          <DiagramLegend />
         </Group>
 
         <Text size="sm" c="dimmed" aria-live="polite">
           {searchSummary(matches)}
         </Text>
 
-        <SchematicsDiagram
-          graph={graph}
+        <ProductionDiagram
           layout={layout}
+          describe={describe}
           activeId={activeId}
           trace={trace}
           selectedId={selectedId}

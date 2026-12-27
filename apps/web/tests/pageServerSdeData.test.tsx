@@ -31,6 +31,18 @@ const dogmaAttributeFindMany =
 const dogmaEffectCategoryFindMany =
   jest.fn<(args?: unknown) => Promise<Record<string, unknown>[]>>();
 
+/** Every read of how an item is made, by table. */
+const productionFindMany = {
+  blueprintProduct: jest.fn<(args?: unknown) => Promise<Row[]>>(),
+  blueprintActivity: jest.fn<(args?: unknown) => Promise<Row[]>>(),
+  planetSchematicType: jest.fn<(args?: unknown) => Promise<Row[]>>(),
+  typeMaterial: jest.fn<(args?: unknown) => Promise<Row[]>>(),
+  compressibleType: jest.fn<(args?: unknown) => Promise<Row[]>>(),
+};
+const mockProductionTable = (table: keyof typeof productionFindMany) => ({
+  findMany: (args?: unknown) => productionFindMany[table](args),
+});
+
 const insurancePriceFindFirst = jest.fn<(args?: unknown) => Promise<Row>>();
 
 jest.mock("~/lib/db", () => ({
@@ -53,6 +65,11 @@ jest.mock("~/lib/db", () => ({
       findMany: (a?: unknown) => dogmaEffectCategoryFindMany(a),
     },
     dogmaAttribute: { findMany: (a?: unknown) => dogmaAttributeFindMany(a) },
+    blueprintProduct: mockProductionTable("blueprintProduct"),
+    blueprintActivity: mockProductionTable("blueprintActivity"),
+    planetSchematicType: mockProductionTable("planetSchematicType"),
+    typeMaterial: mockProductionTable("typeMaterial"),
+    compressibleType: mockProductionTable("compressibleType"),
     // No insurance for any item here: a failing read would degrade the page.
     insurancePrice: { findFirst: (a?: unknown) => insurancePriceFindFirst(a) },
   },
@@ -128,6 +145,9 @@ beforeEach(() => {
   dogmaEffectCategoryFindMany.mockReset().mockResolvedValue([]);
   dogmaEffectModifierFindMany.mockReset().mockResolvedValue([]);
   dogmaAttributeFindMany.mockReset().mockResolvedValue([]);
+  for (const findMany of Object.values(productionFindMany)) {
+    findMany.mockReset().mockResolvedValue([]);
+  }
   insurancePriceFindFirst.mockReset().mockResolvedValue(null);
   connection.mockClear();
   globalThis.fetch = jest.fn(() =>
@@ -977,6 +997,18 @@ describe("type route item row", () => {
     const props = await runRoute("~/app/type/[typeId]/page", { typeId: "34" });
     expect(insurancePriceFindFirst).not.toHaveBeenCalled();
     expect(props.insurance).toBeNull();
+  });
+
+  it("leaves the Production tab out, uncached, when its read fails", async () => {
+    typeFindUnique.mockResolvedValue(rifter);
+    productionFindMany.typeMaterial.mockRejectedValue(new Error("down"));
+
+    const props = await runRoute("~/app/type/[typeId]/page", {
+      typeId: "587",
+    });
+
+    expect(props.production).toMatchObject({ recipes: {}, activities: [] });
+    expect(connection).toHaveBeenCalled();
   });
 
   it("404s an item the SDE does not have", async () => {
