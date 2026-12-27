@@ -43,8 +43,12 @@ let mockGrouped: {
   _count: number;
 }[] = [];
 let mockEntities: { kind: string; eveId: number }[] = [];
-let mockDiffs: { id: number; fromBuild?: number | null; toBuild: number }[] =
-  [];
+let mockDiffs: {
+  id: number;
+  fromBuild?: number | null;
+  toBuild: number;
+  summary?: string | null;
+}[] = [];
 let mockChangeRows: {
   op: "added" | "modified" | "removed";
   data: unknown;
@@ -216,6 +220,11 @@ jest.mock("@jitaspace/db-builds", () => ({
         mockDbCalls++;
         return Promise.resolve(mockDiffs);
       },
+      findUnique: (args: { where: { toBuild: number } }) => {
+        mockDbCalls++;
+        const diff = mockDiffs.find((d) => d.toBuild === args.where.toBuild);
+        return Promise.resolve(diff ? { summary: diff.summary ?? null } : null);
+      },
     },
     fileChange: {
       groupBy: () => {
@@ -239,8 +248,9 @@ jest.mock("@jitaspace/db-builds", () => ({
 // getCachedHistoryIndex / getCachedEntityTimeline are "use cache" reads in
 // ~/lib/history-cache, which call cacheLife() — a no-op outside the Next.js
 // cache runtime, so stub it.
+const mockCacheLife = jest.fn();
 jest.mock("next/cache", () => ({
-  cacheLife: () => undefined,
+  cacheLife: (profile: unknown) => mockCacheLife(profile),
   unstable_cacheLife: () => undefined,
 }));
 
@@ -252,6 +262,7 @@ const { getBuildRangeChanges } =
   require("~/lib/history-actions") as typeof HistoryActions;
 const {
   getCachedBuildRangeChanges,
+  getCachedBuildSummary,
   getCachedEntityTimeline,
   getCachedHistoryIndex,
   getCachedRangeNames,
@@ -507,6 +518,36 @@ describe("getLatestChangedBuild", () => {
     mockGrouped = [];
 
     await expect(getLatestChangedBuild()).resolves.toBeNull();
+  });
+});
+
+describe("getCachedBuildSummary", () => {
+  const RIFTER = 'New <a href="showinfo:587">Rifter</a> SKINs.';
+
+  it("is the build's incoming diff's summary, kept for days", async () => {
+    mockDiffs = [{ id: 1, toBuild: 3376632, summary: RIFTER }];
+    mockCacheLife.mockClear();
+
+    await expect(getCachedBuildSummary(3376632)).resolves.toBe(RIFTER);
+    expect(mockCacheLife).toHaveBeenCalledWith("days");
+  });
+
+  it("is null, looked for again within the hour, while the diff has none", async () => {
+    mockDiffs = [
+      { id: 1, toBuild: 3376632, summary: null },
+      { id: 2, toBuild: 3376633, summary: "  " },
+    ];
+    mockCacheLife.mockClear();
+
+    await expect(getCachedBuildSummary(3376632)).resolves.toBeNull();
+    await expect(getCachedBuildSummary(3376633)).resolves.toBeNull();
+    expect(mockCacheLife.mock.calls).toEqual([["hours"], ["hours"]]);
+  });
+
+  it("is null for a build with no recorded diff", async () => {
+    mockDiffs = [];
+
+    await expect(getCachedBuildSummary(3376632)).resolves.toBeNull();
   });
 });
 

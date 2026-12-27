@@ -13,7 +13,7 @@ export interface PatchNotesNewsCarouselProps extends Omit<
 > {
   /** Newest recorded diff, or `null` when the history DB has nothing yet. */
   latest: LatestChangedBuild | null;
-  /** `latest`'s AI-written summary; the card says how many records changed without one. */
+  /** `latest`'s summary (EVE HTML); without one the card says how many records changed. */
   summary?: string | null;
   /** Override the patch-notes localStorage key (keeps tests independent). */
   patchNotesStorageKey?: UseDismissedPatchNotesOptions["storageKey"];

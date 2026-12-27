@@ -7,6 +7,11 @@ export interface NewsItem {
   title: string;
   /** One or two lines of supporting text. Keep it brief. */
   message: string;
+  /**
+   * `message` is EVE HTML (`<a href="showinfo:…">` links and the like): the
+   * card shows it as plain text on the server, then with its links.
+   */
+  eveHtml?: boolean;
   /** ISO date (YYYY-MM-DD). Shown as a short label. */
   date?: string;
   /** Mantine color name or CSS color used for the accent badge and CTA button. */

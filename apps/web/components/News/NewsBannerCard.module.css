@@ -1,0 +1,13 @@
+/*
+ * A message in EVE HTML renders as a paragraph inside the clamped text: keep
+ * it inline so the two-line clamp counts its lines, and let its links take
+ * clicks through the bottom stack, which otherwise ignores the pointer.
+ */
+.eveHtml p {
+  display: inline;
+  margin: 0;
+}
+
+.eveHtml a {
+  pointer-events: auto;
+}

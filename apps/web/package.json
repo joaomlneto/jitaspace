@@ -19,7 +19,6 @@
     "with-env": "dotenv -e ../../.env --"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.6.0",
     "@hapi/iron": "^7.0.1",
     "@jitaspace/auth": "workspace:*",
     "@jitaspace/datatable": "workspace:*",
@@ -27,7 +26,7 @@
     "@jitaspace/datatable-mantine": "workspace:*",
     "@jitaspace/datatable-tanstack": "workspace:*",
     "@jitaspace/db": "workspace:*",
-    "@jitaspace/db-builds": "^1.0.0",
+    "@jitaspace/db-builds": "^1.1.0",
     "@jitaspace/discord": "workspace:*",
     "@jitaspace/esi-client": "workspace:*",
     "@jitaspace/esi-metadata": "workspace:*",

@@ -114,15 +114,16 @@ describe("patchNotesNewsItem", () => {
   });
 
   it("uses the build's summary as its text when it has one", () => {
-    expect(
-      patchNotesNewsItem(
-        build(),
-        "New Blood Raider SKINs for Triglavian hulls.",
-      ).message,
-    ).toBe("New Blood Raider SKINs for Triglavian hulls.");
-    expect(patchNotesNewsItem(build(), null).message).toMatch(
-      /^12,345 changes /,
+    const item = patchNotesNewsItem(
+      build(),
+      'New <a href="showinfo:587">Rifter</a> SKINs.',
     );
+    expect(item.message).toBe('New <a href="showinfo:587">Rifter</a> SKINs.');
+    expect(item.eveHtml).toBe(true);
+
+    const fallback = patchNotesNewsItem(build(), null);
+    expect(fallback.message).toMatch(/^12,345 changes /);
+    expect(fallback).not.toHaveProperty("eveHtml");
   });
 
   it("omits the date badge when the build has none", () => {
@@ -157,12 +158,11 @@ describe("PatchNotesNewsCarousel", () => {
     );
   });
 
-  it("shows the build's summary on the card", async () => {
-    renderCarousel(build(), [], "Pochven gets new Blood Raider sites.");
+  it("shows the build's summary on the card, its links pointing at our pages", async () => {
+    renderCarousel(build(), [], 'New <a href="showinfo:587">Rifter</a> SKINs.');
 
-    expect(
-      await screen.findByText("Pochven gets new Blood Raider sites."),
-    ).toBeInTheDocument();
+    const link = await screen.findByRole("link", { name: "Rifter" });
+    expect(link).toHaveAttribute("href", "/type/587");
     expect(screen.queryByText(/12,345 changes/)).not.toBeInTheDocument();
   });
 

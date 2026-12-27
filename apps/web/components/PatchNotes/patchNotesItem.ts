@@ -16,12 +16,12 @@ export const PATCH_NOTES_BANNER_IMAGE = "/wallpapers/jita-4-4-banner.jpeg";
  * patch-notes card is built by the same component as the hand-written
  * announcements and sits in the same carousel.
  *
- * Its text is the build's AI-written summary (`summary`, from
- * `/api/patch-notes/generate`) when there is one. Until then it says how many
- * records changed, with the count formatted in a pinned locale rather than the
- * ambient one: this card is server-rendered and then hydrated, and a
- * Node/browser disagreement over digit grouping ("2,024" vs "2.024") would be a
- * hydration mismatch.
+ * Its text is the build's summary (`BuildDiff.summary`, EVE HTML whose
+ * `showinfo:` links become links to our pages) when the history database has
+ * one. Until then it says how many records changed, with the count formatted
+ * in a pinned locale rather than the ambient one: this card is server-rendered
+ * and then hydrated, and a Node/browser disagreement over digit grouping
+ * ("2,024" vs "2.024") would be a hydration mismatch.
  *
  * The `id` embeds the build number so it is stable per build and never collides
  * with a curated item's id — but note that dismissal is NOT keyed on it (see
@@ -37,9 +37,11 @@ export function patchNotesNewsItem(
   return {
     id: `patch-notes-${latest.build}`,
     title: `Patch Notes: Build ${latest.build}`,
-    message:
-      summary ??
-      `${count} ${noun} to EVE's static data — items, attributes, blueprints, SKINs and everything else the client ships.`,
+    ...(summary
+      ? { message: summary, eveHtml: true }
+      : {
+          message: `${count} ${noun} to EVE's static data — items, attributes, blueprints, SKINs and everything else the client ships.`,
+        }),
     ...(latest.date ? { date: latest.date } : {}),
     color: "blue",
     image: PATCH_NOTES_BANNER_IMAGE,

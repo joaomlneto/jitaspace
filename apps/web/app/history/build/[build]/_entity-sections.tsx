@@ -4,13 +4,12 @@ import Link from "next/link";
 import { Anchor, Badge, Group, List, Text, Title } from "@mantine/core";
 
 import type { EntityChangeRow, EntityNames } from "~/lib/history";
-import type { EntityKindChanges } from "~/lib/history-sections";
 import {
   collectionMeta,
   entityHistoryHref,
   entityTypeMeta,
+  primaryCollectionOf,
 } from "~/lib/history";
-import { groupEntityChanges } from "~/lib/history-sections";
 import { RowSpoiler } from "./_row-spoiler";
 
 /**
@@ -20,6 +19,58 @@ import { RowSpoiler } from "./_row-spoiler";
  * list.
  */
 type KindNames = Record<number, string>;
+
+// Section order on a build page; anything unlisted sorts last, alphabetically.
+const ENTITY_ORDER = [
+  "type",
+  "category",
+  "group",
+  "marketGroup",
+  "metaGroup",
+  "typeList",
+  "dogmaAttribute",
+  "dogmaAttributeCategory",
+  "dogmaUnit",
+  "dogmaEffect",
+  "dbuffCollection",
+  "graphic",
+  "graphicMaterialSet",
+  "icon",
+  "faction",
+  "race",
+  "bloodline",
+  "ancestry",
+  "corporationActivity",
+  "npcCorporation",
+  "npcCorporationDivision",
+  "npcCharacter",
+  "agentInSpace",
+  "mission",
+  "epicArc",
+  "dungeon",
+  "archetype",
+  "schematic",
+  "stationOperation",
+  "stationService",
+  "region",
+  "constellation",
+  "solarSystem",
+  "planet",
+  "moon",
+  "asteroidBelt",
+  "npcStation",
+  "star",
+  "secondarySun",
+  "stargate",
+  "landmark",
+  "cloneGrade",
+  "skin",
+  "skinMaterial",
+];
+const entityRank = (et: string) => {
+  const i = ENTITY_ORDER.indexOf(et);
+  return i === -1 ? ENTITY_ORDER.length : i;
+};
 
 function badgeSuffix(kind: string): string {
   if (kind === "added") return " +";
@@ -125,35 +176,59 @@ function ChangeList({
 
 /** New / Removed / Changed sections for one entity kind within a build. */
 function EntityTypeSection({
-  group,
+  entityType,
+  changes,
   names,
 }: Readonly<{
-  group: EntityKindChanges;
+  entityType: string;
+  changes: EntityChangeRow[];
   names?: KindNames;
 }>) {
-  const { entityType, added, removed, changed } = group;
+  const primary = primaryCollectionOf(entityType);
+  const isPrimary = (c?: string) => (c ?? "types") === primary;
   const plural = entityTypeMeta(entityType).plural.toLowerCase();
+
+  const newRows = changes
+    .filter((c) => isPrimary(c.collection) && c.kind === "added")
+    .map((c) => ({ id: c.entityId }));
+  const removedRows = changes
+    .filter((c) => isPrimary(c.collection) && c.kind === "removed")
+    .map((c) => ({ id: c.entityId }));
+
+  // Everything that isn't a primary birth/death is a per-entity change, with a
+  // badge for each collection that touched it.
+  const changedById = new Map<number, { collection: string; kind: string }[]>();
+  for (const c of changes) {
+    if (isPrimary(c.collection) && c.kind !== "modified") continue;
+    const list = changedById.get(c.entityId) ?? [];
+    list.push({ collection: c.collection ?? "types", kind: c.kind });
+    changedById.set(c.entityId, list);
+  }
+  const changedRows = [...changedById.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([id, badges]) => ({ id, badges }));
+
   return (
     <>
       <ChangeList
         title={`New ${plural}`}
         color="green"
         entityType={entityType}
-        rows={added.map((id) => ({ id }))}
+        rows={newRows}
         names={names}
       />
       <ChangeList
         title={`Removed ${plural}`}
         color="red"
         entityType={entityType}
-        rows={removed.map((id) => ({ id }))}
+        rows={removedRows}
         names={names}
       />
       <ChangeList
         title={`Changed ${plural}`}
         color="blue"
         entityType={entityType}
-        rows={changed}
+        rows={changedRows}
         names={names}
       />
     </>
@@ -161,8 +236,8 @@ function EntityTypeSection({
 }
 
 /**
- * Renders a build's decoded-SDE changes as the New / Removed / Changed sections
- * of each entity kind ({@link groupEntityChanges}), ordered type → … → skin.
+ * Groups a build's decoded-SDE changes by entity kind and renders the
+ * New / Removed / Changed sections for each, ordered type → … → skin.
  */
 export function EntityChangeSections({
   changes,
@@ -171,13 +246,25 @@ export function EntityChangeSections({
   changes: EntityChangeRow[];
   names?: EntityNames;
 }>) {
+  const byEntityType = new Map<string, EntityChangeRow[]>();
+  for (const c of changes) {
+    const et = c.entityType ?? "type";
+    const list = byEntityType.get(et) ?? [];
+    list.push(c);
+    byEntityType.set(et, list);
+  }
+  const entityTypes = [...byEntityType.entries()].sort(
+    ([a], [b]) => entityRank(a) - entityRank(b) || a.localeCompare(b),
+  );
+
   return (
     <>
-      {groupEntityChanges(changes).map((group) => (
+      {entityTypes.map(([et, etChanges]) => (
         <EntityTypeSection
-          key={group.entityType}
-          group={group}
-          names={names?.[group.entityType]}
+          key={et}
+          entityType={et}
+          changes={etChanges}
+          names={names?.[et]}
         />
       ))}
     </>

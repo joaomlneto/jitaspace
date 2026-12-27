@@ -158,6 +158,39 @@ export async function getLatestChangedBuild(): Promise<LatestChangedBuild | null
 }
 
 /**
+ * The one-sentence summary of what `build` changed, as the history database's
+ * writer records it on the build's incoming diff (`BuildDiff.summary`): EVE
+ * HTML, with `showinfo:` links. `null` while it has none — the diff is still
+ * being recorded, or predates summaries and hasn't been backfilled.
+ *
+ * Read by the home page's patch-notes card and as the description of
+ * `/history/build/N`. A remote entry for the same reason as
+ * {@link getLatestChangedBuild}: the home page reads it at request time.
+ *
+ * A summary, once written, stays, so it is kept for days. A missing one is
+ * looked for again within the hour, so a new build's card picks its summary up
+ * soon after the writer finishes the diff, and an old build's page picks up a
+ * backfilled one.
+ *
+ * Throws on failure. The home page catches outside this cache scope; the build
+ * page lets it fail the render, since that page is ISR and would store a caught
+ * failure.
+ */
+export async function getCachedBuildSummary(
+  build: number,
+): Promise<string | null> {
+  "use cache: remote";
+
+  const diff = await buildsDb.buildDiff.findUnique({
+    where: { toBuild: build },
+    select: { summary: true },
+  });
+  const summary = diff?.summary?.trim() ? diff.summary : null;
+  cacheLife(summary ? "days" : "hours");
+  return summary;
+}
+
+/**
  * Every diff, build and resource-file diff, compact: the axis each entity's
  * timeline is placed on ({@link getCachedEntityTimeline}). The same for every
  * entity, and three whole-table reads (a `FileChange` group-by among them), so

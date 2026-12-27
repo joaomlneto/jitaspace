@@ -19,11 +19,12 @@ const mockGetCachedBuildPage = jest.fn<(build: number) => Promise<unknown>>(
 jest.mock("~/app/history/build/[build]/data", () => ({
   getCachedBuildPage: (build: number) => mockGetCachedBuildPage(build),
 }));
-// The build page's description is the build's stored summary, when it has one.
+// The build page's description is the build's summary, when the history
+// database has one.
 const mockGetCachedBuildSummary = jest.fn<
   (build: number) => Promise<string | null>
 >(() => Promise.resolve(null));
-jest.mock("~/lib/patch-notes", () => ({
+jest.mock("~/lib/history-cache", () => ({
   getCachedBuildSummary: (build: number) => mockGetCachedBuildSummary(build),
 }));
 // Every entity history page reads its history on the server; stub the read.
@@ -156,9 +157,9 @@ describe("build page description", () => {
     return mod.generateMetadata({ params: rp({ build }) });
   };
 
-  it("is the build's summary when it has one", async () => {
+  it("is the build's summary, as plain text, when it has one", async () => {
     mockGetCachedBuildSummary.mockResolvedValueOnce(
-      "New Upwell structures and a rebalance of tech II drones.",
+      'New <a href="showinfo:587">Rifter</a> SKINs and a rebalance of tech II drones.',
     );
     const meta = (await metadata("3383521")) as {
       description?: string;
@@ -166,7 +167,7 @@ describe("build page description", () => {
     };
     expect(mockGetCachedBuildSummary).toHaveBeenCalledWith(3383521);
     expect(meta.description).toBe(
-      "New Upwell structures and a rebalance of tech II drones.",
+      "New Rifter SKINs and a rebalance of tech II drones.",
     );
     // The link preview carries the same text.
     expect(meta.openGraph?.description).toBe(meta.description);
