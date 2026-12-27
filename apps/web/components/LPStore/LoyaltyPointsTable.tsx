@@ -38,6 +38,8 @@ import {
   rewardSplitValue,
   sellIskPerLp,
   sellProfit,
+  stackPrice,
+  unitPrice,
 } from "./pricing";
 import { hasEnoughIsk, hasEnoughLp, hasRequiredItems } from "./purchasability";
 import { useAugmentedOffers } from "./useAugmentedOffers";
@@ -375,28 +377,22 @@ export const LoyaltyPointsTable = memo(
         makeRequiredItemsPriceColumn(
           "reqitems5pbuydetailsunit",
           "Required Items Jita 5% Buy Unit Prices",
-          (item) => item.marketStats?.buy.percentile,
+          (item) => unitPrice(item.marketStats, "buy"),
         ),
         makeRequiredItemsPriceColumn(
           "reqitems5pbuydetailstotal",
           "Required Items Jita 5% Buy Prices for Quantities",
-          (item) =>
-            item.marketStats === undefined
-              ? undefined
-              : item.marketStats.buy.percentile * item.quantity,
+          (item) => stackPrice(item, "buy"),
         ),
         makeRequiredItemsPriceColumn(
           "reqitems5pselldetails",
           "Required Items Jita 5% Sell Unit Prices",
-          (item) => item.marketStats?.sell.percentile,
+          (item) => unitPrice(item.marketStats, "sell"),
         ),
         makeRequiredItemsPriceColumn(
           "reqitems5pselldetailstotal",
           "Required Items Jita 5% Sell Prices for Quantities",
-          (item) =>
-            item.marketStats === undefined
-              ? undefined
-              : item.marketStats.sell.percentile * item.quantity,
+          (item) => stackPrice(item, "sell"),
         ),
         {
           id: "jita5psell",

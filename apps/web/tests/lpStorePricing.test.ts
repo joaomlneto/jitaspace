@@ -66,9 +66,20 @@ describe("LP store pricing — reward value accounts for quantity", () => {
     expect(rewardSplitValue(o)).toBe(((2025 + 2100) / 2) * 5000);
   });
 
-  it("returns undefined when the reward is unpriced", () => {
-    const o = offer({ quantity: 10, marketStats: undefined });
+  // Fuzzwork sends zeros, not an absent entry, for a type nobody trades.
+  it.each([
+    ["not loaded", undefined],
+    ["without orders", stats(0, 0)],
+  ])("returns undefined for a reward %s", (_case, marketStats) => {
+    const o = offer({ quantity: 10, marketStats });
     expect(rewardSellValue(o)).toBeUndefined();
+    expect(rewardBuyValue(o)).toBeUndefined();
+    expect(rewardSplitValue(o)).toBeUndefined();
+  });
+
+  it("knows one side of the book without the other", () => {
+    const o = offer({ quantity: 2, marketStats: stats(0, 1200) });
+    expect(rewardSellValue(o)).toBe(2400);
     expect(rewardBuyValue(o)).toBeUndefined();
     expect(rewardSplitValue(o)).toBeUndefined();
   });
@@ -87,13 +98,29 @@ describe("LP store pricing — required items priced per-unit × quantity", () =
     expect(requiredItemsSplitCost(o)).toBe(15 * 2 + 150 * 3);
   });
 
-  it("treats unpriced required items as zero cost", () => {
-    const o = offer({
-      requiredItems: [{ typeId: 200, quantity: 5, marketStats: undefined }],
-    });
+  it("costs nothing when no items are required", () => {
+    const o = offer({ requiredItems: [] });
     expect(requiredItemsSellCost(o)).toBe(0);
     expect(requiredItemsBuyCost(o)).toBe(0);
     expect(requiredItemsSplitCost(o)).toBe(0);
+  });
+
+  it.each([
+    ["not loaded", undefined],
+    ["without orders", stats(0, 0)],
+  ])("does not count a required item %s as free", (_case, marketStats) => {
+    const o = offer({
+      marketStats: stats(1000, 1200),
+      requiredItems: [
+        { typeId: 200, quantity: 5, marketStats },
+        { typeId: 300, quantity: 1, marketStats: stats(10, 20) },
+      ],
+    });
+    expect(requiredItemsSellCost(o)).toBeUndefined();
+    expect(requiredItemsBuyCost(o)).toBeUndefined();
+    expect(requiredItemsSplitCost(o)).toBeUndefined();
+    expect(sellProfit(o)).toBeUndefined();
+    expect(sellIskPerLp(o)).toBeUndefined();
   });
 });
 
@@ -143,10 +170,11 @@ describe("LP store pricing — profit and ISK/LP", () => {
     expect(buyIskPerLp(o)).toBeUndefined();
   });
 
-  it("falls back to zero reward value when unpriced", () => {
-    const o = offer({ lpCost: 100, iskCost: 50, marketStats: undefined });
-    expect(sellProfit(o)).toBe(0);
-    expect(buyProfit(o)).toBe(0);
-    expect(sellIskPerLp(o)).toBeCloseTo(-50 / 100, 6);
+  it("is unknown, not a loss, when the reward has no price", () => {
+    const o = offer({ lpCost: 100, iskCost: 50, marketStats: stats(0, 0) });
+    expect(sellProfit(o)).toBeUndefined();
+    expect(buyProfit(o)).toBeUndefined();
+    expect(sellIskPerLp(o)).toBeUndefined();
+    expect(buyIskPerLp(o)).toBeUndefined();
   });
 });
