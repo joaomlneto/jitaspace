@@ -132,7 +132,8 @@ describe("LP store pricing — profit and ISK/LP", () => {
       requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(10, 20) }],
     });
     expect(sellProfit(o)).toBe(1200 * 5 - 20 * 2);
-    expect(buyProfit(o)).toBe(1000 * 5 - 10 * 2);
+    // The items are bought from sell orders, however the reward is sold.
+    expect(buyProfit(o)).toBe(1000 * 5 - 20 * 2);
   });
 
   it("turns a multi-unit ammo offer profitable once quantity is applied", () => {
@@ -161,13 +162,21 @@ describe("LP store pricing — profit and ISK/LP", () => {
       requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(10, 20) }],
     });
     expect(sellIskPerLp(o)).toBeCloseTo((1200 - 50 - 20 * 2) / 100, 6);
-    expect(buyIskPerLp(o)).toBeCloseTo((1000 - 50 - 10 * 2) / 100, 6);
+    expect(buyIskPerLp(o)).toBeCloseTo((1000 - 50 - 20 * 2) / 100, 6);
   });
 
   it("returns undefined ISK/LP for zero-LP (item-exchange) offers", () => {
     const o = offer({ lpCost: 0, marketStats: stats(1000, 1200) });
     expect(sellIskPerLp(o)).toBeUndefined();
     expect(buyIskPerLp(o)).toBeUndefined();
+  });
+
+  it("needs no buy orders for the required items", () => {
+    const o = offer({
+      marketStats: stats(1000, 1200),
+      requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(0, 20) }],
+    });
+    expect(buyProfit(o)).toBe(1000 - 20 * 2);
   });
 
   it("is unknown, not a loss, when the reward has no price", () => {
