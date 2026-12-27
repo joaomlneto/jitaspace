@@ -4,6 +4,7 @@ import type { FuzzworkTypeMarketAggregate } from "@jitaspace/hooks";
 
 import type { AugmentedOffer } from "../components/LPStore/pricing";
 import {
+  buildMaterialsSellCost,
   buyIskPerLp,
   buyProfit,
   requiredItemsBuyCost,
@@ -191,5 +192,65 @@ describe("LP store pricing — profit and ISK/LP", () => {
     expect(buyProfit(o)).toBeUndefined();
     expect(sellIskPerLp(o)).toBeUndefined();
     expect(buyIskPerLp(o)).toBeUndefined();
+  });
+});
+
+describe("LP store pricing — blueprints", () => {
+  // 5 runs, each building 100 units out of 3 + 10 materials.
+  const blueprintOffer = (overrides: Partial<AugmentedOffer> = {}) =>
+    offer({
+      quantity: 5,
+      iskCost: 1000,
+      lpCost: 100,
+      requiredItems: [{ typeId: 200, quantity: 2, marketStats: stats(10, 20) }],
+      // What Fuzzwork sends for the blueprint itself: copies are not traded.
+      marketStats: stats(0, 0),
+      blueprint: {
+        product: {
+          typeId: 101,
+          quantity: 100,
+          marketStats: stats(40, 50),
+        },
+        materials: [
+          { typeId: 34, quantity: 3, marketStats: stats(4, 5) },
+          { typeId: 35, quantity: 10, marketStats: stats(1, 2) },
+        ],
+      },
+      ...overrides,
+    });
+
+  it("is worth what all its runs build", () => {
+    expect(rewardSellValue(blueprintOffer())).toBe(5 * 100 * 50);
+    expect(rewardBuyValue(blueprintOffer())).toBe(5 * 100 * 40);
+  });
+
+  it("costs the materials of all its runs, bought from sell orders", () => {
+    expect(buildMaterialsSellCost(blueprintOffer())).toBe(5 * (3 * 5 + 10 * 2));
+    expect(buildMaterialsSellCost(offer())).toBe(0);
+  });
+
+  it("subtracts materials, required items and ISK cost from the profit", () => {
+    const costs = 1000 + 2 * 20 + 5 * 35;
+    expect(sellProfit(blueprintOffer())).toBe(25_000 - costs);
+    expect(buyProfit(blueprintOffer())).toBe(20_000 - costs);
+    expect(sellIskPerLp(blueprintOffer())).toBeCloseTo(
+      (25_000 - costs) / 100,
+      6,
+    );
+  });
+
+  it("is unknown when the product or a material has no price", () => {
+    const { product, materials } = blueprintOffer().blueprint!;
+    const unpriced = stats(0, 0);
+    for (const blueprint of [
+      { product: { ...product, marketStats: unpriced }, materials },
+      {
+        product,
+        materials: [materials[0]!, { ...materials[1]!, marketStats: unpriced }],
+      },
+    ]) {
+      expect(sellProfit(blueprintOffer({ blueprint }))).toBeUndefined();
+      expect(sellIskPerLp(blueprintOffer({ blueprint }))).toBeUndefined();
+    }
   });
 });

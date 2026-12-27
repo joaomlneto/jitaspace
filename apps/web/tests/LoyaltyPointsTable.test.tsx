@@ -346,6 +346,78 @@ describe("LoyaltyPointsTable — market data cells", () => {
   });
 });
 
+describe("LoyaltyPointsTable — blueprints", () => {
+  const blueprintType = {
+    typeId: 300,
+    name: "Widget Blueprint",
+    group: {
+      groupId: 30,
+      name: "Widget Blueprints",
+      category: { categoryId: 9, name: "Blueprint" },
+    },
+    blueprint: {
+      product: { typeId: 301, quantity: 10 },
+      materials: [{ typeId: 34, quantity: 1 }],
+    },
+  };
+  const blueprintOffer = {
+    offerId: 7001,
+    corporationId: 1,
+    typeId: 300,
+    quantity: 5,
+    akCost: null,
+    lpCost: 1000,
+    iskCost: 0,
+    requiredItems: [],
+  };
+
+  beforeEach(() => {
+    // The blueprint has no price of its own; only its product and material do.
+    (useFuzzworkRegionalMarketAggregates as jest.Mock).mockReturnValue({
+      data: { 34: MARKET_STATS, 301: MARKET_STATS },
+    });
+  });
+
+  it("values a blueprint by what it builds, and says how much that is", () => {
+    wrap(
+      React.createElement(LoyaltyPointsTable, {
+        corporations: singleCorp,
+        types: [blueprintType],
+        offers: [blueprintOffer],
+      }),
+    );
+    expect(screen.getByText(/Builds 50 units/)).toBeInTheDocument();
+    // 50 products minus 5 materials, at 1.2M each, for 1000 LP.
+    expect(screen.getByText("54000 ISK/LP")).toBeInTheDocument();
+    expect(
+      screen.getByText("Build Materials Jita 5% Sell"),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for the prices of the product and the materials", () => {
+    wrap(
+      React.createElement(LoyaltyPointsTable, {
+        corporations: singleCorp,
+        types: [blueprintType],
+        offers: [blueprintOffer],
+      }),
+    );
+    expect(useFuzzworkRegionalMarketAggregates).toHaveBeenLastCalledWith(
+      [300, 301, 34],
+      expect.anything(),
+    );
+  });
+
+  it("has no build materials column without a blueprint", () => {
+    wrap(
+      React.createElement(LoyaltyPointsTable, { corporations, types, offers }),
+    );
+    expect(
+      screen.queryByText("Build Materials Jita 5% Sell"),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("LoyaltyPointsTable — undefined market data", () => {
   beforeEach(() => {
     (useFuzzworkRegionalMarketAggregates as jest.Mock).mockReturnValue({

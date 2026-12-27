@@ -31,15 +31,30 @@ const THE_FORGE_REGION_ID = 10000002;
 /**
  * The LP store table's rows: builds id lookups from the server-resolved
  * props, fetches Jita market aggregates for every type, and augments each
- * offer — and each of its required items — with the resolved name and market
- * stats.
+ * offer — its required items, and what a blueprint builds and uses up — with
+ * the resolved name and market stats.
  */
 export function useAugmentedOffers({
   corporations,
   types,
   offers,
 }: UseAugmentedOffersArgs): AugmentedOffer[] {
-  const typeIds = useMemo(() => types.map((type) => type.typeId), [types]);
+  const typeIds = useMemo(
+    () => [
+      ...new Set(
+        types.flatMap(({ typeId, blueprint }) => [
+          typeId,
+          ...(blueprint
+            ? [
+                blueprint.product.typeId,
+                ...blueprint.materials.map((material) => material.typeId),
+              ]
+            : []),
+        ]),
+      ),
+    ],
+    [types],
+  );
 
   const marketStats = useFuzzworkRegionalMarketAggregates(
     typeIds,
@@ -59,22 +74,29 @@ export function useAugmentedOffers({
     return map;
   }, [corporations]);
 
-  const augmentedOffers = useMemo<AugmentedOffer[]>(
-    () =>
-      offers.map((offer) => ({
-        ...offer,
+  const augmentedOffers = useMemo<AugmentedOffer[]>(() => {
+    const priced = <T extends { typeId: number }>(item: T) => ({
+      ...item,
+      marketStats: marketStats.data?.[item.typeId],
+    });
+    return offers.map((offer) => {
+      const type = typesById.get(offer.typeId);
+      return {
+        ...priced(offer),
         requiredItems: offer.requiredItems.map((item) => ({
-          ...item,
+          ...priced(item),
           typeName: typesById.get(item.typeId)?.name,
-          marketStats: marketStats.data?.[item.typeId],
         })),
-        typeName: typesById.get(offer.typeId)?.name,
-        group: typesById.get(offer.typeId)?.group,
+        typeName: type?.name,
+        group: type?.group,
         corporationName: corporationNames[offer.corporationId],
-        marketStats: marketStats.data?.[offer.typeId],
-      })),
-    [offers, typesById, corporationNames, marketStats.data],
-  );
+        blueprint: type?.blueprint && {
+          product: priced(type.blueprint.product),
+          materials: type.blueprint.materials.map(priced),
+        },
+      };
+    });
+  }, [offers, typesById, corporationNames, marketStats.data]);
 
   return augmentedOffers;
 }

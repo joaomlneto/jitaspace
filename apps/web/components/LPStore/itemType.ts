@@ -7,17 +7,9 @@ export interface LPStoreItemType {
     name: string;
     category: { categoryId: number; name: string };
   };
+  /** What one run of it builds, when the item is a blueprint. */
+  blueprint?: {
+    product: { typeId: number; quantity: number };
+    materials: { typeId: number; quantity: number }[];
+  };
 }
-
-/** The Prisma `Type` select that yields an {@link LPStoreItemType}. */
-export const LP_STORE_ITEM_TYPE_SELECT = {
-  typeId: true,
-  name: true,
-  group: {
-    select: {
-      groupId: true,
-      name: true,
-      category: { select: { categoryId: true, name: true } },
-    },
-  },
-} as const;
