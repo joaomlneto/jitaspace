@@ -146,7 +146,7 @@ function mockKillFetches({
         json: () => Promise.resolve([{ killmail_id: 1, zkb }]),
       } as unknown as Response);
     }
-    if (host === "images.evetech.net") {
+    if (host === "icons.jita.space") {
       return Promise.resolve({
         ok: true,
         status: 200,
@@ -493,7 +493,7 @@ describe("kill/[killId] generateMetadata", () => {
     }[];
     expect(images).toHaveLength(1);
     expect(images[0]?.url).toBe(
-      "https://images.evetech.net/types/587/render?size=512",
+      "https://icons.jita.space/types/587/render?size=512",
     );
     expect(images[0]?.width).toBe(512);
     expect(images[0]?.height).toBe(512);
@@ -784,7 +784,7 @@ describe("kill/[killId] generateMetadata", () => {
     );
     const images = result.openGraph?.images as { url: string }[];
     expect(images[0]?.url).toBe(
-      "https://images.evetech.net/types/587/render?size=512",
+      "https://icons.jita.space/types/587/render?size=512",
     );
   });
 
@@ -834,7 +834,7 @@ describe("kill/[killId] generateMetadata", () => {
     const result = await generateMetadata({ params: rp({ killId: "12345" }) });
     const images = result.openGraph?.images as { url: string }[];
     expect(images[0]?.url).toBe(
-      "https://images.evetech.net/types/587/render?size=512",
+      "https://icons.jita.space/types/587/render?size=512",
     );
     expect(result.twitter).toHaveProperty("card", "summary");
   });

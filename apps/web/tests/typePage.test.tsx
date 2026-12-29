@@ -34,7 +34,7 @@ jest.mock("@jitaspace/hooks", () => ({
 }));
 
 // The item's own facts and dogma are resolved on the server and passed in as
-// `type` and `dogmaMeta`; only the type image-variations query remains client-side.
+// `type` and `dogmaMeta`; so is its hero image, as `image`.
 const mockUseQuery = jest.fn();
 jest.mock("@tanstack/react-query", () => ({
   useQuery: (...args: unknown[]) => mockUseQuery(...args),
@@ -106,6 +106,7 @@ const TYPE: TypeSdeInfo = {
 
 interface TypePageProps {
   type?: TypeSdeInfo;
+  image?: { url: string; isLarge: boolean };
   dogmaMeta?: TypeDogmaMeta;
   variations?: {
     typeId: number;
@@ -168,6 +169,8 @@ function getPage(): React.ComponentType<TypePageProps> {
   return require("~/app/type/[typeId]/page.client").default;
 }
 
+const HERO_IMAGE_URL = "https://icons.jita.space/types/34/icon?size=128";
+
 function renderPage(
   props: TypePageProps = {},
   adapter: { searchParams?: string; onUrlUpdate?: OnUrlUpdateFunction } = {},
@@ -175,7 +178,12 @@ function renderPage(
   const TypePage = getPage();
   return render(
     <MantineProvider>
-      <TypePage type={TYPE} dogmaMeta={DEFAULT_DOGMA_META} {...props} />
+      <TypePage
+        type={TYPE}
+        image={{ url: HERO_IMAGE_URL, isLarge: false }}
+        dogmaMeta={DEFAULT_DOGMA_META}
+        {...props}
+      />
     </MantineProvider>,
     // The active tab is nuqs-backed; hasMemory lets tab clicks round-trip.
     { wrapper: withNuqsTestingAdapter({ hasMemory: true, ...adapter }) },
@@ -207,7 +215,7 @@ describe("Type page (client)", () => {
       },
     });
 
-    // The type image-variations query — no variations (falls back to icon).
+    // The tabs' own queries.
     mockUseQuery.mockReturnValue({ data: [] });
   });
 
@@ -227,6 +235,19 @@ describe("Type page (client)", () => {
     expect(
       screen.getByRole("heading", { name: "Compressed from" }),
     ).toBeInTheDocument();
+  });
+
+  it("shows the image the server picked, larger when it is a render", () => {
+    const { unmount } = renderPage();
+    const icon = screen.getByRole("img", { name: "Tritanium" });
+    expect(icon).toHaveAttribute("src", HERO_IMAGE_URL);
+    const iconWidth = icon.style.width;
+    unmount();
+
+    renderPage({ image: { url: HERO_IMAGE_URL, isLarge: true } });
+    expect(screen.getByRole("img", { name: "Tritanium" }).style.width).not.toBe(
+      iconWidth,
+    );
   });
 
   it("renders the hero and overview tab with full data", () => {

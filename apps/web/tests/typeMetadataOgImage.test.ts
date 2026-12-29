@@ -1,7 +1,7 @@
 /**
  * Guards the regression from aa2e305c: `/types/2` 404s, so the variation list is
  * empty and the variation is `undefined`. Interpolating it shipped
- * `https://images.evetech.net/types/2/undefined` as og:image and twitter:image
+ * `https://icons.jita.space/types/2/undefined` as og:image and twitter:image
  * on every image-less type page — all of which are in the sitemap.
  *
  * The og:image is now the generated card (`/api/og`) rather than a bare CDN
@@ -38,7 +38,7 @@ jest.mock("next/server", () => ({ connection: () => connection() }));
 jest.mock("~/app/type/[typeId]/page.client", () => ({ default: () => null }));
 jest.mock("~/components/PageSkeleton", () => ({ PageSkeleton: () => null }));
 
-/** Stand in for images.evetech.net/types/<id>, which lists an item's renders. */
+/** Stand in for icons.jita.space/types/<id>, which lists an item's renders. */
 function mockImageService(variations: string[] | "not-found") {
   global.fetch = jest.fn(() =>
     Promise.resolve({
@@ -107,23 +107,23 @@ describe("type/[typeId] generateMetadata og:image", () => {
   });
 
   it("uses the icon variation when that is all the image service offers", async () => {
-    mockImageService(["icon", "bp"]);
+    mockImageService(["icon"]);
     expect(cardArtwork(await metadataFor(34))).toBe(
-      "https://images.evetech.net/types/34/icon?size=512",
+      "https://icons.jita.space/types/34/icon?size=512",
     );
   });
 
   it("prefers the render, which is what fills a 1200x630 card", async () => {
     mockImageService(["icon", "render"]);
     expect(cardArtwork(await metadataFor(34))).toBe(
-      "https://images.evetech.net/types/34/render?size=512",
+      "https://icons.jita.space/types/34/render?size=512",
     );
   });
 
-  it("falls back to the first variation when there is no icon", async () => {
-    mockImageService(["bp"]);
+  it("uses the blueprint image, also when a bare icon is listed", async () => {
+    mockImageService(["icon", "bp", "bpc"]);
     expect(cardArtwork(await metadataFor(34))).toBe(
-      "https://images.evetech.net/types/34/bp?size=512",
+      "https://icons.jita.space/types/34/bp?size=512",
     );
   });
 
