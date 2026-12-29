@@ -62,9 +62,16 @@ export async function getResfile(): Promise<ResfileSnapshot> {
  *   "ui/texture/icons/7_64_15.png"      → "res:/ui/texture/icons/7_64_15.png"
  *   "/ui/texture/icons/7_64_15.png"     → "res:/ui/texture/icons/7_64_15.png"
  *   "res:/ui/texture/icons/7_64_15.png" → unchanged
+ *
+ * The SDE writes some folders with backslashes (`res:\dx9\…`, the Hubris) or a
+ * trailing slash (`…/icons/`, the Porpoise), which doubles once a filename is
+ * appended. The index has neither, so both become single forward slashes.
  */
 export function normalizeResPath(input: string): string {
-  const trimmed = input.trim().replace(/^\/+/, "");
+  const trimmed = input
+    .trim()
+    .replace(/[\\/]+/g, "/")
+    .replace(/^\//, "");
   return /^res:\//i.test(trimmed) ? trimmed : `res:/${trimmed}`;
 }
 
