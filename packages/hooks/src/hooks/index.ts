@@ -12,6 +12,7 @@ export * from "./contacts";
 export * from "./contracts";
 export * from "./dogma";
 export * from "./fittings";
+export * from "./fleet";
 export * from "./freelance";
 export * from "./industry";
 export * from "./killmails";

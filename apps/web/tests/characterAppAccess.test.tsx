@@ -56,6 +56,15 @@ describe("character app access", () => {
     );
   });
 
+  it("enables Fleet with the fleet scope alone", () => {
+    // What a pilot can share needs more scopes, but sharing is optional.
+    expect(
+      getEnabledCharacterApps(["esi-fleets.read_fleet.v1"]).map(
+        (app) => app.name,
+      ),
+    ).toContain("Fleet");
+  });
+
   it("asks for the Mercenary Den locations at login, without gating the app on them", () => {
     // The login modal requests every extra feature by default, so a later
     // login keeps the scope instead of quietly dropping it.
