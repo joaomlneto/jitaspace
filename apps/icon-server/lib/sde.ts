@@ -1,6 +1,7 @@
 import { createError } from "h3";
 
 import { getPrisma } from "./db";
+import { resolveResPath } from "./resfile";
 
 /**
  * SDE lookups, answered from the JitaSpace database (`@jitaspace/db`), which the
@@ -89,6 +90,7 @@ interface TypeInfo {
   graphicID: number | null;
   /** The graphic's render-asset folder (`res:/…`), if the type has one. */
   graphicIconFolder: string | null;
+  groupID: number;
   categoryID: number;
 }
 
@@ -101,6 +103,7 @@ const fetchTypeInfo = memoize(
         iconId: true,
         metaGroupId: true,
         graphicId: true,
+        groupId: true,
         graphic: { select: { iconFolder: true, isDeleted: true } },
         group: { select: { categoryId: true } },
       },
@@ -114,6 +117,7 @@ const fetchTypeInfo = memoize(
         type.graphic && !type.graphic.isDeleted
           ? type.graphic.iconFolder
           : null,
+      groupID: type.groupId,
       categoryID: type.group.categoryId,
     };
   },
@@ -126,9 +130,7 @@ const fetchTypeInfo = memoize(
  * Returns `null` when the type doesn't exist or has no flat icon (ships have no
  * iconID in the SDE — they only have a 3D render).
  */
-export async function resolveIconFileByTypeId(
-  typeId: number,
-): Promise<string | null> {
+async function resolveIconFileByTypeId(typeId: number): Promise<string | null> {
   const info = await fetchTypeInfo(typeId);
   if (info === null) return null;
   if (info.iconID === null) return null;
@@ -196,7 +198,7 @@ const resolveSkinMaterialId = memoize(
  * Returns `null` when the type is not a SKIN (or has no material icon). The
  * official image server returns 404 for SKINs, so this is JitaSpace-only.
  */
-export async function resolveSkinIconFileByTypeId(
+async function resolveSkinIconFileByTypeId(
   typeId: number,
 ): Promise<string | null> {
   const skinMaterialId = await resolveSkinMaterialId(typeId);
@@ -254,10 +256,72 @@ export async function resolveRenderFileByTypeId(
  * as the `/icon` for ships and other render-only types (which have no flat
  * icon). `null` when the type has no render.
  */
-export async function resolveRenderIconFileByTypeId(
+async function resolveRenderIconFileByTypeId(
   typeId: number,
 ): Promise<string | null> {
   const render = await resolveRenderInfo(typeId);
   if (render === null) return null;
   return `${render.folder}/${render.graphicId}_64.png`;
+}
+
+// ─── type → icon ───────────────────────────────────────────────────────────
+
+/** CCP's type list "RenderableTypeIDs": what the client shows as a 3D render. */
+const RENDERABLE_TYPE_LIST_ID = 140;
+
+/** A type list's rules, as `{refType}:{refId}` keys. */
+const fetchTypeListRules = memoize(async (typeListId: number) => {
+  const entries = await getPrisma().typeListEntry.findMany({
+    where: { typeListId, isDeleted: false },
+    select: { included: true, refType: true, refId: true },
+  });
+  const keys = (included: boolean) =>
+    new Set(
+      entries
+        .filter((entry) => entry.included === included)
+        .map((entry) => `${entry.refType}:${entry.refId}`),
+    );
+  return { included: keys(true), excluded: keys(false) };
+});
+
+/** Whether the client shows a type as its 3D render rather than a flat icon. */
+async function isRenderableType(typeId: number): Promise<boolean> {
+  const info = await fetchTypeInfo(typeId);
+  if (info === null) return false;
+  const rules = await fetchTypeListRules(RENDERABLE_TYPE_LIST_ID);
+  const keys = [
+    `type:${typeId}`,
+    `group:${info.groupID}`,
+    `category:${info.categoryID}`,
+  ];
+  // An exclusion wins over an inclusion, whatever level each is at.
+  return (
+    keys.some((key) => rules.included.has(key)) &&
+    !keys.some((key) => rules.excluded.has(key))
+  );
+}
+
+/**
+ * The icon of a type that is not a blueprint, as its `res:/…` file and CDN URL,
+ * or `null` when the current build has none.
+ *
+ * Types the client shows as a 3D render (ships, drones, structures, …) use the
+ * 64px render icon; the rest use their flat icon, or a SKIN's material icon.
+ * Some of the rest, such as containers and crates, have a render icon too, but
+ * it is not what the client shows, so it only stands in when nothing else is
+ * there.
+ */
+export async function resolveTypeIcon(
+  typeId: number,
+): Promise<{ file: string; url: string } | null> {
+  const flat = [resolveIconFileByTypeId, resolveSkinIconFileByTypeId];
+  const resolvers = (await isRenderableType(typeId))
+    ? [resolveRenderIconFileByTypeId, ...flat]
+    : [...flat, resolveRenderIconFileByTypeId];
+  for (const resolve of resolvers) {
+    const file = await resolve(typeId);
+    const url = file === null ? null : await resolveResPath(file);
+    if (file !== null && url !== null) return { file, url };
+  }
+  return null;
 }
