@@ -8,10 +8,8 @@ import {
 import { resolveResPath } from "../../../lib/resfile";
 import {
   isBlueprintType,
-  resolveIconFileByTypeId,
   resolveRenderFileByTypeId,
-  resolveRenderIconFileByTypeId,
-  resolveSkinIconFileByTypeId,
+  resolveTypeIcon,
 } from "../../../lib/sde";
 import { IMAGE_CACHE_CONTROL } from "../../../lib/serve";
 
@@ -24,7 +22,8 @@ import { IMAGE_CACHE_CONTROL } from "../../../lib/serve";
  *   - `icon` — a flat resfile icon, a SKIN's material icon, or a ship's render
  *     icon. Note we cover SKINs, which the official server has no variation for.
  *   - `render` — for ships/structures/… (from the resfile).
- *   - `bp` / `bpc` — for blueprints (proxied from the image server).
+ *   - `bp` / `bpc` — for blueprints (proxied from the image server), whose
+ *     `icon` is the same image as `bp`.
  *
  * Returns 404 when the type has no servable image.
  */
@@ -40,30 +39,17 @@ export default defineEventHandler(async (event) => {
 
   const variations: string[] = [];
 
-  // `icon`: a render icon (ships), a flat icon, or a SKIN material icon —
-  // whichever resolves in this build, matching what /icon serves.
-  const iconResolvers = [
-    resolveRenderIconFileByTypeId,
-    resolveIconFileByTypeId,
-    resolveSkinIconFileByTypeId,
-  ];
-  for (const resolve of iconResolvers) {
-    const file = await resolve(typeId);
-    if (file !== null && (await resolveResPath(file)) !== null) {
-      variations.push("icon");
-      break;
-    }
+  // A blueprint's `icon` is its `bp` image.
+  if (await isBlueprintType(typeId)) {
+    variations.push("icon", "bp", "bpc");
+  } else if ((await resolveTypeIcon(typeId)) !== null) {
+    variations.push("icon");
   }
 
   // `render`: ships, structures, drones, …
   const renderFile = await resolveRenderFileByTypeId(typeId);
   if (renderFile !== null && (await resolveResPath(renderFile)) !== null) {
     variations.push("render");
-  }
-
-  // `bp` / `bpc`: blueprints.
-  if (await isBlueprintType(typeId)) {
-    variations.push("bp", "bpc");
   }
 
   if (variations.length === 0) {
