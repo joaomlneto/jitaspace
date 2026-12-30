@@ -42,9 +42,8 @@ export const NOT_FOUND_CACHE_CONTROL =
   "public, max-age=3600, s-maxage=21600, stale-while-revalidate=86400";
 
 /**
- * Fetch an image's bytes from an upstream URL, returning the body alongside the
- * upstream `Content-Type`. Maps "doesn't exist" upstream statuses to a 404 and
- * anything else to a 502:
+ * Fetch an image's bytes from an upstream URL. Maps "doesn't exist" upstream
+ * statuses to a 404 and anything else to a 502:
  *
  *   404 (unknown id) and 400 (e.g. a type that has no `render`) both mean "this
  *   image doesn't exist" → 404. Anything else (429, 5xx, …) is an upstream
@@ -53,7 +52,7 @@ export const NOT_FOUND_CACHE_CONTROL =
 export async function fetchImage(
   url: string,
   label?: string,
-): Promise<{ body: Buffer; contentType: string | null }> {
+): Promise<{ body: Buffer }> {
   const upstream = await fetch(url);
   if (!upstream.ok) {
     const notFound = upstream.status === 404 || upstream.status === 400;
@@ -64,10 +63,7 @@ export async function fetchImage(
         : `Upstream responded ${upstream.status} for ${label ?? url}`,
     });
   }
-  return {
-    body: Buffer.from(await upstream.arrayBuffer()),
-    contentType: upstream.headers.get("content-type"),
-  };
+  return { body: Buffer.from(await upstream.arrayBuffer()) };
 }
 
 /** Set our standard image response headers: content type/length, cache, CORS. */
@@ -80,29 +76,6 @@ export function setImageHeaders(
   setResponseHeader(event, "Content-Length", byteLength);
   setResponseHeader(event, "Cache-Control", IMAGE_CACHE_CONTROL);
   setResponseHeader(event, "Access-Control-Allow-Origin", "*");
-}
-
-/**
- * Fetch an image from an upstream URL and return its bytes with our CORS and
- * cache headers.
- *
- * Pass `contentType` to override the upstream `Content-Type` — needed for CCP's
- * resource CDN, which labels every object `binary/octet-stream`. When
- * omitted (e.g. the image server, which is honest about PNG vs JPEG), the
- * upstream `Content-Type` is forwarded as-is.
- */
-export async function proxyImage(
-  event: H3Event,
-  url: string,
-  opts: { contentType?: string; label?: string } = {},
-): Promise<Buffer> {
-  const { body, contentType } = await fetchImage(url, opts.label);
-  setImageHeaders(
-    event,
-    body.byteLength,
-    opts.contentType ?? contentType ?? "application/octet-stream",
-  );
-  return body;
 }
 
 /**
