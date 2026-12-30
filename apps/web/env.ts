@@ -83,6 +83,16 @@ const server = z.object({
    * work on Vercel's platform.
    */
   VERCEL: z.string().optional(),
+
+  /**
+   * The CDN in front of a self-hosted deploy, which the app purges after a
+   * deploy and when `/api/revalidate/*` runs (`lib/cdnPurge.ts`). Optional:
+   * unset, nothing is purged, which is right on Vercel (its CDN is purged by
+   * `revalidateTag` itself) and anywhere without a CDN. Cloudflare needs both
+   * the zone and an API token with the Cache Purge permission.
+   */
+  CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
+  CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
 });
 
 /**
@@ -140,6 +150,8 @@ const processEnv = {
   NEXT_PHASE: process.env.NEXT_PHASE,
   SKIP_BUILD_STATIC_GENERATION: process.env.SKIP_BUILD_STATIC_GENERATION,
   VERCEL: process.env.VERCEL,
+  CLOUDFLARE_ZONE_ID: process.env.CLOUDFLARE_ZONE_ID,
+  CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN,
   NEXT_PUBLIC_GOOGLE_TAG_ID: process.env.NEXT_PUBLIC_GOOGLE_TAG_ID,
   NEXT_PUBLIC_DISCORD_INVITE_LINK: process.env.NEXT_PUBLIC_DISCORD_INVITE_LINK,
   NEXT_PUBLIC_MODIFIED_DATE: process.env.NEXT_PUBLIC_MODIFIED_DATE,

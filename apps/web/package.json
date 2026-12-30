@@ -21,6 +21,7 @@
   "dependencies": {
     "@hapi/iron": "^7.0.1",
     "@jitaspace/auth": "workspace:*",
+    "@jitaspace/cdn-purge": "workspace:*",
     "@jitaspace/datatable": "workspace:*",
     "@jitaspace/datatable-common": "workspace:*",
     "@jitaspace/datatable-mantine": "workspace:*",
