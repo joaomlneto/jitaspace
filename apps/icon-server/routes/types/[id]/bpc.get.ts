@@ -1,18 +1,19 @@
 import { createError, defineEventHandler, getRouterParam } from "h3";
 
-import { proxyTypeVariation } from "../../../lib/imageserver";
+import { resolveBlueprintIcon } from "../../../lib/sde";
+import { serveTypeIcon } from "../../../lib/typeIcon";
 
 /**
  * GET /types/{id}/bpc
  *
- * Blueprint-copy image for a type — like `/bp` but with the blueprint-copy
- * frame. Composed by CCP's image server at request time (not in the resfile), so
- * we proxy it from images.evetech.net for exact parity.
+ * The image of a blueprint copy, built from the client's own files
+ * (see `resolveBlueprintIcon`), with the tier badge of what it makes. Pass
+ * `?badge=0` to leave the badge out.
  *
- * Returns 404 for types that have no blueprint image. Forwards a power-of-two
+ * Returns 404 for types that are not blueprints. Accepts a power-of-two
  * `?size=` (32–1024).
  */
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const raw = (getRouterParam(event, "id") ?? "").replace(/\.[a-z0-9]+$/i, "");
   const typeId = Number(raw);
   if (!Number.isInteger(typeId) || typeId <= 0) {
@@ -22,5 +23,9 @@ export default defineEventHandler((event) => {
     });
   }
 
-  return proxyTypeVariation(event, typeId, "bpc");
+  return serveTypeIcon(
+    event,
+    typeId,
+    await resolveBlueprintIcon(typeId, "bpc"),
+  );
 });

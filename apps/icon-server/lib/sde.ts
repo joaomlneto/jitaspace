@@ -159,16 +159,24 @@ const resolveMetaGroupBadgeIconId = memoize(
  * Resolve the `res:/…` file for a type's meta-group tier badge, or `null` when
  * the type carries no badge: no metaGroup (e.g. minerals), Tech I (metaGroupID
  * 1, which has no overlay), or a metaGroup whose overlay is missing.
+ *
+ * A blueprint shows the badge of what it makes. Its own metaGroup often says
+ * something else, or nothing.
  */
 export async function resolveBadgeIconFileByTypeId(
   typeId: number,
 ): Promise<string | null> {
   const info = await fetchTypeInfo(typeId);
   if (info === null) return null;
+  const productMetaGroupID =
+    info.categoryID === BLUEPRINT_CATEGORY_ID
+      ? (await fetchBlueprintInfo(typeId)).productMetaGroupID
+      : null;
+  const metaGroupID = productMetaGroupID ?? info.metaGroupID;
   // No metaGroup (e.g. minerals) and Tech I (metaGroupID 1) carry no badge.
-  if (info.metaGroupID === null || info.metaGroupID === 1) return null;
+  if (metaGroupID === null || metaGroupID === 1) return null;
 
-  const badgeIconId = await resolveMetaGroupBadgeIconId(info.metaGroupID);
+  const badgeIconId = await resolveMetaGroupBadgeIconId(metaGroupID);
   if (badgeIconId === null) return null;
   return resolveIconFileById(badgeIconId);
 }
@@ -207,17 +215,37 @@ async function resolveSkinIconFileByTypeId(
   return `res:/ui/texture/classes/skins/icons/${skinMaterialId}.png`;
 }
 
-// ─── group → category (blueprint detection) ────────────────────────────────
+// ─── blueprints and relics ─────────────────────────────────────────────────
 
-/** The SDE category ID for blueprints; blueprint types carry `bp` / `bpc`. */
+/** The SDE category ID for blueprints and reaction formulas. */
 const BLUEPRINT_CATEGORY_ID = 9;
+
+/** The SDE category ID for ancient relics, which Tech III blueprints come from. */
+const ANCIENT_RELIC_CATEGORY_ID = 34;
 
 /** Whether a type is a blueprint (SDE category 9) — i.e. has `bp` / `bpc`. */
 export async function isBlueprintType(typeId: number): Promise<boolean> {
   const info = await fetchTypeInfo(typeId);
-  if (info === null) return false;
-  return info.categoryID === BLUEPRINT_CATEGORY_ID;
+  return info?.categoryID === BLUEPRINT_CATEGORY_ID;
 }
+
+/** What a blueprint makes, as far as its image depends on it. */
+const fetchBlueprintInfo = memoize(async (blueprintTypeId: number) => {
+  const products = await getPrisma().blueprintProduct.findMany({
+    where: {
+      blueprintTypeId,
+      activity: { in: ["manufacturing", "reaction"] },
+      isDeleted: false,
+    },
+    select: { activity: true, productType: { select: { metaGroupId: true } } },
+  });
+  // No blueprint in the SDE has more than one of these.
+  const product = products[0];
+  return {
+    isReaction: product?.activity === "reaction",
+    productMetaGroupID: product?.productType.metaGroupId ?? null,
+  };
+});
 
 // ─── graphic → render ──────────────────────────────────────────────────────
 
@@ -301,19 +329,85 @@ async function isRenderableType(typeId: number): Promise<boolean> {
   );
 }
 
+/** The two layers of a frame, as `res:/…` files: behind and over the item. */
+interface IconFrame {
+  background: string;
+  glow: string;
+}
+
+const FRAMES = {
+  bp: {
+    background: "res:/ui/texture/icons/bpo.png",
+    glow: "res:/ui/texture/icons/bpo_overlay.png",
+  },
+  bpc: {
+    background: "res:/ui/texture/icons/bpc.png",
+    glow: "res:/ui/texture/icons/bpc_overlay.png",
+  },
+  reaction: {
+    background: "res:/ui/texture/icons/reaction.png",
+    glow: "res:/ui/texture/icons/bpo_overlay.png",
+  },
+  relic: {
+    background: "res:/ui/texture/icons/relic.png",
+    glow: "res:/ui/texture/icons/relic_overlay.png",
+  },
+} satisfies Record<string, IconFrame>;
+
+/** A type's icon file and CDN URL, and the frame it still has to be put in. */
+export interface TypeIcon {
+  file: string;
+  url: string;
+  frame: IconFrame | null;
+}
+
 /**
- * The icon of a type that is not a blueprint, as its `res:/…` file and CDN URL,
- * or `null` when the current build has none.
+ * The image of a blueprint, original (`bp`) or copy (`bpc`), or `null` when the
+ * type is not a blueprint or the current build has no image for it.
+ *
+ * For what the client shows as a 3D render (ships, drones, structures, …) the
+ * build has the finished picture next to the render. The rest is the product's
+ * flat icon in a frame. Reaction formulas have a frame of their own, and no
+ * copies, so both variations are the same image.
+ */
+export async function resolveBlueprintIcon(
+  typeId: number,
+  variation: "bp" | "bpc",
+): Promise<TypeIcon | null> {
+  const info = await fetchTypeInfo(typeId);
+  if (info?.categoryID !== BLUEPRINT_CATEGORY_ID) return null;
+
+  if (info.graphicIconFolder !== null && (await isRenderableType(typeId))) {
+    const file = `${info.graphicIconFolder}/${info.graphicID}_64_${variation}.png`;
+    const url = await resolveResPath(file);
+    if (url !== null) return { file, url, frame: null };
+  }
+
+  const file = await resolveIconFileByTypeId(typeId);
+  const url = file === null ? null : await resolveResPath(file);
+  if (file === null || url === null) return null;
+  const { isReaction } = await fetchBlueprintInfo(typeId);
+  return { file, url, frame: FRAMES[isReaction ? "reaction" : variation] };
+}
+
+/**
+ * The icon of a type, or `null` when the current build has none.
  *
  * Types the client shows as a 3D render (ships, drones, structures, …) use the
  * 64px render icon; the rest use their flat icon, or a SKIN's material icon.
  * Some of the rest, such as containers and crates, have a render icon too, but
  * it is not what the client shows, so it only stands in when nothing else is
- * there.
+ * there. A blueprint's icon is its `bp` image, and a relic's is framed likewise.
  */
 export async function resolveTypeIcon(
   typeId: number,
-): Promise<{ file: string; url: string } | null> {
+): Promise<TypeIcon | null> {
+  const info = await fetchTypeInfo(typeId);
+  if (info === null) return null;
+  if (info.categoryID === BLUEPRINT_CATEGORY_ID) {
+    return resolveBlueprintIcon(typeId, "bp");
+  }
+
   const flat = [resolveIconFileByTypeId, resolveSkinIconFileByTypeId];
   const resolvers = (await isRenderableType(typeId))
     ? [resolveRenderIconFileByTypeId, ...flat]
@@ -321,7 +415,10 @@ export async function resolveTypeIcon(
   for (const resolve of resolvers) {
     const file = await resolve(typeId);
     const url = file === null ? null : await resolveResPath(file);
-    if (file !== null && url !== null) return { file, url };
+    if (file !== null && url !== null) {
+      const isRelic = info.categoryID === ANCIENT_RELIC_CATEGORY_ID;
+      return { file, url, frame: isRelic ? FRAMES.relic : null };
+    }
   }
   return null;
 }

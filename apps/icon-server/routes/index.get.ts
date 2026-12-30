@@ -33,7 +33,7 @@ const ENDPOINTS: Endpoint[] = [
   {
     path: "/types/{typeId}",
     description:
-      'The image variations available for a type, as a JSON array — e.g. ["icon"], ["icon","render"], or ["bp","bpc"]. 404 when a type has none.',
+      'The image variations available for a type, as a JSON array — e.g. ["icon"], ["icon","render"], or ["icon","bp","bpc"]. 404 when a type has none.',
     example: "/types/587",
     sample: '["icon","render"]',
   },
