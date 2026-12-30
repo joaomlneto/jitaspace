@@ -2,7 +2,8 @@
  * Reads EVE Ref's archive of GET /markets/{region_id}/history
  * (https://data.everef.net/market-history/): one bzip2'd CSV per day since
  * 2003-10-01, in a directory per year. Each row points at its Type and
- * Region; a line naming one the database does not hold is skipped.
+ * Region. A type the database does not hold gets a placeholder row, so its
+ * history is kept; a line naming a region it does not hold is skipped.
  */
 import type { Db } from "@jitaspace/db";
 
@@ -41,7 +42,8 @@ export interface MarketHistoryRows {
 
 /** The ids a row may point at; see loadMarketHistoryParents. */
 export interface MarketHistoryParents {
-  typeIds: ReadonlySet<number>;
+  /** Grows as placeholders are created. */
+  typeIds: Set<number>;
   regionIds: ReadonlySet<number>;
 }
 
@@ -150,8 +152,10 @@ export interface UnknownMarketHistoryIds {
 }
 
 /**
- * A file's rows less those whose type or region the database does not hold,
- * which are added to `unknown`. Returns the rows kept and how many were not.
+ * A file's rows less those whose region the database does not hold. The
+ * region ids skipped, and the type ids the database does not hold, are added
+ * to `unknown`; `missingTypeIds` are this file's types that need a
+ * placeholder before its rows can be stored.
  */
 export function keepKnownMarketHistory(
   rows: MarketHistoryRows,
@@ -159,14 +163,19 @@ export function keepKnownMarketHistory(
   unknown: UnknownMarketHistoryIds,
 ) {
   const keep: number[] = [];
+  const missingTypeIds = new Set<number>();
   rows.typeIds.forEach((value, i) => {
     const typeId = Number(value);
     const regionId = Number(rows.regionIds[i]);
-    const knownType = parents.typeIds.has(typeId);
-    const knownRegion = parents.regionIds.has(regionId);
-    if (!knownType) unknown.typeIds.add(typeId);
-    if (!knownRegion) unknown.regionIds.add(regionId);
-    if (knownType && knownRegion) keep.push(i);
+    if (!parents.regionIds.has(regionId)) {
+      unknown.regionIds.add(regionId);
+      return;
+    }
+    if (!parents.typeIds.has(typeId)) {
+      unknown.typeIds.add(typeId);
+      missingTypeIds.add(typeId);
+    }
+    keep.push(i);
   });
   const pick = (values: string[]) => keep.map((i) => values[i] ?? "");
   return {
@@ -181,7 +190,38 @@ export function keepKnownMarketHistory(
       volumes: pick(rows.volumes),
     },
     skipped: rows.typeIds.length - keep.length,
+    missingTypeIds: [...missingTypeIds],
   };
+}
+
+/**
+ * A placeholder Type for each of `typeIds`, which the history names but the
+ * SDE no longer lists: CCP removed them before JitaSpace began ingesting it.
+ * Their group, name and description are unknown, so they sit in group 0
+ * ("#System") with empty text, unpublished and deleted, until someone finds
+ * them. A type the database holds is left alone, and one a later SDE lists
+ * again is overwritten by the SDE ingest. Adds the ids to `parents`.
+ * Returns how many were created.
+ */
+export async function createPlaceholderTypes(
+  prisma: Db,
+  typeIds: number[],
+  parents: MarketHistoryParents,
+) {
+  if (typeIds.length === 0) return 0;
+  const { count } = await prisma.type.createMany({
+    data: typeIds.map((typeId) => ({
+      typeId,
+      groupId: 0,
+      name: "",
+      description: "",
+      published: false,
+      isDeleted: true,
+    })),
+    skipDuplicates: true,
+  });
+  for (const typeId of typeIds) parents.typeIds.add(typeId);
+  return count;
 }
 
 /**

@@ -12,6 +12,7 @@ import type { Db } from "@jitaspace/db";
 
 import type { MarketHistoryRows } from "../helpers/everefMarketHistory";
 import {
+  createPlaceholderTypes,
   fetchMarketHistoryFile,
   keepKnownMarketHistory,
   listMarketHistoryFiles,
@@ -187,22 +188,64 @@ describe("the store", () => {
     expect(regions).toHaveBeenCalledWith({ select: { regionId: true } });
   });
 
-  it("keeps the rows whose type and region are known, and collects the rest", () => {
+  it("keeps the rows of unknown types, names those types, and skips unknown regions", () => {
     const unknown = {
       typeIds: new Set<number>(),
       regionIds: new Set<number>(),
     };
-    const { kept, skipped } = keepKnownMarketHistory(
-      rowsOf(["34", "1215", "35", "1215"], ["10000002", "10000002", "1", "1"]),
+    const { kept, skipped, missingTypeIds } = keepKnownMarketHistory(
+      rowsOf(
+        ["34", "1215", "35", "1215", "1216"],
+        ["10000002", "10000002", "1", "10000002", "1"],
+      ),
       { typeIds: new Set([34, 35]), regionIds: new Set([10000002]) },
       unknown,
     );
-    expect(kept).toEqual(rowsOf(["34"], ["10000002"]));
-    expect(skipped).toBe(3);
+    expect(kept).toEqual(
+      rowsOf(["34", "1215", "1215"], ["10000002", "10000002", "10000002"]),
+    );
+    expect(skipped).toBe(2);
+    expect(missingTypeIds).toEqual([1215]);
     expect(unknown).toEqual({
       typeIds: new Set([1215]),
       regionIds: new Set([1]),
     });
+  });
+
+  it("creates deleted placeholder types in group 0 and adds them to the parents", async () => {
+    const createMany = jest.fn((..._args: unknown[]) =>
+      Promise.resolve({ count: 2 }),
+    );
+    const prisma = { type: { createMany } } as unknown as Db;
+    const parents = { typeIds: new Set([34]), regionIds: new Set<number>() };
+
+    await expect(
+      createPlaceholderTypes(prisma, [1215, 1216], parents),
+    ).resolves.toBe(2);
+    expect(createMany).toHaveBeenCalledWith({
+      data: [1215, 1216].map((typeId) => ({
+        typeId,
+        groupId: 0,
+        name: "",
+        description: "",
+        published: false,
+        isDeleted: true,
+      })),
+      skipDuplicates: true,
+    });
+    expect(parents.typeIds).toEqual(new Set([34, 1215, 1216]));
+  });
+
+  it("creates no placeholder when every type is known", async () => {
+    const createMany = jest.fn();
+    const prisma = { type: { createMany } } as unknown as Db;
+    await expect(
+      createPlaceholderTypes(prisma, [], {
+        typeIds: new Set(),
+        regionIds: new Set(),
+      }),
+    ).resolves.toBe(0);
+    expect(createMany).not.toHaveBeenCalled();
   });
 
   it("writes the rows in chunks, leaving stored rows alone", async () => {
