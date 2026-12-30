@@ -21,12 +21,18 @@ export function parseSize(event: H3Event): number | null {
 /**
  * Resize image bytes to fit a `size`×`size` box (aspect preserved, no crop) and
  * re-encode as PNG. Icons are square, so this yields exactly `size`×`size`.
+ *
+ * Colours stay as stored: a few icons carry a colour profile, which the client
+ * ignores and sharp would otherwise apply.
  */
 export async function resizeToPng(
   bytes: Buffer,
   size: number,
 ): Promise<Buffer> {
-  return sharp(bytes).resize(size, size, { fit: "inside" }).png().toBuffer();
+  return sharp(bytes, { ignoreIcc: true })
+    .resize(size, size, { fit: "inside" })
+    .png()
+    .toBuffer();
 }
 
 /**
