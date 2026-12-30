@@ -1329,7 +1329,7 @@ describe("race page (client)", () => {
     );
 
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      "https://images.evetech.net/types/2/render?size=256",
+      "https://icons.jita.space/types/2/render?size=256",
     );
   });
 

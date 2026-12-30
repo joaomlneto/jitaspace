@@ -1,5 +1,9 @@
 import { securityStatusColor } from "@jitaspace/ui/Badge/securityStatus";
-import { formatSecurityStatus, securityStatusBand } from "@jitaspace/utils";
+import {
+  formatSecurityStatus,
+  securityStatusBand,
+  typeImageUrl,
+} from "@jitaspace/utils";
 
 import type { DiscordMessage, EmbedField } from "./types";
 
@@ -539,7 +543,7 @@ export function typeMessage({
           : undefined,
         color: Color.blue,
         thumbnail: {
-          url: `https://images.evetech.net/types/${type.typeId}/icon?size=64`,
+          url: typeImageUrl(type.typeId, "icon", 64),
         },
         fields: [
           { name: "Group", value: type.group.name, inline: true },
@@ -992,7 +996,7 @@ export function stationMessage({
         url: `${siteUrl}/station/${station.stationId}`,
         color: Color.blue,
         thumbnail: {
-          url: `https://images.evetech.net/types/${station.typeId}/render?size=64`,
+          url: typeImageUrl(station.typeId, "render", 64),
         },
         fields,
       },

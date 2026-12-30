@@ -4,7 +4,11 @@ import type { AvatarProps } from "@mantine/core";
 import { memo } from "react";
 import { Avatar } from "@mantine/core";
 
-import { esiImageSizeClamp, getAvatarSize } from "@jitaspace/utils";
+import {
+  esiImageSizeClamp,
+  getAvatarSize,
+  ICON_SERVER_URL,
+} from "@jitaspace/utils";
 
 import { sizes } from "./Avatar.styles";
 
@@ -14,6 +18,10 @@ export type EveImageServerAvatarProps = Omit<AvatarProps, "src"> & {
   variation?: string;
 };
 
+/**
+ * An entity's image: portraits and logos from CCP's image server, items from
+ * our icon server, which also covers SKINs and other types CCP's does not.
+ */
 export const EveImageServerAvatar = memo(
   ({
     category,
@@ -29,8 +37,11 @@ export const EveImageServerAvatar = memo(
       sizes,
     });
 
+    const host =
+      category === "types" ? ICON_SERVER_URL : "https://images.evetech.net";
+
     /**
-     * The image server serves powers of two, so ask for the avatar's pixel size
+     * Both servers serve powers of two, so ask for the avatar's pixel size
      * rounded up. A HiDPI screen needs more device pixels than that, which is
      * what the `2x` candidate below covers: `srcSet` lets the browser pick by
      * its own devicePixelRatio and fetch exactly one of them. Reading
@@ -38,7 +49,7 @@ export const EveImageServerAvatar = memo(
      * download the 1x image before upgrading it.
      */
     const urlFor = (path: string, scale: number) =>
-      `https://images.evetech.net/${path}?size=${esiImageSizeClamp(avatarSize * scale)}`;
+      `${host}/${path}?size=${esiImageSizeClamp(avatarSize * scale)}`;
 
     /**
      * Without an id there is no image to address. Leaving `src` undefined lets

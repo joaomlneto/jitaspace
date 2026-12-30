@@ -48,16 +48,14 @@ if (!process.env.SKIP_ENV_VALIDATION) {
  * Origins allow-listed below are the ones the app legitimately talks to from the
  * browser:
  *   - img:     EVE image CDNs (`images.evetech.net`, `web.ccpgamescdn.com`) and
- *              the item-icon host (`icons.jita.space`).
+ *              our host for item images and icons (`icons.jita.space`).
  *   - script:  Google Tag Manager, Cloudflare Web Analytics.
  *   - font:    none — the app loads no web fonts.
  *   - worker:  `blob:` for Sentry Session Replay's compression Web Worker.
  *   - connect: data the client-side hooks (React Query / SWR) fetch directly —
  *              the EVE data plane (ESI, CCP's SDE over HTTP, the EVE-Kill / EVE
  *              Tycoon / Fuzzwork market APIs, and the zKillboard killmail API),
- *              `images.evetech.net` (also fetched as JSON to choose an image
- *              variant, so it's in `connect-src` as well as `img-src`), Google
- *              Analytics. The same-origin Sentry (tunnel route) and PostHog
+ *              Google Analytics. The same-origin Sentry (tunnel route) and PostHog
  *              (`/ingest`) proxies are covered by `'self'` — a CSP source can't
  *              be a bare path (browsers ignore it with a console error), so
  *              they aren't listed. (`report-uri` is exempt from `connect-src`,
@@ -86,9 +84,7 @@ const contentSecurityPolicy = [
   "worker-src 'self' blob:",
   // Browser-side data fetches (client-side React Query / SWR hooks): the EVE
   // data plane — ESI, EVE-Kill / EVE Tycoon / Fuzzwork market, and the
-  // zKillboard killmail API (kill page + Travel panel) — plus
-  // images.evetech.net, which is also fetched as JSON to choose an image variant
-  // and so needs connect-src in addition to img-src. Then Google Analytics
+  // zKillboard killmail API (kill page + Travel panel). Then Google Analytics
   // (incl. regional `*.google-analytics.com` collectors, plus the Google tag's
   // `www.googletagmanager.com/td` requests, sent as fetch/beacon calls and so
   // needing connect-src as well as img-src). The same-origin Sentry
@@ -97,7 +93,7 @@ const contentSecurityPolicy = [
   // a console error on every page load. Static EVE reference data the browser
   // still needs comes from CCP's SDE over HTTP (`sde.evetech.net`), read by the
   // `@jitaspace/hooks` universe hooks through `@jitaspace/sde-client`.
-  "connect-src 'self' https://esi.evetech.net https://sde.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://images.evetech.net https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com https://cloudflareinsights.com",
+  "connect-src 'self' https://esi.evetech.net https://sde.evetech.net https://eve-kill.com https://evetycoon.com https://market.fuzzwork.co.uk https://zkillboard.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.google.com https://cloudflareinsights.com",
   "frame-ancestors 'none'",
   // Sentry Security (CSP) endpoint derived from the browser DSN — see the note
   // above on why this is NOT the Sentry tunnel. TODO: `report-uri` is

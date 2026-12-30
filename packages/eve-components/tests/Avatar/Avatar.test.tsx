@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/jest-globals";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "@jest/globals";
 import { MantineProvider } from "@mantine/core";
-import { fireEvent, render } from "@testing-library/react";
+import { render } from "@testing-library/react";
 
 import {
   AllianceAvatar,
@@ -20,6 +20,7 @@ import {
   StargateAvatar,
   StationAvatar,
   StructureAvatar,
+  TypeAvatar,
   WarAggressorAvatar,
   WarDefenderAvatar,
 } from "@jitaspace/ui";
@@ -27,7 +28,6 @@ import {
 import { EveEntityAvatar } from "../../Avatar/EveEntityAvatar";
 import { EveMailSenderAvatar } from "../../Avatar/EveMailSenderAvatar";
 import { SolarSystemSovereigntyAvatar } from "../../Avatar/SolarSystemSovereigntyAvatar";
-import { TypeAvatar } from "../../Avatar/TypeAvatar";
 
 // ---------------------------------------------------------------------------
 // Mock every external data source the Avatar components reach for. Each mock is
@@ -46,19 +46,6 @@ jest.mock("@jitaspace/hooks", () => ({
   useSolarSystemSovereignty: (...args: unknown[]) =>
     useSolarSystemSovereignty(...args),
   useStar: (...args: unknown[]) => useStar(...args),
-}));
-
-// swr/immutable backs TypeAvatar's image-variation lookup.
-const useSWRImmutable = jest.fn();
-
-jest.mock("swr/immutable", () => ({
-  __esModule: true,
-  // Wrap in a `use`-prefixed function expression so the forwarded call is
-  // treated as a custom hook by rules-of-hooks, while keeping the lazy lookup
-  // of `useSWRImmutable` (the factory runs before that const is initialized).
-  default: function useSWRImmutableMock(...args: unknown[]) {
-    return useSWRImmutable(...args);
-  },
 }));
 
 // eve-icons pulls in a large SVG import chain; stub the two used here as simple
@@ -90,7 +77,6 @@ beforeEach(() => {
     faction_id: 500001,
   });
   useStar.mockReturnValue({ data: { typeID: 3802 } });
-  useSWRImmutable.mockReturnValue({ data: ["icon"] });
 });
 
 describe("Avatar components render", () => {
@@ -364,171 +350,6 @@ describe("Type-derived avatars", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
       "/render",
     );
-  });
-});
-
-describe("TypeAvatar", () => {
-  it("uses an explicit variation when provided", () => {
-    const { container } = renderWithMantine(
-      <TypeAvatar typeId={587} variation="bp" />,
-    );
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "/types/587/bp",
-    );
-  });
-
-  it("renders the icon without asking the image server first", () => {
-    // Nearly every type has an icon. Looking the variations up front cost one
-    // request per type in every list, then swapped ships from their icon to
-    // their render — two image downloads per avatar.
-    useSWRImmutable.mockReturnValue({ data: ["render", "icon"] });
-    const { container } = renderWithMantine(<TypeAvatar typeId={587} />);
-    expect(useSWRImmutable.mock.calls.every(([key]) => key === null)).toBe(
-      true,
-    );
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "/types/587/icon",
-    );
-  });
-
-  it("passes a fallback through, shown when the image fails", () => {
-    const { container, getByTestId } = renderWithMantine(
-      <TypeAvatar
-        typeId={45000}
-        variation="icon"
-        fallback={<span data-testid="contract-icon" />}
-      />,
-    );
-    fireEvent.error(container.querySelector("img")!);
-    expect(getByTestId("contract-icon")).toBeInTheDocument();
-  });
-
-  it("looks the variations up only once the icon fails to load", () => {
-    // Blueprints have only bp/bpc, and the image server answers their /icon
-    // with a 400.
-    useSWRImmutable.mockReturnValue({ data: ["bpc", "bp"] });
-    const { container } = renderWithMantine(<TypeAvatar typeId={691} />);
-    const icon = container.querySelector("img");
-    expect(icon?.getAttribute("src")).toContain("/types/691/icon");
-
-    fireEvent.error(icon!);
-
-    expect(useSWRImmutable.mock.calls.at(-1)?.[0]).toBe(
-      "https://images.evetech.net/types/691",
-    );
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "/types/691/bpc",
-    );
-  });
-
-  it("skips the failing icon for a type already known to lack one", () => {
-    useSWRImmutable.mockReturnValue({ data: ["bp"] });
-    const first = renderWithMantine(<TypeAvatar typeId={692} />);
-    fireEvent.error(first.container.querySelector("img")!);
-    first.unmount();
-    useSWRImmutable.mockClear();
-
-    const { container } = renderWithMantine(<TypeAvatar typeId={692} />);
-
-    expect(useSWRImmutable.mock.calls[0]?.[0]).toBe(
-      "https://images.evetech.net/types/692",
-    );
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "/types/692/bp",
-    );
-  });
-
-  it("never looks up a pinned variation, even when it fails to load", () => {
-    useSWRImmutable.mockReturnValue({ data: ["bp"] });
-    const { container } = renderWithMantine(
-      <TypeAvatar typeId={693} variation="render" />,
-    );
-    fireEvent.error(container.querySelector("img")!);
-    expect(useSWRImmutable.mock.calls.every(([key]) => key === null)).toBe(
-      true,
-    );
-  });
-
-  it("falls back to icon when swr has no data", () => {
-    useSWRImmutable.mockReturnValue({ data: undefined });
-    const { container } = renderWithMantine(<TypeAvatar typeId={587} />);
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "/types/587/icon",
-    );
-  });
-
-  it("skips the lookup entirely when a variation is pinned", () => {
-    useSWRImmutable.mockReturnValue({ data: undefined });
-    renderWithMantine(<TypeAvatar typeId={587} variation="icon" />);
-    // A null swr key is how the lookup is disabled.
-    expect(useSWRImmutable.mock.calls[0]?.[0]).toBeNull();
-  });
-
-  it("does not retry the lookup on error", () => {
-    // A non-2xx from the variations endpoint is a permanent answer about that
-    // type id. SWR retries errors forever by default (errorRetryCount is
-    // unset), so an unknown type id would otherwise schedule an endless
-    // background retry chain.
-    useSWRImmutable.mockReturnValue({ data: undefined });
-    renderWithMantine(<TypeAvatar typeId={587} />);
-    expect(useSWRImmutable.mock.calls[0]?.[2]).toMatchObject({
-      shouldRetryOnError: false,
-    });
-  });
-
-  describe("the variations fetcher", () => {
-    // The fetcher is passed to swr as the second argument; grab it from the
-    // mock so it can be exercised directly against a stubbed global.fetch.
-    const getFetcher = () => {
-      useSWRImmutable.mockReturnValue({ data: undefined });
-      renderWithMantine(<TypeAvatar typeId={587} />);
-      return useSWRImmutable.mock.calls[0]?.[1] as (
-        url: string,
-      ) => Promise<string[]>;
-    };
-
-    const withFetch = async (
-      response: { ok: boolean; status: number; json: () => Promise<unknown> },
-      run: (fetcher: (url: string) => Promise<string[]>) => Promise<void>,
-    ) => {
-      const previous = global.fetch;
-      global.fetch = jest.fn(() =>
-        Promise.resolve(response),
-      ) as unknown as typeof global.fetch;
-      try {
-        await run(getFetcher());
-      } finally {
-        global.fetch = previous;
-      }
-    };
-
-    it("returns the variation list on success", async () => {
-      await withFetch(
-        { ok: true, status: 200, json: () => Promise.resolve(["icon", "bp"]) },
-        async (fetcher) => {
-          await expect(
-            fetcher("https://images.evetech.net/types/587"),
-          ).resolves.toEqual(["icon", "bp"]);
-        },
-      );
-    });
-
-    it("throws on a non-2xx instead of parsing the error body", async () => {
-      // The image server answers an unknown type id with a 404 carrying a JSON
-      // body, which would otherwise parse as a successful (non-array) result.
-      await withFetch(
-        {
-          ok: false,
-          status: 404,
-          json: () => Promise.resolve({ error: "not found" }),
-        },
-        async (fetcher) => {
-          await expect(
-            fetcher("https://images.evetech.net/types/1"),
-          ).rejects.toThrow("404");
-        },
-      );
-    });
   });
 });
 

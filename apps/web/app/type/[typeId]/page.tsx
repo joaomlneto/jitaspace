@@ -4,10 +4,11 @@ import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import { NuqsAdapter } from "nuqs/adapters/react";
 
+import type { TypeImageVariation } from "@jitaspace/utils";
+
 import type { TypeDogmaMeta, TypeSdeInfo } from "./types";
 import type { ItemVariation } from "~/components/Compare/ItemVariations";
 import type { InsurancePricePeriod } from "~/lib/insurance";
-import type { TypeImageVariation } from "~/lib/metadata";
 import type { NpcStats } from "~/lib/npcStats";
 import type { TypeProduction } from "~/lib/production";
 import type { ProducedType } from "~/lib/productionData";

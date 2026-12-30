@@ -28,15 +28,26 @@ describe("TypeAvatar (presentational)", () => {
     expect(srcOf(container)).toContain("/types/587/bp");
   });
 
+  it("loads items from our icon server, which also covers SKINs", () => {
+    const { container } = renderWithMantine(
+      <TypeAvatar typeId={99266} size={64} />,
+    );
+    expect(srcOf(container)).toBe(
+      "https://icons.jita.space/types/99266/icon?size=64",
+    );
+    expect(container.querySelector("img")?.getAttribute("srcset")).toContain(
+      "https://icons.jita.space/types/99266/icon?size=128 2x",
+    );
+  });
+
   it("defaults to the icon variation", () => {
     const { container } = renderWithMantine(<TypeAvatar typeId={587} />);
     expect(srcOf(container)).toContain("/types/587/icon");
   });
 
   it("never asks the image server which variations a type has", () => {
-    // Regression: this component used to run an swr lookup against
-    // images.evetech.net. That lookup now lives in the smart TypeAvatar in
-    // @jitaspace/eve-components, keeping this package free of data fetching.
+    // Every type with an image has an `icon`, so there is nothing to look up. A
+    // lookup used to cost one more request per blueprint in every list.
     const fetchSpy = jest.fn();
     const previousFetch = global.fetch;
     global.fetch = fetchSpy as unknown as typeof global.fetch;
@@ -57,7 +68,7 @@ describe("TypeAvatar (presentational)", () => {
   });
 
   it("shows the fallback instead, when one is given", () => {
-    // A SKIN has no image at all; the contracts browser shows the contract
+    // For an item without an image, the contracts browser shows the contract
     // type's icon rather than a question mark.
     const { container, getByTestId, queryByTestId } = renderWithMantine(
       <TypeAvatar

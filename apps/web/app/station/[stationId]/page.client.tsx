@@ -34,6 +34,7 @@ import {
 } from "@jitaspace/eve-icons";
 import { useSelectedCharacter } from "@jitaspace/hooks";
 import { ISKAmount, SolarSystemSecurityStatusBadge } from "@jitaspace/ui";
+import { typeImageUrl } from "@jitaspace/utils";
 
 import type { StationPageTab } from "./tabs";
 import type {
@@ -527,7 +528,7 @@ export default function StationPage({ station }: Readonly<StationPageProps>) {
         <HeroCard
           artwork={
             <Image
-              src={`https://images.evetech.net/types/${station.type.id}/render?size=512`}
+              src={typeImageUrl(station.type.id, "render", 512)}
               alt={station.type.name ?? `Station type ${station.type.id}`}
               w={170}
               h={170}

@@ -33,7 +33,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Images from CCP's image server (`images.evetech.net`) and the JitaSpace icon server (`icons.jita.space`). Each avatar takes an id and picks the right category and variation; a missing id renders Mantine's placeholder.",
+          "Portraits and logos from CCP's image server (`images.evetech.net`), items and icons from the JitaSpace icon server (`icons.jita.space`). Each avatar takes an id and picks the right category and variation; a missing id renders Mantine's placeholder.",
       },
     },
   },

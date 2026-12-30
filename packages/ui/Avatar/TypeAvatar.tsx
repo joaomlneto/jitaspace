@@ -11,25 +11,19 @@ import { EveImageServerAvatar } from "./EveImageServerAvatar";
 export type TypeAvatarProps = Omit<AvatarProps, "src"> & {
   typeId?: string | number;
   /**
-   * Which image the type server should serve — `"icon"`, `"render"`, `"bp"`,
-   * ... Required in practice: this component never asks the image server which
-   * variations a type actually has, so an unsupported variation 404s and falls
-   * back to the placeholder.
+   * Which image to show. The default `"icon"` exists for every type that has
+   * an image; `"render"`, `"bp"` and `"bpc"` only for some, and one a type lacks
+   * falls back to the placeholder.
    */
   variation?: string;
   /**
-   * What to show when the type has no image to load (a SKIN, say). Defaults
+   * What to show when the type has no image to load. Defaults
    * to the unknown-item glyph; `null` shows nothing.
    */
   fallback?: ReactNode;
 };
 
-/**
- * Pure, hook-free renderer for an inventory type's image. The data-fetching
- * twin that discovers which variations a type offers lives in
- * `@jitaspace/eve-components` (`TypeAvatar`); keeping this renderer here lets
- * the package stay free of network dependencies.
- */
+/** An inventory type's image, from our icon server. */
 export const TypeAvatar = memo(
   ({
     typeId,

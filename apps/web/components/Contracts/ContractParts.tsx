@@ -69,7 +69,7 @@ export function ContractTypeIcon({
 /**
  * The picture for a contract: its first offered item's image, or the
  * contract type's icon when it has no item (couriers, title-only contracts)
- * or the item has no image of its own (SKINs and the like).
+ * or the item has no image of its own.
  */
 export function ContractArtwork({
   type,

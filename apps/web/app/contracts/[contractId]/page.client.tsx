@@ -249,7 +249,7 @@ function ContractHero({
             variation={firstItem.imageVariation}
             size={128}
             alt={firstItem.name ?? undefined}
-            // A SKIN or the like has no image: show what the contract is, at
+            // An item without an image: show what the contract is, at
             // the 64 px the window icons are drawn at, on no tile of its own.
             variant="transparent"
             fallback={<ContractTypeIcon type={contract.type} size={64} />}

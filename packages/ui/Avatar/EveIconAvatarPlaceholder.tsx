@@ -4,6 +4,8 @@ import type { AvatarProps } from "@mantine/core";
 import { memo } from "react";
 import { Avatar } from "@mantine/core";
 
+import { ICON_SERVER_URL } from "@jitaspace/utils";
+
 export type EveIconAvatarPlaceholderProps = Omit<AvatarProps, "src">;
 
 export const EveIconAvatarPlaceholder = memo(
@@ -13,7 +15,7 @@ export const EveIconAvatarPlaceholder = memo(
 
     return (
       <Avatar
-        src={`https://icons.jita.space/icons/${PLACEHOLDER_ICON_ID}`}
+        src={`${ICON_SERVER_URL}/icons/${PLACEHOLDER_ICON_ID}`}
         alt={alt ?? `Icon Placeholder`}
         {...otherProps}
       />
