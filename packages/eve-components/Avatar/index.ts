@@ -1,4 +1,4 @@
 export * from "./EveEntityAvatar";
 export * from "./EveMailSenderAvatar";
 export * from "./SolarSystemSovereigntyAvatar";
-export * from "./TypeAvatar";
+export { TypeAvatar, type TypeAvatarProps } from "@jitaspace/ui";

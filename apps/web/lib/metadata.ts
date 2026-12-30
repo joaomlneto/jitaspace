@@ -16,6 +16,9 @@
 import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
 
+import type { TypeImageVariation } from "@jitaspace/utils";
+import { ICON_SERVER_URL, typeImageUrl } from "@jitaspace/utils";
+
 import type { OgFact } from "./og";
 import { stripEveMarkup } from "./eveMarkup";
 import { buildOgImageUrl, OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "./og";
@@ -118,14 +121,6 @@ export function pageMetadata({
   };
 }
 
-/**
- * Our icon server (`apps/icon-server`), which serves item images. It covers
- * what CCP's image server does not, SKINs above all.
- */
-const ICON_SERVER = "https://icons.jita.space";
-
-export type TypeImageVariation = "render" | "icon" | "bp" | "bpc";
-
 /** Artwork URLs, sized for the card's 268px artwork slot. */
 export const eveImage = {
   character: (id: number) =>
@@ -140,7 +135,7 @@ export const eveImage = {
    * the icon server which variations exist.
    */
   type: (id: number, variation: TypeImageVariation = "icon", size = 512) =>
-    `${ICON_SERVER}/types/${id}/${variation}?size=${size}`,
+    typeImageUrl(id, variation, size),
 };
 
 /**
@@ -159,7 +154,7 @@ export async function readTypeImageVariations(
 ): Promise<string[]> {
   "use cache";
   cacheLife("weeks");
-  const res = await fetch(`${ICON_SERVER}/types/${typeId}`, {
+  const res = await fetch(`${ICON_SERVER_URL}/types/${typeId}`, {
     signal: AbortSignal.timeout(5_000),
   });
   // A 404 is the server's own answer that it has no artwork for this type at
@@ -167,19 +162,21 @@ export async function readTypeImageVariations(
   // every render and log each one as a runtime error.
   if (res.status === 404) return [];
   if (!res.ok) {
-    throw new Error(`${ICON_SERVER} answered ${res.status} for type ${typeId}`);
+    throw new Error(
+      `${ICON_SERVER_URL} answered ${res.status} for type ${typeId}`,
+    );
   }
   const variations: unknown = await res.json();
   if (!Array.isArray(variations)) {
-    throw new Error(`${ICON_SERVER} sent a non-list for type ${typeId}`);
+    throw new Error(`${ICON_SERVER_URL} sent a non-list for type ${typeId}`);
   }
   return variations.filter((v): v is string => typeof v === "string");
 }
 
 /**
  * The best of the images a type has: the 3D render, then the blueprint, then
- * the icon. A blueprint also lists an `icon`, which is the bare item without
- * the blueprint background, so `bp` has to win over it.
+ * the icon. A blueprint's `icon` is the same image as its `bp`, but naming the
+ * `bp` tells the item page it can be shown large.
  */
 export function pickTypeImageVariation(
   variations: readonly string[],

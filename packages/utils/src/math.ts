@@ -3,7 +3,7 @@ export const nextPowerOfTwo = (n: number) => {
   return 2 ** Math.ceil(Math.log2(n));
 };
 
-// Returns a valid `size` parameter for requesting an image at images.evetech.net.
+// Returns a valid `size` parameter for requesting an image at images.evetech.net or icons.jita.space.
 // The returned size guarantees that the image resolution will be at least as large as the given dimensions.
 export const esiImageSizeClamp = (size: number) => {
   const MIN_SIZE = 32;

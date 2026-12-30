@@ -94,10 +94,9 @@ export interface ContractItemSummary {
 export const BLUEPRINT_CATEGORY_ID = 9;
 
 /**
- * Which image the type server has for an item, when we know better than its
- * default. Blueprints have no `icon`: asking for one is a 400 before the
- * avatar falls back to `bp`/`bpc`, so a page of blueprints logged a console
- * error each. Undefined lets the avatar use its default.
+ * Which image shows an item, when we know better than the default: an original
+ * and a copy of a blueprint look different, and its `icon` is always the
+ * original. Undefined lets the avatar use its default.
  */
 export function typeImageVariation(
   isBlueprint: boolean,

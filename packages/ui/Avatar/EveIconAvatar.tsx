@@ -4,6 +4,8 @@ import type { AvatarProps } from "@mantine/core";
 import { memo, useMemo } from "react";
 import { Avatar } from "@mantine/core";
 
+import { ICON_SERVER_URL } from "@jitaspace/utils";
+
 import { EveIconAvatarPlaceholder } from "./EveIconAvatarPlaceholder";
 
 /**
@@ -11,7 +13,7 @@ import { EveIconAvatarPlaceholder } from "./EveIconAvatarPlaceholder";
  * the server's own "unknown icon" image, so a missing id still resolves.
  */
 export const eveIconUrl = (iconId?: number | null) =>
-  `https://icons.jita.space/icons/${iconId ?? 0}`;
+  `${ICON_SERVER_URL}/icons/${iconId ?? 0}`;
 
 export type EveIconAvatarProps = Omit<AvatarProps, "src"> & {
   iconId?: number | null;

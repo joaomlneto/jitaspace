@@ -21,6 +21,15 @@ const requestedSize = (container: HTMLElement) => {
 // The image server serves powers of two between 32 and 1024, so the requested
 // size is the avatar's pixel size rounded up into that range.
 describe("EveImageServerAvatar image resolution", () => {
+  it("keeps portraits on CCP's image server, which alone has them", () => {
+    const { container } = renderWithMantine(
+      <CharacterAvatar characterId={90000001} size={64} />,
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://images.evetech.net/characters/90000001/portrait?size=64",
+    );
+  });
+
   it.each<[string, ReactElement, string]>([
     // Regression: a numeric size used to miss the named-size map entirely and
     // fall through to the 1024 default, so a 20px menu avatar downloaded a

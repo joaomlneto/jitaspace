@@ -49,6 +49,7 @@ import {
   SolarSystemSecurityStatusBadge,
   TypeAvatar,
 } from "@jitaspace/ui";
+import { typeImageUrl } from "@jitaspace/utils";
 
 import type { RacePageTab } from "./tabs";
 import type {
@@ -1500,7 +1501,7 @@ function HeroImage({
   if (shipId !== undefined) {
     return (
       <Image
-        src={`https://images.evetech.net/types/${shipId}/render?size=256`}
+        src={typeImageUrl(shipId, "render", 256)}
         alt={race.name}
         w={150}
         h={150}

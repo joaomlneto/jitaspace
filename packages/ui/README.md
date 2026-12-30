@@ -15,7 +15,7 @@ sets, and `@jitaspace/utils`.
 > hooks — e.g. `CharacterName`, `EveEntityAvatar` — live in
 > [`@jitaspace/eve-components`](../eve-components), which composes these
 > presentational primitives with `@jitaspace/hooks`. For each smart component the
-> pure rendering twin stays here (e.g. `EveEntityNameDisplay`, `TypeAvatar`).
+> pure rendering twin stays here (e.g. `EveEntityNameDisplay`).
 >
 > Nothing here knows the web app's routes. Components that do, or render
 > `next/link` — the entity anchors (`TypeAnchor`, `CorporationAnchor`, …),

@@ -12,6 +12,7 @@ A collection of pure utility functions with no external runtime dependencies, co
 | ------------- | ------------------------------------------------------- |
 | ESI utils     | Helpers for working with ESI responses and IDs          |
 | Fitting utils | EFT/DNA fitting string parsing and manipulation         |
+| Image utils   | Item image URLs on our icon server                      |
 | Math utils    | EVE-specific numeric helpers (ISK formatting, rounding) |
 | Object utils  | Typed object manipulation utilities                     |
 | React utils   | Small React-specific helpers                            |
