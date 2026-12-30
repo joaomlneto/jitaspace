@@ -82,6 +82,7 @@ describe("background-jobs registry", () => {
       "discord-announce-new-builds",
       "esi-discover-new-characters",
       "esi-refresh-loyalty-store-offers",
+      "esi-sync-industry-cost-indices",
       "esi-sync-public-contracts",
       "esi-track-incursions",
       "esi-track-insurance-prices",
