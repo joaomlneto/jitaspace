@@ -18,7 +18,6 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
-import { useQuery } from "@tanstack/react-query";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
 import { TypeName } from "@jitaspace/eve-components";
@@ -111,9 +110,6 @@ const THE_FORGE_REGION_ID = 10000002;
 
 /** Inventory category for ship hulls — used to gate ship-only external links. */
 const SHIP_CATEGORY_ID = 6;
-
-/** Image variations that look good rendered large (vs. small square icons). */
-const LARGE_IMAGE_VARIATIONS = new Set(["render", "bp", "bpc"]);
 
 interface UnitInfo {
   unitId: number;
@@ -239,6 +235,7 @@ function TypeEffectCell({
 
 export default function TypePage({
   type,
+  image,
   dogmaMeta,
   variations = [],
   typeLists = [],
@@ -248,6 +245,8 @@ export default function TypePage({
   production = emptyTypeProduction,
 }: Readonly<{
   type: TypeSdeInfo;
+  /** The hero's image; large for renders and blueprints, not for icons. */
+  image: { url: string; isLarge: boolean };
   dogmaMeta: TypeDogmaMeta;
   variations?: ItemVariation[];
   typeLists?: NamedTypeListMatch[];
@@ -302,27 +301,6 @@ export default function TypePage({
     synchronizer: showSynchronizer,
     production: showProduction,
   });
-
-  // Determine the best image variation: prefer the 3D render (ships), then a
-  // blueprint, otherwise fall back to the icon.
-  const { data: imageVariations } = useQuery<string[]>({
-    queryKey: ["evetech-type-image-variations", typeId],
-    queryFn: () =>
-      fetch(`https://images.evetech.net/types/${typeId}`).then((res) =>
-        res.ok ? (res.json() as Promise<string[]>) : [],
-      ),
-    staleTime: Infinity,
-  });
-
-  const heroVariation = useMemo(() => {
-    const variations = imageVariations ?? [];
-    if (variations.includes("render")) return "render";
-    if (variations.includes("bp")) return "bp";
-    if (variations.includes("icon")) return "icon";
-    return variations[0] ?? "icon";
-  }, [imageVariations]);
-
-  const isLargeImage = LARGE_IMAGE_VARIATIONS.has(heroVariation);
 
   const sortedDogmaAttributes = useMemo(
     () =>
@@ -423,12 +401,10 @@ export default function TypePage({
         <HeroCard
           artwork={
             <Image
-              src={`https://images.evetech.net/types/${typeId}/${heroVariation}?size=${
-                isLargeImage ? 512 : 128
-              }`}
+              src={image.url}
               alt={name}
-              w={isLargeImage ? 150 : 72}
-              h={isLargeImage ? 150 : 72}
+              w={image.isLarge ? 150 : 72}
+              h={image.isLarge ? 150 : 72}
               fit="contain"
             />
           }

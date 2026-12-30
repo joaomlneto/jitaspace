@@ -90,7 +90,7 @@ describe("pageMetadata", () => {
 });
 
 describe("pageMetadata rawImage", () => {
-  const rawImageUrl = "https://images.evetech.net/types/587/render?size=512";
+  const rawImageUrl = "https://icons.jita.space/types/587/render?size=512";
   const meta = pageMetadata({
     title: "Rifter destroyed",
     description: "Someone lost their Rifter.",
@@ -178,15 +178,20 @@ describe("eveImage", () => {
       eveImage.character(1),
       eveImage.corporation(1),
       eveImage.alliance(1),
-      eveImage.type(587, "render"),
     ]) {
       expect(new URL(url).host).toBe("images.evetech.net");
     }
   });
+
+  it("takes item images from our icon server, which also covers SKINs", () => {
+    expect(eveImage.type(99266)).toBe(
+      "https://icons.jita.space/types/99266/icon?size=512",
+    );
+  });
 });
 
 describe("resolveTypeImage", () => {
-  /** Stand in for images.evetech.net/types/<id>, which lists what a type has. */
+  /** Stand in for icons.jita.space/types/<id>, which lists what a type has. */
   function mockImageService(variations: string[] | "unavailable") {
     global.fetch = jest.fn(() =>
       variations === "unavailable"
@@ -206,14 +211,21 @@ describe("resolveTypeImage", () => {
   it("prefers the render, which is what fills the card's artwork frame", async () => {
     mockImageService(["icon", "render"]);
     expect(await resolveTypeImage(587)).toBe(
-      "https://images.evetech.net/types/587/render?size=512",
+      "https://icons.jita.space/types/587/render?size=512",
     );
   });
 
   it("falls back to the icon when the type publishes no render", async () => {
     mockImageService(["icon"]);
     expect(await resolveTypeImage(34)).toBe(
-      "https://images.evetech.net/types/34/icon?size=512",
+      "https://icons.jita.space/types/34/icon?size=512",
+    );
+  });
+
+  it("prefers a blueprint's own image over its bare icon", async () => {
+    mockImageService(["icon", "bp", "bpc"]);
+    expect(await resolveTypeImage(691)).toBe(
+      "https://icons.jita.space/types/691/bp?size=512",
     );
   });
 
@@ -317,7 +329,7 @@ describe("readTypeImageVariations", () => {
   });
 
   it("caches a 404 as 'no artwork' — the CDN's answer for a type it has none for", async () => {
-    // images.evetech.net 404s /types/<id> for every type it has never had art
+    // icons.jita.space 404s /types/<id> for every type it has never had art
     // for. That is a real answer, not an outage: throwing would re-ask the CDN
     // on every render and log each one as a runtime error.
     global.fetch = jest.fn(() =>

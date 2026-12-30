@@ -22,7 +22,7 @@ import { buildOgImageUrl, OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "./og";
 
 export const SITE_NAME = "JitaSpace";
 
-/** EVE CDN artwork is always requested at this size (see `eveImage.type`). */
+/** Raw artwork is always requested at this size (see `eveImage.type`). */
 const RAW_IMAGE_SIZE = 512;
 
 export interface PageMetadataInput {
@@ -118,7 +118,15 @@ export function pageMetadata({
   };
 }
 
-/** EVE CDN artwork URLs, sized for the card's 268px artwork slot. */
+/**
+ * Our icon server (`apps/icon-server`), which serves item images. It covers
+ * what CCP's image server does not, SKINs above all.
+ */
+const ICON_SERVER = "https://icons.jita.space";
+
+export type TypeImageVariation = "render" | "icon" | "bp" | "bpc";
+
+/** Artwork URLs, sized for the card's 268px artwork slot. */
 export const eveImage = {
   character: (id: number) =>
     `https://images.evetech.net/characters/${id}/portrait?size=512`,
@@ -129,17 +137,17 @@ export const eveImage = {
   /**
    * `render` is a 3/4 view of the ship or structure and is what people expect
    * to see; only some types have one, so prefer `resolveTypeImage`, which asks
-   * the CDN which variations exist.
+   * the icon server which variations exist.
    */
-  type: (id: number, variation: "render" | "icon" | "bp" | "bpc" = "icon") =>
-    `https://images.evetech.net/types/${id}/${variation}?size=512`,
+  type: (id: number, variation: TypeImageVariation = "icon", size = 512) =>
+    `${ICON_SERVER}/types/${id}/${variation}?size=${size}`,
 };
 
 /**
- * Asks the CDN which image variations a type publishes. Throws on anything but
- * a well-formed answer, so a transient failure is never stored as "this type
- * has no artwork" for the whole `cacheLife` window — only a genuine answer
- * (including an empty list, or a 404 for a type the CDN has never heard of)
+ * Asks the icon server which image variations a type publishes. Throws on
+ * anything but a well-formed answer, so a transient failure is never stored as
+ * "this type has no artwork" for the whole `cacheLife` window — only a genuine
+ * answer (including an empty list, or a 404 for a type it has no image for)
  * reaches the cache.
  *
  * Weekly: artwork changes with game patches, and the item, market and other
@@ -151,33 +159,43 @@ export async function readTypeImageVariations(
 ): Promise<string[]> {
   "use cache";
   cacheLife("weeks");
-  const res = await fetch(`https://images.evetech.net/types/${typeId}`, {
+  const res = await fetch(`${ICON_SERVER}/types/${typeId}`, {
     signal: AbortSignal.timeout(5_000),
   });
-  // A 404 is the CDN's own answer that it has no artwork for this type at all
-  // (production sees it for e.g. types 36364 and 48543), so it is cached like
-  // an empty list. Throwing on it would re-ask the CDN on every render and log
-  // each one as a runtime error.
+  // A 404 is the server's own answer that it has no artwork for this type at
+  // all, so it is cached like an empty list. Throwing on it would ask again on
+  // every render and log each one as a runtime error.
   if (res.status === 404) return [];
   if (!res.ok) {
-    throw new Error(
-      `images.evetech.net answered ${res.status} for type ${typeId}`,
-    );
+    throw new Error(`${ICON_SERVER} answered ${res.status} for type ${typeId}`);
   }
   const variations: unknown = await res.json();
   if (!Array.isArray(variations)) {
-    throw new Error(`images.evetech.net sent a non-list for type ${typeId}`);
+    throw new Error(`${ICON_SERVER} sent a non-list for type ${typeId}`);
   }
   return variations.filter((v): v is string => typeof v === "string");
 }
 
 /**
- * Picks the best artwork a type actually has: the CDN 404s on a variation a
- * type doesn't publish (ships have renders, modules only icons), which would
- * leave an empty frame on the card.
+ * The best of the images a type has: the 3D render, then the blueprint, then
+ * the icon. A blueprint also lists an `icon`, which is the bare item without
+ * the blueprint background, so `bp` has to win over it.
+ */
+export function pickTypeImageVariation(
+  variations: readonly string[],
+): TypeImageVariation | undefined {
+  return (["render", "bp", "icon"] as const).find((variation) =>
+    variations.includes(variation),
+  );
+}
+
+/**
+ * Picks the best artwork a type actually has: the icon server 404s on a
+ * variation a type doesn't publish (ships have renders, modules only icons),
+ * which would leave an empty frame on the card.
  *
  * Deliberately uncached: the failure is caught here, outside the cache scope of
- * `readTypeImageVariations`, so a CDN blip degrades this one render to "no
+ * `readTypeImageVariations`, so a blip degrades this one render to "no
  * image" without being remembered. `connection()` keeps that render out of a
  * page cached whole (ISR), which would otherwise store the card without its
  * image until the page next revalidated.
@@ -198,9 +216,8 @@ export async function resolveTypeImage(
     await connection();
     return undefined;
   }
-  if (variations.includes("render")) return eveImage.type(typeId, "render");
-  if (variations.includes("icon")) return eveImage.type(typeId, "icon");
-  return undefined;
+  const variation = pickTypeImageVariation(variations);
+  return variation && eveImage.type(typeId, variation);
 }
 
 /**

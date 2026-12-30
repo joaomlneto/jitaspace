@@ -7,6 +7,7 @@ import { NuqsAdapter } from "nuqs/adapters/react";
 import type { TypeDogmaMeta, TypeSdeInfo } from "./types";
 import type { ItemVariation } from "~/components/Compare/ItemVariations";
 import type { InsurancePricePeriod } from "~/lib/insurance";
+import type { TypeImageVariation } from "~/lib/metadata";
 import type { NpcStats } from "~/lib/npcStats";
 import type { TypeProduction } from "~/lib/production";
 import type { ProducedType } from "~/lib/productionData";
@@ -17,7 +18,9 @@ import { prisma } from "~/lib/db";
 import { resolveEffectDescription } from "~/lib/dogmaEffectDescription";
 import { readLatestTypeInsurance } from "~/lib/insuranceData";
 import {
+  eveImage,
   pageMetadata,
+  pickTypeImageVariation,
   readTypeImageVariations,
   toDescription,
 } from "~/lib/metadata";
@@ -43,8 +46,8 @@ import { emptyTypeDogmaMeta } from "./types";
 
 interface TypeData {
   type: TypeSdeInfo;
-  /** 512px artwork for the OpenGraph card — a ship render where one exists. */
-  cardImageUrl?: string;
+  /** The best image the item has; undefined when it has none. */
+  imageVariation?: TypeImageVariation;
   /** The base item of this item's variations — itself when it is the base. */
   variationBaseTypeId: number;
   /** Whether a mutaplasmid makes it (an "Abyssal" module). */
@@ -126,9 +129,6 @@ async function getTypeData(typeId: number): Promise<TypeData | null> {
   ]);
   if (!row) return null;
 
-  const variation: string | undefined = typeImageVariations.includes("icon")
-    ? "icon"
-    : typeImageVariations[0];
   const {
     variationParentTypeId,
     isDynamicType,
@@ -137,13 +137,6 @@ async function getTypeData(typeId: number): Promise<TypeData | null> {
     marketGroup,
     ...type
   } = row;
-
-  // The page UI wants the small icon, but a 64px icon unfurls as a postage
-  // stamp — the card gets the 512px `render` (a 3/4 view of the hull) when the
-  // type publishes one.
-  const cardVariation = typeImageVariations.includes("render")
-    ? "render"
-    : variation;
 
   return {
     type: {
@@ -155,14 +148,7 @@ async function getTypeData(typeId: number): Promise<TypeData | null> {
         name: marketGroup.name,
       },
     },
-    // No variation means the image service has no image for this type at all —
-    // `/types/<id>` 404s, and so would any variation we guessed at. Leave the
-    // URL undefined so the `openGraph`/`twitter` blocks below drop the tag
-    // entirely; interpolating the missing variation shipped
-    // `.../types/2/undefined` as og:image on every such page.
-    cardImageUrl: cardVariation
-      ? `https://images.evetech.net/types/${typeId}/${cardVariation}?size=512`
-      : undefined,
+    imageVariation: pickTypeImageVariation(typeImageVariations),
     variationBaseTypeId: variationParentTypeId ?? typeId,
     isMutated: isDynamicType === true,
   };
@@ -594,7 +580,7 @@ export async function generateMetadata({
   // failure must throw rather than store generic metadata.
   const data = await getTypeData(typeId);
   if (!data?.type.name) return {};
-  const { type, cardImageUrl } = data;
+  const { type, imageVariation } = data;
 
   return pageMetadata({
     title: type.name,
@@ -604,7 +590,9 @@ export async function generateMetadata({
     ),
     path: `/type/${typeId}`,
     badge: type.category.name,
-    image: cardImageUrl,
+    // Without an image, none is passed: interpolating the missing variation once
+    // shipped `.../types/2/undefined` as og:image on every such page.
+    image: imageVariation && eveImage.type(typeId, imageVariation),
     facts: [
       { label: "Group", value: type.group.name },
       { label: "Category", value: type.category.name },
@@ -638,7 +626,9 @@ async function PageContent({
   // rather than store a 404. `null` is an item that genuinely does not exist.
   const data = await getTypeData(typeId);
   if (!data) notFound();
-  const { type, variationBaseTypeId, isMutated } = data;
+  const { type, imageVariation, variationBaseTypeId, isMutated } = data;
+  const hasLargeImage =
+    imageVariation !== undefined && imageVariation !== "icon";
   const groupId = type.group.id;
   const categoryId = type.category.id;
   // No history read here: the History tab fetches it from
@@ -668,6 +658,14 @@ async function PageContent({
     <NuqsAdapter>
       <TypePage
         type={type}
+        image={{
+          url: eveImage.type(
+            typeId,
+            imageVariation ?? "icon",
+            hasLargeImage ? 512 : 128,
+          ),
+          isLarge: hasLargeImage,
+        }}
         dogmaMeta={dogmaMeta}
         variations={variations}
         typeLists={typeLists}
