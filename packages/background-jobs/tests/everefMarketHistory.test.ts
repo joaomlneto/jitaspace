@@ -187,18 +187,24 @@ describe("the store", () => {
     expect(regions).toHaveBeenCalledWith({ select: { regionId: true } });
   });
 
-  it("keeps the rows whose type and region are known, and collects the rest", () => {
+  it("keeps the rows of unknown types, names those types, and skips unknown regions", () => {
     const unknown = {
       typeIds: new Set<number>(),
       regionIds: new Set<number>(),
     };
-    const { kept, skipped } = keepKnownMarketHistory(
-      rowsOf(["34", "1215", "35", "1215"], ["10000002", "10000002", "1", "1"]),
+    const { kept, skipped, missingTypeIds } = keepKnownMarketHistory(
+      rowsOf(
+        ["34", "1215", "35", "1215", "1216"],
+        ["10000002", "10000002", "1", "10000002", "1"],
+      ),
       { typeIds: new Set([34, 35]), regionIds: new Set([10000002]) },
       unknown,
     );
-    expect(kept).toEqual(rowsOf(["34"], ["10000002"]));
-    expect(skipped).toBe(3);
+    expect(kept).toEqual(
+      rowsOf(["34", "1215", "1215"], ["10000002", "10000002", "10000002"]),
+    );
+    expect(skipped).toBe(2);
+    expect(missingTypeIds).toEqual([1215]);
     expect(unknown).toEqual({
       typeIds: new Set([1215]),
       regionIds: new Set([1]),
