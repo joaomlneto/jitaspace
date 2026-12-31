@@ -24,8 +24,9 @@ export async function generateMetadata({
   const title = typeList.displayName ?? typeList.name;
   return pageMetadata({
     title: `${title} — Type List`,
+    // toDescription strips the links our own descriptions carry.
     description: toDescription(
-      typeList.displayDescription,
+      typeList.customDescription ?? typeList.displayDescription,
       `The ${typeList.members.length.toLocaleString("en-US")} EVE Online items in the "${typeList.name}" type list, and the rules that define it.`,
     ),
     path: `/type-list/${typeListId}`,

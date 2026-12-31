@@ -2599,6 +2599,12 @@ model TypeList {
   name                          String
   displayName                   String?
   displayDescription            String?
+  /// Not from CCP: a plain-language description written by us (AI-generated
+  /// for now) of what the list is for and what is in it. EVE HTML: text plus
+  /// links. No ingest writes it: ingestSdeTypeLists only writes the columns it
+  /// produces. Written by
+  /// packages/background-jobs/scripts/describe-type-lists.ts.
+  customDescription             String?
   entries                       TypeListEntry[]
   createdAt                     DateTime                       @default(now())
   updatedAt                     DateTime                       @updatedAt()

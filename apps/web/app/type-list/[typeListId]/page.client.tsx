@@ -21,11 +21,13 @@ import {
 
 import type { DataTableColumn } from "@jitaspace/datatable";
 import { TypeAvatar } from "@jitaspace/eve-components";
+import { sanitizeFormattedEveString } from "@jitaspace/tiptap-eve";
 
 import type { TypeListDetail, TypeListRuleDetail } from "./data";
 import type { TypeListRefType } from "~/lib/typeLists";
 import { CategoryAnchor, GroupAnchor, TypeAnchor } from "~/components/Anchor";
 import { DataTable } from "~/components/DataTable";
+import { MailMessageViewer } from "~/components/EveMail";
 import { TypeListMatchBadges } from "~/components/TypeLists";
 import {
   buildTypeListRuleIndex,
@@ -119,6 +121,72 @@ const memberColumns: DataTableColumn<MemberRow>[] = [
     ),
   },
 ];
+
+/**
+ * Ours first, labelled; then every name and text CCP gives the list, side by
+ * side, as on the dogma attribute page. Most lists only have the internal name.
+ */
+function TypeListTexts({ typeList }: Readonly<{ typeList: TypeListDetail }>) {
+  const { name, displayName, displayDescription, customDescription } = typeList;
+  const ccp: { label: string; value: ReactNode }[] = [
+    { label: "Internal name", value: <Code>{name}</Code> },
+    ...(displayName ? [{ label: "Display name", value: displayName }] : []),
+    ...(displayDescription
+      ? [
+          {
+            label: "CCP's description",
+            value: (
+              <MailMessageViewer
+                content={sanitizeFormattedEveString(displayDescription)}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
+  return (
+    <Stack gap="sm">
+      {customDescription && (
+        <Paper withBorder radius="md" p="md">
+          <Stack gap="xs">
+            <MailMessageViewer
+              content={sanitizeFormattedEveString(customDescription)}
+            />
+            <Group gap={6}>
+              <Badge size="xs" variant="light" color="gray">
+                AI-generated
+              </Badge>
+              <Text size="xs" c="dimmed">
+                Written from this list&apos;s data, not by CCP. The rules and
+                members below are the source of truth.
+              </Text>
+            </Group>
+          </Stack>
+        </Paper>
+      )}
+      <SimpleGrid cols={{ base: 1, sm: ccp.length }} spacing="sm">
+        {ccp.map((entry) => (
+          <Paper key={entry.label} withBorder radius="md" p="sm">
+            <Stack gap={4}>
+              <Text
+                size="xs"
+                c="dimmed"
+                tt="uppercase"
+                fw={700}
+                style={{ letterSpacing: "0.05em" }}
+              >
+                {entry.label}
+              </Text>
+              <Text component="div" size="sm">
+                {entry.value}
+              </Text>
+            </Stack>
+          </Paper>
+        ))}
+      </SimpleGrid>
+    </Stack>
+  );
+}
 
 function StatCard({
   label,
@@ -275,22 +343,14 @@ export default function TypeListPage({
           <Text size="sm">{title}</Text>
         </Breadcrumbs>
 
-        <Stack gap="xs">
-          <Group gap="sm" align="center">
-            <Title order={1}>{title}</Title>
-            <Badge variant="light" color="gray">
-              ID {typeList.typeListId}
-            </Badge>
-          </Group>
-          {typeList.displayName !== null && (
-            <Text size="sm" c="dimmed">
-              Internal name: <Code>{typeList.name}</Code>
-            </Text>
-          )}
-          {typeList.displayDescription && (
-            <Text maw={760}>{typeList.displayDescription}</Text>
-          )}
-        </Stack>
+        <Group gap="sm" align="center">
+          <Title order={1}>{title}</Title>
+          <Badge variant="light" color="gray">
+            ID {typeList.typeListId}
+          </Badge>
+        </Group>
+
+        <TypeListTexts typeList={typeList} />
 
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
           <StatCard

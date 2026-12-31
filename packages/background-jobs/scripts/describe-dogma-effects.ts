@@ -265,6 +265,8 @@ const describer: Describer<EffectInput> = {
   noun: "effect",
   table: "DogmaEffect",
   idColumn: "effectId",
+  model: "claude-opus-5-5",
+  effort: "medium",
   systemPrompt: SYSTEM_PROMPT,
   idOf: (input) => input.effectId,
   userContent: (input) => ({

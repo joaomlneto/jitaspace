@@ -1,8 +1,9 @@
 /**
  * The command line shared by the scripts that write `customDescription` with
- * Claude (describe-dogma-effects, describe-dogma-attributes). A script
- * supplies a {@link Describer}: what it describes, its prompt, how to build
- * each input and check each answer; this runs the rest.
+ * Claude (describe-dogma-effects, describe-dogma-attributes,
+ * describe-type-lists). A script supplies a {@link Describer}: what it
+ * describes, its model and prompt, how to build each input and check each
+ * answer; this runs the rest.
  *
  *   count                       how many rows still lack a description
  *   payload <id…>               print the model's input for some rows
@@ -24,15 +25,16 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { prisma } from "../../db";
 
-const MODEL = "claude-opus-5-5";
 const OUT_DIR = join(process.cwd(), "node_modules/.cache/describe-with-claude");
 
 export interface Describer<I> {
-  /** "effect" or "attribute": the batch's custom_id prefix and log noun. */
+  /** "effect", "attribute" or "type-list": the batch's custom_id prefix and log noun. */
   noun: string;
   /** The table and id column `write` updates. */
-  table: "DogmaEffect" | "DogmaAttribute";
-  idColumn: "effectId" | "attributeId";
+  table: "DogmaEffect" | "DogmaAttribute" | "TypeList";
+  idColumn: "effectId" | "attributeId" | "typeListId";
+  model: string;
+  effort: "medium" | "high";
   systemPrompt: string;
   idOf: (input: I) => number;
   /** What the model reads: the input without anything it must not see. */
@@ -50,9 +52,10 @@ interface Result {
 
 function requestParams<I>(d: Describer<I>, input: I) {
   return {
-    model: MODEL,
-    max_tokens: 4000,
-    output_config: { effort: "medium" as const },
+    model: d.model,
+    // Thinking counts towards this too, and high effort thinks longer.
+    max_tokens: 16000,
+    output_config: { effort: d.effort },
     system: [
       {
         type: "text" as const,
@@ -63,7 +66,7 @@ function requestParams<I>(d: Describer<I>, input: I) {
     messages: [
       {
         role: "user" as const,
-        content: JSON.stringify(d.userContent(input), null, 1),
+        content: JSON.stringify(d.userContent(input)),
       },
     ],
   };
