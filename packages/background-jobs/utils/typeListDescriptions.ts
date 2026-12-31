@@ -142,7 +142,8 @@ const cap = <T>(rows: T[], max = MAX_LISTED): Capped<T> => ({
 
 const plainText = (html: string | null | undefined) =>
   html
-    ?.replace(/<[^<>]*>/g, "")
+    ?.split(/<[^<>]*>/)
+    .join("")
     .replace(/\s+/g, " ")
     .trim() ?? "";
 
