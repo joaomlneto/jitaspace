@@ -40,6 +40,8 @@ const DATA: BuildPage = {
   strings: {},
 };
 
+const SUMMARY = '<a href="showinfo:32880">Venture</a> gets a bigger hold.';
+
 afterEach(() => {
   window.history.replaceState(null, "", "/");
   document.body.innerHTML = "";
@@ -51,13 +53,15 @@ it("hydrates the cached page cleanly, then narrows it to the URL's collections",
   const page = (
     <MantineProvider>
       <NuqsAdapter>
-        <BuildHistoryClient data={DATA} />
+        <BuildHistoryClient data={DATA} summary={SUMMARY} />
       </NuqsAdapter>
     </MantineProvider>
   );
   // What the ISR cache holds: rendered with no URL state, so every collection.
   const html = renderToString(page);
   expect(html).toContain("Rifter");
+  // The summary is in it as plain text; its links appear once mounted.
+  expect(html).toContain("Venture gets a bigger hold.");
 
   window.history.replaceState(
     null,

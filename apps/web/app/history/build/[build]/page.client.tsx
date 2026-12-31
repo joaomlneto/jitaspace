@@ -4,23 +4,53 @@ import Link from "next/link";
 import {
   Alert,
   Anchor,
+  Badge,
   Chip,
   Container,
   Group,
+  Paper,
   Stack,
   Text,
   Title,
 } from "@mantine/core";
 import { parseAsArrayOf, parseAsString, useQueryState } from "nuqs";
 
+import { sanitizeFormattedEveString } from "@jitaspace/tiptap-eve";
+
 import type { BuildPage } from "~/lib/history";
+import { MailMessageViewer } from "~/components/EveMail";
 import { collectionMeta } from "~/lib/history";
 import { EntityChangeSections } from "./_entity-sections";
 import { hasResourceChanges, ResourceChanges } from "./_resource-sections";
 
+/** The build's one-sentence summary, as on the home page's patch-notes card. */
+function BuildSummary({ summary }: Readonly<{ summary: string }>) {
+  return (
+    <Paper withBorder radius="md" p="md">
+      <Stack gap="xs">
+        <MailMessageViewer content={sanitizeFormattedEveString(summary)} />
+        <Group gap={6}>
+          <Badge size="xs" variant="light" color="gray">
+            AI-generated
+          </Badge>
+          <Text size="xs" c="dimmed">
+            Written from this build&apos;s changes, not by CCP. The lists below
+            are the source of truth.
+          </Text>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
 export default function BuildHistoryClient({
   data,
-}: Readonly<{ data: BuildPage }>) {
+  summary,
+}: Readonly<{
+  data: BuildPage;
+  /** EVE HTML; `null` while the build has none. */
+  summary: string | null;
+}>) {
   const { build, date, changes, names, files, strings } = data;
   // Collections currently checked; null ⇒ all (until the user unchecks one).
   // No .withDefault(): an absent param is null, matching the "all" sentinel.
@@ -95,6 +125,8 @@ export default function BuildHistoryClient({
             </Anchor>
           </Group>
         </div>
+
+        {summary && <BuildSummary summary={summary} />}
 
         <ResourceChanges files={files} strings={strings} />
 
