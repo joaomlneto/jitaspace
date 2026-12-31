@@ -245,7 +245,7 @@ describe("build page server read", () => {
     expect(mockGetCachedBuildPage).toHaveBeenCalledWith(3383521);
   });
 
-  it("hands the page data to the client under nuqs's React adapter", async () => {
+  it("hands the page data and summary to the client under nuqs's React adapter", async () => {
     const data: BuildPage = {
       build: 3383521,
       date: "2026-06-08",
@@ -255,12 +255,16 @@ describe("build page server read", () => {
       strings: {},
     };
     mockGetCachedBuildPage.mockResolvedValueOnce(data);
+    mockGetCachedBuildSummary.mockResolvedValueOnce("Venture changes.");
 
     const element = await renderContent("3383521");
 
     // Not the Next adapter: its useSearchParams() drops the lists out of the
     // cached page, which would then hold only the loader.
     expect(element.type).toBe(NuqsAdapter);
-    expect(element.props.children.props).toEqual({ data });
+    expect(element.props.children.props).toEqual({
+      data,
+      summary: "Venture changes.",
+    });
   });
 });

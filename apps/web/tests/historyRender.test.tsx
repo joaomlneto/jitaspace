@@ -666,7 +666,7 @@ describe("BuildHistoryClient", () => {
   it("renders the server-read build without fetching anything", async () => {
     const { default: BuildHistoryClient } =
       await import("~/app/history/build/[build]/page.client");
-    wrap(<BuildHistoryClient data={BUILD_PAGE} />);
+    wrap(<BuildHistoryClient data={BUILD_PAGE} summary={null} />);
     expect(screen.getByText("Build 3383521")).toBeTruthy();
     expect(screen.getByText(/2026-06-08 · 4 changes/)).toBeTruthy();
     expect(screen.getByText("New types")).toBeTruthy();
@@ -690,10 +690,28 @@ describe("BuildHistoryClient", () => {
     expect(mockUseQuery).not.toHaveBeenCalled();
   });
 
+  it("opens with the build's summary, linked and labelled, when it has one", async () => {
+    const { default: BuildHistoryClient } =
+      await import("~/app/history/build/[build]/page.client");
+    wrap(
+      <BuildHistoryClient
+        data={BUILD_PAGE}
+        summary={'<a href="showinfo:32880">Venture</a> gets a bigger hold.'}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "Venture" });
+    expect(link.getAttribute("href")).toBe("/type/32880");
+    expect(screen.getByText("AI-generated")).toBeTruthy();
+
+    cleanup();
+    wrap(<BuildHistoryClient data={BUILD_PAGE} summary={null} />);
+    expect(screen.queryByText("AI-generated")).toBeNull();
+  });
+
   it("expands the file and localization lists from the page data", async () => {
     const { default: BuildHistoryClient } =
       await import("~/app/history/build/[build]/page.client");
-    wrap(<BuildHistoryClient data={BUILD_PAGE} />);
+    wrap(<BuildHistoryClient data={BUILD_PAGE} summary={null} />);
     expect(screen.getByText("Resources")).toBeTruthy();
     // Counts are derived from the lists themselves.
     expect(screen.getByText(/\+1 · 1 changed · −1/)).toBeTruthy();
@@ -725,13 +743,19 @@ describe("BuildHistoryClient", () => {
   it("narrows the change lists to the collections in the URL", async () => {
     const { default: BuildHistoryClient } =
       await import("~/app/history/build/[build]/page.client");
-    wrap(<BuildHistoryClient data={BUILD_PAGE} />, "?collections=skins");
+    wrap(
+      <BuildHistoryClient data={BUILD_PAGE} summary={null} />,
+      "?collections=skins",
+    );
     expect(screen.getByText(/1 changes/)).toBeTruthy();
     expect(screen.getByText("New skins")).toBeTruthy();
     expect(screen.queryByText("New types")).toBeNull();
 
     cleanup();
-    wrap(<BuildHistoryClient data={BUILD_PAGE} />, "?collections=");
+    wrap(
+      <BuildHistoryClient data={BUILD_PAGE} summary={null} />,
+      "?collections=",
+    );
     expect(
       screen.getByText(/No changes match the selected collections/),
     ).toBeTruthy();
@@ -776,7 +800,7 @@ describe("BuildHistoryClient", () => {
   it("renders the empty state for a build with nothing recorded", async () => {
     const { default: BuildHistoryClient } =
       await import("~/app/history/build/[build]/page.client");
-    wrap(<BuildHistoryClient data={EMPTY_BUILD_PAGE} />);
+    wrap(<BuildHistoryClient data={EMPTY_BUILD_PAGE} summary={null} />);
     expect(screen.getByText(/No recorded changes for this build/)).toBeTruthy();
     expect(screen.getByText(/Back to history/)).toBeTruthy();
   });
@@ -787,6 +811,7 @@ describe("BuildHistoryClient", () => {
     wrap(
       <BuildHistoryClient
         data={{ ...EMPTY_BUILD_PAGE, files: BUILD_PAGE.files }}
+        summary={null}
       />,
     );
     expect(screen.getByText("Resources")).toBeTruthy();

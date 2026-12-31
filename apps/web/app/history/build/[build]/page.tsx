@@ -44,7 +44,7 @@ export async function generateMetadata({
 // (next.config.mjs). Then the first request also renders the full page in the
 // background, and later requests are served that page from the ISR cache,
 // revalidated on the reads' `cacheLife("days")` (hourly while the build has no
-// summary yet, so a backfilled one reaches its description).
+// summary yet, so a backfilled one reaches the page).
 //
 // The real builds live in the history DB, which `next build` cannot reach (CI
 // has none), and Cache Components rejects an empty list — so this lists one
@@ -62,7 +62,10 @@ async function PageContent({
   const { build } = await params;
   const buildNumber = parsePositiveEntityId(build);
   if (buildNumber === null) notFound();
-  const data = await getCachedBuildPage(buildNumber);
+  const [data, summary] = await Promise.all([
+    getCachedBuildPage(buildNumber),
+    getCachedBuildSummary(buildNumber),
+  ]);
   if (data === null) notFound();
   // nuqs's React adapter, not the app-wide Next one: the Next adapter reads
   // `useSearchParams()`, which drops this subtree out of the cached render, so
@@ -71,7 +74,7 @@ async function PageContent({
   // cached page is complete and the collection filter still lives in the URL.
   return (
     <NuqsAdapter>
-      <BuildHistoryClient data={data} />
+      <BuildHistoryClient data={data} summary={summary} />
     </NuqsAdapter>
   );
 }
