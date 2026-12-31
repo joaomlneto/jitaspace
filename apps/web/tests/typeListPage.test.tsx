@@ -41,22 +41,38 @@ const renderPage = (overrides: Partial<TypeListDetail>) =>
     </MantineProvider>,
   );
 
-describe("type list page description", () => {
-  it("shows our description, labelled as AI-generated, next to CCP's", () => {
+const texts = () =>
+  screen.queryAllByTestId("description").map((el) => el.textContent);
+
+describe("type list page names and descriptions", () => {
+  it("shows our description first, labelled, then every CCP name and text", () => {
     renderPage({
+      displayName: "Allowed ships",
       displayDescription: "CCP's own text",
       customDescription: "Ships allowed into Smash the Supplier.",
     });
-    expect(screen.getByText("CCP's own text")).toBeInTheDocument();
-    expect(screen.getByTestId("description")).toHaveTextContent(
+    expect(texts()).toEqual([
       "Ships allowed into Smash the Supplier.",
-    );
+      "CCP's own text",
+    ]);
     expect(screen.getByText("AI-generated")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Allowed ships",
+    );
+    expect(screen.getByText("Internal name")).toBeInTheDocument();
+    expect(
+      screen.getByText("Dungeon Ship Restrictions [3048]"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Display name")).toBeInTheDocument();
+    expect(screen.getByText("CCP's description")).toBeInTheDocument();
   });
 
-  it("shows neither the text nor the label without one", () => {
+  it("shows only the internal name when that is all there is", () => {
     renderPage({});
-    expect(screen.queryByTestId("description")).not.toBeInTheDocument();
+    expect(screen.getByText("Internal name")).toBeInTheDocument();
+    expect(screen.queryByText("Display name")).not.toBeInTheDocument();
+    expect(screen.queryByText("CCP's description")).not.toBeInTheDocument();
     expect(screen.queryByText("AI-generated")).not.toBeInTheDocument();
+    expect(texts()).toEqual([]);
   });
 });
