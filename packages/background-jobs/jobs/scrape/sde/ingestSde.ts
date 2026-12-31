@@ -288,6 +288,16 @@ export const ingestSde = defineJob<IngestSdeEventPayload["data"]>({
         { error: String(error) },
       );
     }
+
+    // Type lists this build added or changed have no description now. Last,
+    // because the text also depends on the list's members and uses.
+    try {
+      await ctx.send("describe-type-lists", {});
+    } catch (error) {
+      ctx.logger.warn("Could not enqueue describe-type-lists", {
+        error: String(error),
+      });
+    }
     return { results, buildNumber: build.buildNumber };
   },
 });

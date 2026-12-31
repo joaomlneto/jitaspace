@@ -1,4 +1,5 @@
 export * from "./checkSdeSchema";
+export * from "./describeTypeLists";
 export * from "./downloadAndExtractSde";
 export * from "./ingestSde";
 export * from "./ingestSdeAccountingEntryTypes";

@@ -11,12 +11,12 @@
  * scripts/lib/describeWithClaude.ts. The rules a description follows are in
  * utils/dogmaAttributeDescriptions.ts.
  */
+import type { Describer } from "../helpers/describeWithClaude";
 import type {
   AttributeInput,
   AttributeModifierInput,
 } from "../utils/dogmaAttributeDescriptions";
 import type { Ref } from "../utils/dogmaEffectDescriptions";
-import type { Describer } from "./lib/describeWithClaude";
 import { prisma } from "../db";
 import {
   ATTRIBUTE_SYSTEM_PROMPT,

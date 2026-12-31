@@ -193,7 +193,12 @@ describe("ingest-sde-all", () => {
 
     // After, not before: pages the web app re-renders must see every table on
     // the new build, and pages it rendered mid-ingest must be the ones dropped.
-    expect(order.slice(-2)).toEqual(["completed", "send revalidate-sde-cache"]);
+    // The descriptions come last: they are written from the finished tables.
+    expect(order.slice(-3)).toEqual([
+      "completed",
+      "send revalidate-sde-cache",
+      "send describe-type-lists",
+    ]);
     expect(send).toHaveBeenCalledWith("revalidate-sde-cache", {});
   });
 

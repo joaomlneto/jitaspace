@@ -18,8 +18,8 @@
  *   group, attribute or effect), and only to ids found in the input.
  */
 
+import type { Describer } from "../helpers/describeWithClaude";
 import type { EffectInput, Ref } from "../utils/dogmaEffectDescriptions";
-import type { Describer } from "./lib/describeWithClaude";
 import { prisma } from "../db";
 import {
   checkDescription,

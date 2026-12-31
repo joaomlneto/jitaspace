@@ -1,9 +1,8 @@
 /**
  * The command line shared by the scripts that write `customDescription` with
  * Claude (describe-dogma-effects, describe-dogma-attributes,
- * describe-type-lists). A script supplies a {@link Describer}: what it
- * describes, its model and prompt, how to build each input and check each
- * answer; this runs the rest.
+ * describe-type-lists). A script supplies a {@link Describer}; this runs the
+ * rest.
  *
  *   count                       how many rows still lack a description
  *   payload <id…>               print the model's input for some rows
@@ -23,93 +22,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 
+import type { Describer, Description } from "../../helpers/describeWithClaude";
 import { prisma } from "../../db";
+import {
+  describeNow,
+  requestParams,
+  textOf,
+  writeDescriptions,
+} from "../../helpers/describeWithClaude";
 
 const OUT_DIR = join(process.cwd(), "node_modules/.cache/describe-with-claude");
-
-export interface Describer<I> {
-  /** "effect", "attribute" or "type-list": the batch's custom_id prefix and log noun. */
-  noun: string;
-  /** The table and id column `write` updates. */
-  table: "DogmaEffect" | "DogmaAttribute" | "TypeList";
-  idColumn: "effectId" | "attributeId" | "typeListId";
-  model: string;
-  effort: "medium" | "high";
-  systemPrompt: string;
-  idOf: (input: I) => number;
-  /** What the model reads: the input without anything it must not see. */
-  userContent: (input: I) => unknown;
-  /** Why a description must be redone, or null when it is fine. */
-  check: (text: string, input: I) => string | null;
-  loadInputs: (ids: number[]) => Promise<I[]>;
-  candidateIds: (includeDescribed: boolean) => Promise<number[]>;
-}
-
-interface Result {
-  id: number;
-  description: string;
-}
-
-function requestParams<I>(d: Describer<I>, input: I) {
-  return {
-    model: d.model,
-    // Thinking counts towards this too, and high effort thinks longer.
-    max_tokens: 16000,
-    output_config: { effort: d.effort },
-    system: [
-      {
-        type: "text" as const,
-        text: d.systemPrompt,
-        cache_control: { type: "ephemeral" as const },
-      },
-    ],
-    messages: [
-      {
-        role: "user" as const,
-        content: JSON.stringify(d.userContent(input)),
-      },
-    ],
-  };
-}
-
-const textOf = (content: { type: string; text?: string }[]) =>
-  content
-    .flatMap((b) => (b.type === "text" && b.text ? [b.text] : []))
-    .join("")
-    .trim();
-
-/** One row, now, with server-side fallbacks and one retry on a problem. */
-async function describeNow<I>(
-  client: Anthropic,
-  d: Describer<I>,
-  input: I,
-): Promise<string | null> {
-  const params = requestParams(d, input);
-  const message = await client.beta.messages.create({
-    ...params,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-  });
-  if (message.stop_reason === "refusal") return null;
-  const first = textOf(message.content);
-  const problem = d.check(first, input);
-  if (!problem) return first;
-  const retry = await client.beta.messages.create({
-    ...params,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    messages: [
-      ...params.messages,
-      { role: "assistant", content: message.content },
-      {
-        role: "user",
-        content: `That has ${problem}. Rewrite it following every rule.`,
-      },
-    ],
-  });
-  const second = retry.stop_reason === "refusal" ? "" : textOf(retry.content);
-  return d.check(second, input) ? null : second;
-}
 
 async function submit<I>(d: Describer<I>, includeDescribed: boolean) {
   const inputs = await d.loadInputs(await d.candidateIds(includeDescribed));
@@ -139,7 +61,7 @@ async function collect<I>(d: Describer<I>, batchId: string) {
         : "",
     );
   }
-  const results: Result[] = [];
+  const results: Description[] = [];
   const skipped: number[] = [];
   let redone = 0;
   // One at a time on purpose: redos are few, and this keeps the API calm.
@@ -162,26 +84,9 @@ async function collect<I>(d: Describer<I>, batchId: string) {
   );
 }
 
-/**
- * One `UPDATE … FROM (VALUES …)` per chunk rather than a row-by-row
- * transaction, which runs past Prisma's interactive-transaction timeout.
- */
 async function write<I>(d: Describer<I>, file: string, overwrite: boolean) {
-  const results = JSON.parse(readFileSync(file, "utf8")) as Result[];
-  let written = 0;
-  // Chunk by chunk on purpose: one statement at a time keeps the load low.
-  for (let i = 0; i < results.length; i += 500) {
-    const chunk = results.slice(i, i + 500);
-    const values = chunk
-      .map((_, j) => `($${2 * j + 1}::int, $${2 * j + 2}::text)`)
-      .join(", ");
-    written += await prisma.$executeRawUnsafe(
-      `UPDATE "${d.table}" AS t SET "customDescription" = v.d
-       FROM (VALUES ${values}) AS v(id, d)
-       WHERE t."${d.idColumn}" = v.id${overwrite ? "" : ' AND t."customDescription" IS NULL'}`,
-      ...chunk.flatMap((r) => [r.id, r.description]),
-    );
-  }
+  const results = JSON.parse(readFileSync(file, "utf8")) as Description[];
+  const written = await writeDescriptions(d, results, { overwrite });
   console.log(
     `wrote ${written} of ${results.length}. Run the revalidate-sde-cache job to show them at once.`,
   );
