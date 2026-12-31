@@ -273,6 +273,8 @@ const describer: Describer<AttributeInput> = {
   noun: "attribute",
   table: "DogmaAttribute",
   idColumn: "attributeId",
+  model: "claude-opus-5-5",
+  effort: "medium",
   systemPrompt: ATTRIBUTE_SYSTEM_PROMPT,
   idOf: (input) => input.attributeId,
   userContent: (input) => input,

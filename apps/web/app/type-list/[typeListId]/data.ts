@@ -32,6 +32,8 @@ export interface TypeListDetail {
   name: string;
   displayName: string | null;
   displayDescription: string | null;
+  /** Ours (AI-generated, EVE HTML): what the list is for and what is in it. */
+  customDescription: string | null;
   rules: TypeListRuleDetail[];
   /**
    * Every type the rules resolve to. Kept narrow — tuples, with group and
@@ -59,6 +61,11 @@ const refIds = (
 /**
  * Everything about one type list, or `null` when there is no such list.
  *
+ * `customDescription` is not written by the SDE ingest but by our
+ * describe-type-lists script, so run `revalidate-sde-cache` after writing it:
+ * a shorter `cacheLife` would re-render every list and dungeon page for text
+ * that rarely changes.
+ *
  * Throws on a database failure rather than returning `null`: a `null` here is
  * a cached 404 (see CLAUDE.md → "Never catch a database error inside a
  * `"use cache"` scope").
@@ -75,6 +82,7 @@ export async function getTypeList(
       name: true,
       displayName: true,
       displayDescription: true,
+      customDescription: true,
       isDeleted: true,
       entries: {
         select: { included: true, refType: true, refId: true },
@@ -203,6 +211,9 @@ export async function getTypeList(
     name: typeList.name,
     displayName: typeList.displayName,
     displayDescription: typeList.displayDescription,
+    customDescription: typeList.customDescription?.trim()
+      ? typeList.customDescription
+      : null,
     rules: rules
       .map((rule) => ({ ...rule, name: ruleName(rule.refType, rule.refId) }))
       // Rules whose referent no longer exists (no name) go last.

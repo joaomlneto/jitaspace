@@ -21,11 +21,13 @@ import {
 
 import type { DataTableColumn } from "@jitaspace/datatable";
 import { TypeAvatar } from "@jitaspace/eve-components";
+import { sanitizeFormattedEveString } from "@jitaspace/tiptap-eve";
 
 import type { TypeListDetail, TypeListRuleDetail } from "./data";
 import type { TypeListRefType } from "~/lib/typeLists";
 import { CategoryAnchor, GroupAnchor, TypeAnchor } from "~/components/Anchor";
 import { DataTable } from "~/components/DataTable";
+import { MailMessageViewer } from "~/components/EveMail";
 import { TypeListMatchBadges } from "~/components/TypeLists";
 import {
   buildTypeListRuleIndex,
@@ -291,6 +293,25 @@ export default function TypeListPage({
             <Text maw={760}>{typeList.displayDescription}</Text>
           )}
         </Stack>
+
+        {typeList.customDescription && (
+          <Paper withBorder radius="md" p="md">
+            <Stack gap="xs">
+              <MailMessageViewer
+                content={sanitizeFormattedEveString(typeList.customDescription)}
+              />
+              <Group gap={6}>
+                <Badge size="xs" variant="light" color="gray">
+                  AI-generated
+                </Badge>
+                <Text size="xs" c="dimmed">
+                  Written from this list&apos;s data, not by CCP. The rules and
+                  members below are the source of truth.
+                </Text>
+              </Group>
+            </Stack>
+          </Paper>
+        )}
 
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
           <StatCard
