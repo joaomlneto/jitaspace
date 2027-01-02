@@ -1,7 +1,7 @@
 /**
  * Writes plain-language descriptions of dogma effects into
  * `DogmaEffect.customDescription`, for effects whose CCP description is empty
- * or the "Automatically generated effect" placeholder. Claude Opus 5.5 writes
+ * or the "Automatically generated effect" placeholder. Claude writes
  * them from each effect's modifiers; the effect and item pages show them,
  * labelled AI-generated, wherever CCP's own text is missing.
  *
@@ -18,8 +18,8 @@
  *   group, attribute or effect), and only to ids found in the input.
  */
 
+import type { Describer } from "../helpers/describeWithClaude";
 import type { EffectInput, Ref } from "../utils/dogmaEffectDescriptions";
-import type { Describer } from "./lib/describeWithClaude";
 import { prisma } from "../db";
 import {
   checkDescription,
@@ -265,7 +265,6 @@ const describer: Describer<EffectInput> = {
   noun: "effect",
   table: "DogmaEffect",
   idColumn: "effectId",
-  model: "claude-opus-5-5",
   effort: "medium",
   systemPrompt: SYSTEM_PROMPT,
   idOf: (input) => input.effectId,

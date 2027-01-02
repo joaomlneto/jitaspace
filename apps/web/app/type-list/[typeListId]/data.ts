@@ -61,10 +61,9 @@ const refIds = (
 /**
  * Everything about one type list, or `null` when there is no such list.
  *
- * `customDescription` is not written by the SDE ingest but by our
- * describe-type-lists script, so run `revalidate-sde-cache` after writing it:
- * a shorter `cacheLife` would re-render every list and dungeon page for text
- * that rarely changes.
+ * `customDescription` is not SDE data, but follows it: the describe-type-lists
+ * job writes it after an ingest and then runs `revalidate-sde-cache`. After
+ * writing it with the script of the same name, run that job by hand.
  *
  * Throws on a database failure rather than returning `null`: a `null` here is
  * a cached 404 (see CLAUDE.md → "Never catch a database error inside a

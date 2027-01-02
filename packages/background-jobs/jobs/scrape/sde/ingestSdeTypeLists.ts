@@ -1,39 +1,29 @@
-import type { Prisma } from "../../../db";
 import { defineJob } from "../../../core";
 import { prisma } from "../../../db";
 import {
-  enString,
   ingestSdeCompositeTable,
   ingestSdeTable,
   loadSdeFiles,
-  plainString,
 } from "../../../helpers";
+import {
+  changedTypeListIds,
+  toTypeListEntryRows,
+  toTypeListRow,
+} from "./typeListTransforms";
 
 export interface IngestSdeTypeListsEventPayload {
   data: Record<string, never>;
 }
 
 /**
- * The six include/exclude arrays in typeLists.yaml, mapped onto the polymorphic
- * TypeListEntry table (`included` + `refType` discriminators).
- */
-const ENTRY_RULES: {
-  field: string;
-  included: boolean;
-  refType: Prisma.TypeListEntryCreateManyInput["refType"];
-}[] = [
-  { field: "includedTypeIDs", included: true, refType: "type" },
-  { field: "includedGroupIDs", included: true, refType: "group" },
-  { field: "includedCategoryIDs", included: true, refType: "category" },
-  { field: "excludedTypeIDs", included: false, refType: "type" },
-  { field: "excludedGroupIDs", included: false, refType: "group" },
-  { field: "excludedCategoryIDs", included: false, refType: "category" },
-];
-
-/**
  * typeLists.yaml feeds TypeList (the named list) and TypeListEntry (its
  * include/exclude membership rules). `refId` is polymorphic (type/group/category
  * per `refType`) so it has no foreign key and is stored as-is.
+ *
+ * A list whose texts or rules changed loses its `customDescription`, which was
+ * written from the old ones; `describe-type-lists` writes a new one for every
+ * list without. It is cleared before the new data is stored, so a run that
+ * fails in between still finds the change when it is retried.
  */
 export const ingestSdeTypeLists = defineJob<
   IngestSdeTypeListsEventPayload["data"]
@@ -51,38 +41,38 @@ export const ingestSdeTypeLists = defineJob<
     const files = await loadSdeFiles(["typeLists.yaml"]);
     const data = files["typeLists.yaml"];
 
+    const described = await prisma.typeList.findMany({
+      where: { customDescription: { not: null } },
+      select: {
+        typeListId: true,
+        name: true,
+        displayName: true,
+        displayDescription: true,
+        entries: {
+          where: { isDeleted: false },
+          select: { included: true, refType: true, refId: true },
+        },
+      },
+    });
+    const outdated = changedTypeListIds(described, data);
+    if (outdated.length > 0) {
+      await prisma.typeList.updateMany({
+        where: { typeListId: { in: outdated } },
+        data: { customDescription: null },
+      });
+    }
+
     const typeLists = await ingestSdeTable({
       filename: "typeLists.yaml",
       idField: "typeListId",
       delegate: prisma.typeList,
       records: data,
-      toRow: (record, id): Prisma.TypeListCreateManyInput => ({
-        typeListId: id,
-        name: plainString(record.name) ?? "",
-        displayName: enString(record.displayName),
-        displayDescription: enString(record.displayDescription),
-        isDeleted: false,
-      }),
+      toRow: toTypeListRow,
     });
 
-    const entries: Prisma.TypeListEntryCreateManyInput[] = [];
-    for (const [key, value] of Object.entries(data)) {
-      const typeListId = Number(key);
-      const record = value as Record<string, unknown>;
-      for (const { field, included, refType } of ENTRY_RULES) {
-        const ids = record[field];
-        if (!Array.isArray(ids)) continue;
-        for (const refId of ids as number[]) {
-          entries.push({
-            typeListId,
-            included,
-            refType,
-            refId,
-            isDeleted: false,
-          });
-        }
-      }
-    }
+    const entries = Object.entries(data).flatMap(([key, record]) =>
+      toTypeListEntryRows(record as Record<string, unknown>, Number(key)),
+    );
 
     const scopeIds = Object.keys(data).map(Number);
 
@@ -96,6 +86,7 @@ export const ingestSdeTypeLists = defineJob<
 
     return {
       stats: { typeLists, typeListEntries },
+      outdatedDescriptions: outdated,
       elapsed: performance.now() - start,
     };
   },

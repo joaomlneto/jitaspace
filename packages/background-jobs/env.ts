@@ -10,6 +10,12 @@ const server = z.object({
   REDIS_URL: z.string(),
   DISCORD_BOT_TOKEN: z.string().optional(),
   /**
+   * `describe-type-lists` writes with it. Optional so every other job still
+   * starts without it; that job fails, and says why, when it is unset and a
+   * list needs a description.
+   */
+  ANTHROPIC_API_KEY: z.string().optional(),
+  /**
    * The web app's `CRON_SECRET`: `revalidate-sde-cache` sends it to
    * `/api/revalidate/sde`. Optional so every other job still starts without
    * it; that job fails, and says why, when it is unset.
@@ -39,6 +45,7 @@ const processEnv = {
   DATABASE_URL: process.env.DATABASE_URL,
   REDIS_URL: process.env.REDIS_URL,
   DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
   CRON_SECRET: process.env.CRON_SECRET,
   NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
 };

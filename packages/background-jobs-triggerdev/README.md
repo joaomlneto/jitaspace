@@ -32,6 +32,10 @@ Trigger.dev task (or a scheduled task for the cron job) and exported from
    value), and `NEXT_PUBLIC_SITE_URL` if the app is not at
    `https://www.jita.space`. Without them that job fails and SDE pages keep
    serving the previous build.
+   `describe-type-lists` needs `ANTHROPIC_API_KEY`, a Claude API key with
+   credit. It runs after each SDE ingest and pays only for the type lists that
+   ingest added or changed. Without the key it fails when there are any, and
+   those lists show no description.
    `discord-announce-new-builds` reads the web app's public `/api/history`,
    so it also uses `NEXT_PUBLIC_SITE_URL` when set; it needs no secret.
 
