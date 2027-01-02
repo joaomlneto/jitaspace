@@ -1,7 +1,7 @@
 /**
  * Writes plain-language descriptions of dogma attributes into
  * `DogmaAttribute.customDescription`, for every attribute in use: one an item
- * carries, or that an effect modifier changes or reads. Claude Opus 5.5 writes
+ * carries, or that an effect modifier changes or reads. Claude writes
  * them from the attribute's data; the attribute page shows them first,
  * labelled AI-generated, next to CCP's own tooltip and note.
  *
@@ -273,7 +273,6 @@ const describer: Describer<AttributeInput> = {
   noun: "attribute",
   table: "DogmaAttribute",
   idColumn: "attributeId",
-  model: "claude-opus-5-5",
   effort: "medium",
   systemPrompt: ATTRIBUTE_SYSTEM_PROMPT,
   idOf: (input) => input.attributeId,

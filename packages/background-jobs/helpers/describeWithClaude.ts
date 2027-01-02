@@ -1,12 +1,19 @@
 /**
  * Writes a table's `customDescription` with Claude, one row at a time: what
  * the describe-* scripts and the describe-type-lists job share. A
- * {@link Describer} supplies what it describes, its model and prompt, how to
+ * {@link Describer} supplies what it describes, its prompt and effort, how to
  * build each input and check each answer.
  */
 import type Anthropic from "@anthropic-ai/sdk";
 
 import { prisma } from "../db";
+
+/**
+ * The model that writes every description. The API has no alias for "the latest
+ * Opus": each id is one fixed model, so moving to a newer one is this line. Texts
+ * already stored stay as they are until a script rewrites them.
+ */
+export const DESCRIPTION_MODEL = "claude-opus-5-6";
 
 export interface Describer<I> {
   /** "effect", "attribute" or "type-list": the batch's custom_id prefix and log noun. */
@@ -14,7 +21,6 @@ export interface Describer<I> {
   /** The table and id column `write` updates. */
   table: "DogmaEffect" | "DogmaAttribute" | "TypeList";
   idColumn: "effectId" | "attributeId" | "typeListId";
-  model: string;
   effort: "medium" | "high";
   systemPrompt: string;
   idOf: (input: I) => number;
@@ -33,7 +39,7 @@ export interface Description {
 
 export function requestParams<I>(d: Describer<I>, input: I) {
   return {
-    model: d.model,
+    model: DESCRIPTION_MODEL,
     // Thinking counts towards this too, and high effort thinks longer.
     max_tokens: 16000,
     output_config: { effort: d.effort },

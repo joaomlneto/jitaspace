@@ -46,7 +46,6 @@ jest.mock("../helpers/typeListDescriber", () => ({
     noun: "type-list",
     table: "TypeList",
     idColumn: "typeListId",
-    model: "test-model",
     effort: "high",
     systemPrompt: "Describe it.",
     idOf: (input: { id: number }) => input.id,
@@ -115,7 +114,6 @@ describe("describe-type-lists", () => {
     // Not the lists that already have one.
     expect(candidateIds).toHaveBeenCalledWith(false);
     expect(create.mock.calls[0]?.[0]).toMatchObject({
-      model: "test-model",
       output_config: { effort: "high" },
     });
     expect(executeRaw).toHaveBeenCalledWith(

@@ -168,7 +168,6 @@ export const typeListDescriber: Describer<TypeListInput> = {
   table: "TypeList",
   idColumn: "typeListId",
   // In a blind comparison on 20 lists, high effort made fewer mistakes.
-  model: "claude-opus-5-6",
   effort: "high",
   systemPrompt: TYPE_LIST_SYSTEM_PROMPT,
   idOf: (input) => input.typeListId,
